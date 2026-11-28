@@ -6,7 +6,7 @@ Dokumen `README.md` ini disusun sebagai **dokumen acuan utama (*single source of
 
 ---
 
-## 1. Keputusan Bisnis & Aturan Inti (Wajib Diikuti AI)
+## 1. Keputusan Bisnis & Aturan Inti
 
 Sebelum melanjutkan pengembangan ke fase berikutnya, patuhi keputusan yang telah ditetapkan pemilik proyek:
 
