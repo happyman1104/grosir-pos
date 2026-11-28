@@ -240,6 +240,16 @@ export default async function DashboardPage() {
                 ? "Memiliki akses penuh lintas seluruh cabang dan pengaturan perangkat."
                 : "Akses terkunci khusus pada cabang tugas Anda."}
             </p>
+            {auth.canSwitchStore && (
+              <div className="mt-3">
+                <Link
+                  href="/audit-logs"
+                  className="inline-flex min-h-9 items-center rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
+                >
+                  Lihat Audit Log
+                </Link>
+              </div>
+            )}
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">

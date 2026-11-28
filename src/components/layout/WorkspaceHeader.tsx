@@ -3,6 +3,7 @@
 import {
   BarChart3,
   Building2,
+  ClipboardList,
   LayoutDashboard,
   LogOut,
   MonitorSmartphone,
@@ -28,6 +29,7 @@ const NAV_ITEMS = [
   { href: "/customers", label: "Pelanggan", icon: Users, managerOnly: false },
   { href: "/reports", label: "Laporan", icon: BarChart3, managerOnly: true },
   { href: "/devices", label: "Perangkat", icon: MonitorSmartphone, managerOnly: false },
+  { href: "/audit-logs", label: "Audit Log", icon: ClipboardList, managerOnly: true },
   { href: "/settings", label: "Pengaturan", icon: Settings, managerOnly: true },
 ];
 
@@ -88,7 +90,7 @@ export function WorkspaceHeader({ auth }: WorkspaceHeaderProps) {
             </div>
           </Link>
 
-          <nav className="flex items-center gap-1.5 rounded-xl bg-slate-100/80 p-1">
+          <nav className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100/80 p-1">
             {NAV_ITEMS.filter(
               (item) => !item.managerOnly || auth.canSwitchStore,
             ).map((item) => {

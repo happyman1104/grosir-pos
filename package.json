@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "db:validate": "npx prisma validate",
     "db:generate": "npx prisma generate",
     "db:migrate": "npx prisma migrate dev",
@@ -42,6 +44,7 @@
     "prisma": "6.6.0",
     "tailwindcss": "^4",
     "tsx": "4.19.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^4.1.12"
   }
 }

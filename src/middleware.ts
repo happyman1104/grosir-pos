@@ -9,6 +9,7 @@ const PROTECTED_PREFIXES = [
   "/devices",
   "/pos",
   "/reports",
+  "/audit-logs",
   "/settings",
 ];
 const AUTH_PAGES = ["/login", "/register"];
@@ -50,6 +51,7 @@ export const config = {
     "/devices/:path*",
     "/pos/:path*",
     "/reports/:path*",
+    "/audit-logs/:path*",
     "/settings/:path*",
   ],
 };

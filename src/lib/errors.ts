@@ -40,6 +40,18 @@ export class ConflictError extends AppError {
   }
 }
 
+export class TooManyRequestsError extends AppError {
+  public readonly retryAfterSeconds: number;
+
+  constructor(
+    message = "Terlalu banyak percobaan. Silakan coba lagi beberapa saat lagi.",
+    retryAfterSeconds = 60,
+  ) {
+    super(message, 429, "TOO_MANY_REQUESTS");
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
 export function handleApiError(error: unknown): NextResponse {
   if (error instanceof ZodError) {
     return NextResponse.json(
@@ -53,6 +65,23 @@ export function handleApiError(error: unknown): NextResponse {
         })),
       },
       { status: 422 },
+    );
+  }
+
+  if (error instanceof TooManyRequestsError) {
+    return NextResponse.json(
+      {
+        success: false,
+        code: error.code,
+        message: error.message,
+        retryAfterSeconds: error.retryAfterSeconds,
+      },
+      {
+        status: error.statusCode,
+        headers: {
+          "Retry-After": String(error.retryAfterSeconds),
+        },
+      },
     );
   }
 

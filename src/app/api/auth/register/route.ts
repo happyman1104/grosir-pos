@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/errors";
+import { handleApiError, TooManyRequestsError } from "@/lib/errors";
+import { extractClientIp, registerIpLimiter } from "@/server/auth/rate-limit";
 import { authService } from "@/server/services/auth.service";
 import { BUSINESS_TYPES } from "@/types/enums";
 
@@ -29,11 +30,20 @@ const registerSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
+    const clientIp = extractClientIp(request.headers);
+    const rateStatus = registerIpLimiter.consume(clientIp);
+    if (!rateStatus.allowed) {
+      const minutes = Math.ceil(rateStatus.retryAfterSeconds / 60);
+      throw new TooManyRequestsError(
+        `Terlalu banyak percobaan pendaftaran toko. Coba lagi dalam ${minutes} menit.`,
+        rateStatus.retryAfterSeconds,
+      );
+    }
+
     const body = await request.json();
     const parsed = registerSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = clientIp === "unknown" ? null : clientIp;
 
     const context = await authService.registerOwner({
       ...parsed,
