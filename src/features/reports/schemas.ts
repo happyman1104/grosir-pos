@@ -1,0 +1,45 @@
+import { z } from "zod";
+import { getJakartaDateString } from "@/lib/date";
+
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+export const salesReportQuerySchema = z
+  .object({
+    startDate: z
+      .string()
+      .regex(DATE_REGEX, "Format tanggal mulai harus YYYY-MM-DD.")
+      .optional(),
+    endDate: z
+      .string()
+      .regex(DATE_REGEX, "Format tanggal akhir harus YYYY-MM-DD.")
+      .optional(),
+    scope: z.enum(["CURRENT_STORE", "ALL_STORES"]).optional().default("CURRENT_STORE"),
+  })
+  .transform((val) => {
+    const today = getJakartaDateString();
+    const endDate = val.endDate ?? today;
+    const startDate = val.startDate ?? endDate;
+    return {
+      startDate,
+      endDate,
+      scope: val.scope,
+    };
+  })
+  .refine((val) => val.startDate <= val.endDate, {
+    message: "Tanggal mulai tidak boleh lebih besar dari tanggal akhir.",
+    path: ["startDate"],
+  })
+  .refine(
+    (val) => {
+      const start = new Date(`${val.startDate}T00:00:00.000+07:00`).getTime();
+      const end = new Date(`${val.endDate}T00:00:00.000+07:00`).getTime();
+      const diffDays = Math.floor((end - start) / (1000 * 60 * 60 * 24));
+      return diffDays <= 366;
+    },
+    {
+      message: "Rentang laporan maksimal adalah 366 hari.",
+      path: ["endDate"],
+    },
+  );
+
+export type SalesReportQueryInput = z.infer<typeof salesReportQuerySchema>;

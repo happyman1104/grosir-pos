@@ -1,0 +1,256 @@
+import bcrypt from "bcryptjs";
+import {
+  AppError,
+  ConflictError,
+  ForbiddenError,
+  UnauthorizedError,
+} from "@/lib/errors";
+import {
+  clearSessionCookie,
+  getSessionFromCookie,
+  setSessionCookie,
+} from "@/server/auth/cookies";
+import { getVerifiedAuthContext } from "@/server/auth/guard";
+import { authRepository } from "@/server/repositories/auth.repository";
+import type { TenantRole } from "@/types/enums";
+
+export const authService = {
+  async registerOwner(input: {
+    tenantName: string;
+    tenantSlug: string;
+    businessType: string;
+    storeCode: string;
+    storeName: string;
+    ownerFullName: string;
+    ownerEmail: string;
+    ownerPhone?: string;
+    password: string;
+    ipAddress?: string | null;
+  }) {
+    const existingEmail = await authRepository.findUserByEmail(
+      input.ownerEmail,
+    );
+    if (existingEmail) {
+      throw new ConflictError("Email ini sudah terdaftar. Silakan login.");
+    }
+
+    const existingSlug = await authRepository.findTenantBySlug(
+      input.tenantSlug,
+    );
+    if (existingSlug) {
+      throw new ConflictError(
+        "Kode/slug toko sudah digunakan. Pilih kode toko lain.",
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(input.password, 10);
+
+    const { tenant, store, user } =
+      await authRepository.registerTenantWithOwner({
+        tenantName: input.tenantName,
+        tenantSlug: input.tenantSlug,
+        businessType: input.businessType,
+        storeCode: input.storeCode,
+        storeName: input.storeName,
+        ownerFullName: input.ownerFullName,
+        ownerEmail: input.ownerEmail,
+        ownerPhone: input.ownerPhone,
+        passwordHash,
+      });
+
+    await setSessionCookie({
+      userId: user.id,
+      tenantId: tenant.id,
+      storeId: store.id,
+      deviceId: null,
+      role: "OWNER",
+    });
+
+    await authRepository.createAuditLog({
+      tenantId: tenant.id,
+      storeId: store.id,
+      actorUserId: user.id,
+      action: "TENANT_REGISTERED",
+      entityType: "TENANT",
+      entityId: tenant.id,
+      metadata: {
+        tenantSlug: tenant.slug,
+        storeCode: store.code,
+      },
+      ipAddress: input.ipAddress,
+    });
+
+    return getVerifiedAuthContext();
+  },
+
+  async login(input: {
+    email: string;
+    password: string;
+    preferredTenantId?: string;
+    ipAddress?: string | null;
+  }) {
+    const user = await authRepository.findUserByEmailWithMemberships(
+      input.email,
+    );
+
+    if (!user || !user.isActive) {
+      throw new UnauthorizedError("Email atau kata sandi salah.");
+    }
+
+    const isPasswordValid = await bcrypt.compare(
+      input.password,
+      user.passwordHash,
+    );
+    if (!isPasswordValid) {
+      throw new UnauthorizedError("Email atau kata sandi salah.");
+    }
+
+    const activeMemberships = user.memberships.filter((m) => m.tenant.isActive);
+    if (activeMemberships.length === 0) {
+      throw new ForbiddenError(
+        "Akun Anda belum terhubung ke toko (tenant) aktif mana pun.",
+      );
+    }
+
+    const selectedMembership = input.preferredTenantId
+      ? activeMemberships.find((m) => m.tenantId === input.preferredTenantId)
+      : activeMemberships[0];
+
+    if (!selectedMembership) {
+      throw new ForbiddenError("Anda tidak terdaftar pada tenant tersebut.");
+    }
+
+    const role = selectedMembership.role as TenantRole;
+    const stores = selectedMembership.tenant.stores;
+
+    if (stores.length === 0) {
+      throw new AppError(
+        "Tenant belum memiliki outlet (cabang) yang aktif.",
+        400,
+        "NO_ACTIVE_STORE",
+      );
+    }
+
+    let initialStore = selectedMembership.defaultStoreId
+      ? stores.find((s) => s.id === selectedMembership.defaultStoreId)
+      : undefined;
+
+    if (!initialStore) {
+      if (
+        role !== "OWNER" &&
+        role !== "ADMIN" &&
+        selectedMembership.defaultStoreId
+      ) {
+        throw new ForbiddenError("Outlet tugas Anda sedang tidak aktif.");
+      }
+      initialStore = stores.find((s) => s.isMain) ?? stores[0];
+    }
+
+    const existingSession = await getSessionFromCookie();
+    const preservedDeviceId =
+      existingSession &&
+      existingSession.tenantId === selectedMembership.tenantId &&
+      existingSession.storeId === initialStore.id
+        ? existingSession.deviceId
+        : null;
+
+    await setSessionCookie({
+      userId: user.id,
+      tenantId: selectedMembership.tenantId,
+      storeId: initialStore.id,
+      deviceId: preservedDeviceId,
+      role,
+    });
+
+    await authRepository.createAuditLog({
+      tenantId: selectedMembership.tenantId,
+      storeId: initialStore.id,
+      actorUserId: user.id,
+      deviceId: preservedDeviceId,
+      action: "USER_LOGIN",
+      entityType: "APP_USER",
+      entityId: user.id,
+      metadata: { role, storeCode: initialStore.code },
+      ipAddress: input.ipAddress,
+    });
+
+    return getVerifiedAuthContext();
+  },
+
+  async switchContext(input: {
+    tenantId?: string;
+    storeId: string;
+    ipAddress?: string | null;
+  }) {
+    const current = await getVerifiedAuthContext();
+    if (!current) {
+      throw new UnauthorizedError();
+    }
+
+    const targetTenantId = input.tenantId ?? current.tenant.id;
+    const targetMembership = current.memberships.find(
+      (m) => m.tenantId === targetTenantId,
+    );
+
+    if (!targetMembership) {
+      throw new ForbiddenError("Akses ke tenant tujuan ditolak.");
+    }
+
+    const targetStore = targetMembership.stores.find(
+      (s) => s.id === input.storeId,
+    );
+    if (!targetStore) {
+      throw new ForbiddenError(
+        "Outlet tujuan tidak ditemukan atau Anda tidak memiliki izin akses.",
+      );
+    }
+
+    const isSameStore =
+      targetTenantId === current.tenant.id &&
+      targetStore.id === current.store.id;
+    const nextDeviceId = isSameStore ? (current.device?.id ?? null) : null;
+
+    await setSessionCookie({
+      userId: current.user.id,
+      tenantId: targetTenantId,
+      storeId: targetStore.id,
+      deviceId: nextDeviceId,
+      role: targetMembership.role,
+    });
+
+    await authRepository.createAuditLog({
+      tenantId: targetTenantId,
+      storeId: targetStore.id,
+      actorUserId: current.user.id,
+      deviceId: nextDeviceId,
+      action: "CONTEXT_SWITCHED",
+      entityType: "STORE",
+      entityId: targetStore.id,
+      metadata: {
+        fromStoreId: current.store.id,
+        toStoreId: targetStore.id,
+        toStoreCode: targetStore.code,
+      },
+      ipAddress: input.ipAddress,
+    });
+
+    return getVerifiedAuthContext();
+  },
+
+  async logout(ipAddress?: string | null) {
+    const current = await getVerifiedAuthContext();
+    if (current) {
+      await authRepository.createAuditLog({
+        tenantId: current.tenant.id,
+        storeId: current.store.id,
+        actorUserId: current.user.id,
+        deviceId: current.device?.id ?? null,
+        action: "USER_LOGOUT",
+        entityType: "APP_USER",
+        entityId: current.user.id,
+        ipAddress,
+      });
+    }
+    await clearSessionCookie();
+  },
+};

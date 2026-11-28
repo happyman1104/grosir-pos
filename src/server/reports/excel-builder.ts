@@ -1,0 +1,430 @@
+import ExcelJS from "exceljs";
+import type { SalesReportDTO } from "@/types/report";
+
+const CURRENCY_FMT = '"Rp "#,##0;-"Rp "#,##0;"Rp "0';
+const QTY_FMT = "#,##0.###";
+const PCT_FMT = '0.00"%"';
+
+const HEADER_FILL: ExcelJS.Fill = {
+  type: "pattern",
+  pattern: "solid",
+  fgColor: { argb: "FF065F46" }, // Emerald 800
+};
+
+const SUBHEADER_FILL: ExcelJS.Fill = {
+  type: "pattern",
+  pattern: "solid",
+  fgColor: { argb: "FFECFDF5" }, // Emerald 50
+};
+
+const ZEBRA_FILL: ExcelJS.Fill = {
+  type: "pattern",
+  pattern: "solid",
+  fgColor: { argb: "FFF8FAFC" }, // Slate 50
+};
+
+const TOTAL_FILL: ExcelJS.Fill = {
+  type: "pattern",
+  pattern: "solid",
+  fgColor: { argb: "FFE2E8F0" }, // Slate 200
+};
+
+const THIN_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: "thin", color: { argb: "FFCBD5E1" } },
+  left: { style: "thin", color: { argb: "FFCBD5E1" } },
+  bottom: { style: "thin", color: { argb: "FFCBD5E1" } },
+  right: { style: "thin", color: { argb: "FFCBD5E1" } },
+};
+
+const PAYMENT_LABELS: Record<string, string> = {
+  CASH: "Tunai",
+  QRIS: "QRIS",
+  TRANSFER: "Transfer Bank",
+};
+
+function styleHeaderRow(row: ExcelJS.Row, colCount: number) {
+  row.height = 24;
+  for (let c = 1; c <= colCount; c++) {
+    const cell = row.getCell(c);
+    cell.fill = HEADER_FILL;
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10 };
+    cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+    cell.border = THIN_BORDER;
+  }
+}
+
+function styleDataRow(row: ExcelJS.Row, colCount: number, isEven: boolean) {
+  row.height = 20;
+  for (let c = 1; c <= colCount; c++) {
+    const cell = row.getCell(c);
+    if (isEven) {
+      cell.fill = ZEBRA_FILL;
+    }
+    cell.font = { size: 10, color: { argb: "FF0F172A" } };
+    cell.alignment = { vertical: "middle" };
+    cell.border = THIN_BORDER;
+  }
+}
+
+function styleTotalRow(row: ExcelJS.Row, colCount: number) {
+  row.height = 22;
+  for (let c = 1; c <= colCount; c++) {
+    const cell = row.getCell(c);
+    cell.fill = TOTAL_FILL;
+    cell.font = { bold: true, size: 10, color: { argb: "FF0F172A" } };
+    cell.alignment = { vertical: "middle" };
+    cell.border = THIN_BORDER;
+  }
+}
+
+function toNum(value: string): number {
+  const n = Number(value);
+  return Number.isNaN(n) ? 0 : n;
+}
+
+/**
+ * Menghasilkan file Excel murni (.xlsx) berisi 4 worksheet terformat rapi:
+ * 1. Ringkasan (KPI, Metode Pembayaran, Performa Kasir)
+ * 2. Tren Harian
+ * 3. Produk Terlaris
+ * 4. Detail Transaksi
+ */
+export async function buildSalesReportExcel(
+  report: SalesReportDTO,
+): Promise<Uint8Array> {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "GrosirPOS";
+  workbook.created = new Date();
+
+  // ==========================================================================
+  // SHEET 1: RINGKASAN
+  // ==========================================================================
+  const wsSummary = workbook.addWorksheet("Ringkasan", {
+    views: [{ showGridLines: true }],
+  });
+  wsSummary.columns = [
+    { width: 32 },
+    { width: 22 },
+    { width: 22 },
+    { width: 22 },
+    { width: 22 },
+  ];
+
+  wsSummary.mergeCells("A1:E1");
+  const titleCell = wsSummary.getCell("A1");
+  titleCell.value = `LAPORAN PENJUALAN & ESTIMASI LABA — ${report.meta.tenantName.toUpperCase()}`;
+  titleCell.font = { bold: true, size: 14, color: { argb: "FFFFFFFF" } };
+  titleCell.fill = HEADER_FILL;
+  titleCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+  wsSummary.getRow(1).height = 30;
+
+  const metaRows: Array<[string, string]> = [
+    ["Cakupan Cabang", report.meta.storeName],
+    ["Periode Laporan (WIB)", `${report.meta.startDate} s/d ${report.meta.endDate}`],
+    ["Dibuat Pada", report.meta.generatedAtJakarta],
+  ];
+
+  metaRows.forEach(([label, val], i) => {
+    const row = wsSummary.getRow(2 + i);
+    row.getCell(1).value = label;
+    row.getCell(1).font = { bold: true, size: 10, color: { argb: "FF334155" } };
+    row.getCell(2).value = val;
+    row.getCell(2).font = { size: 10, color: { argb: "FF0F172A" } };
+    wsSummary.mergeCells(2 + i, 2, 2 + i, 5);
+    row.height = 20;
+  });
+
+  // Bagian A: Ringkasan Keuangan
+  let rowCursor = 6;
+  wsSummary.mergeCells(rowCursor, 1, rowCursor, 2);
+  const secA = wsSummary.getCell(rowCursor, 1);
+  secA.value = "A. RINGKASAN KEUANGAN & TRANSAKSI";
+  secA.font = { bold: true, size: 11, color: { argb: "FF065F46" } };
+  secA.fill = SUBHEADER_FILL;
+  wsSummary.getRow(rowCursor).height = 24;
+  rowCursor++;
+
+  const kpiHeader = wsSummary.getRow(rowCursor);
+  kpiHeader.getCell(1).value = "Metrik";
+  kpiHeader.getCell(2).value = "Nilai";
+  styleHeaderRow(kpiHeader, 2);
+  rowCursor++;
+
+  const kpiRows: Array<{ label: string; value: number; fmt: string; bold?: boolean }> = [
+    { label: "Omzet Kotor (Sebelum Diskon)", value: toNum(report.summary.grossSales), fmt: CURRENCY_FMT },
+    { label: "Total Diskon (Item + Transaksi)", value: toNum(report.summary.totalDiscounts), fmt: CURRENCY_FMT },
+    { label: "Omzet Bersih (Penjualan Selesai)", value: toNum(report.summary.netRevenue), fmt: CURRENCY_FMT, bold: true },
+    { label: "Estimasi HPP (Modal Barang)", value: toNum(report.summary.estimatedCogs), fmt: CURRENCY_FMT },
+    { label: "Estimasi Laba Kotor", value: toNum(report.summary.grossProfit), fmt: CURRENCY_FMT, bold: true },
+    { label: "Margin Laba Kotor (%)", value: toNum(report.summary.grossMarginPct), fmt: PCT_FMT, bold: true },
+    { label: "Rata-rata Nilai Struk", value: toNum(report.summary.averageOrderValue), fmt: CURRENCY_FMT },
+    { label: "Jumlah Transaksi Selesai", value: report.summary.completedTransactions, fmt: "#,##0" },
+    { label: "Jumlah Transaksi Dibatalkan (Void)", value: report.summary.voidedTransactions, fmt: "#,##0" },
+    { label: "Transaksi Dengan Stok Minus", value: report.summary.shortageSalesCount, fmt: "#,##0" },
+  ];
+
+  kpiRows.forEach((item, idx) => {
+    const r = wsSummary.getRow(rowCursor);
+    r.getCell(1).value = item.label;
+    r.getCell(2).value = item.value;
+    styleDataRow(r, 2, idx % 2 === 1);
+    r.getCell(2).numFmt = item.fmt;
+    r.getCell(2).alignment = { horizontal: "right", vertical: "middle" };
+    if (item.bold) {
+      r.getCell(1).font = { bold: true, size: 10, color: { argb: "FF065F46" } };
+      r.getCell(2).font = { bold: true, size: 10, color: { argb: "FF065F46" } };
+    }
+    rowCursor++;
+  });
+
+  // Bagian B: Rincian Metode Pembayaran
+  rowCursor += 1;
+  wsSummary.mergeCells(rowCursor, 1, rowCursor, 4);
+  const secB = wsSummary.getCell(rowCursor, 1);
+  secB.value = "B. RINCIAN METODE PEMBAYARAN (TRANSAKSI SELESAI)";
+  secB.font = { bold: true, size: 11, color: { argb: "FF065F46" } };
+  secB.fill = SUBHEADER_FILL;
+  wsSummary.getRow(rowCursor).height = 24;
+  rowCursor++;
+
+  const payHeader = wsSummary.getRow(rowCursor);
+  payHeader.getCell(1).value = "Metode Pembayaran";
+  payHeader.getCell(2).value = "Jumlah Struk";
+  payHeader.getCell(3).value = "Total Nominal";
+  payHeader.getCell(4).value = "Proporsi (%)";
+  styleHeaderRow(payHeader, 4);
+  rowCursor++;
+
+  report.paymentBreakdown.forEach((p, idx) => {
+    const r = wsSummary.getRow(rowCursor);
+    r.getCell(1).value = PAYMENT_LABELS[p.method] ?? p.method;
+    r.getCell(2).value = p.transactionCount;
+    r.getCell(3).value = toNum(p.totalAmount);
+    r.getCell(4).value = toNum(p.percentage);
+    styleDataRow(r, 4, idx % 2 === 1);
+    r.getCell(2).numFmt = "#,##0";
+    r.getCell(2).alignment = { horizontal: "right", vertical: "middle" };
+    r.getCell(3).numFmt = CURRENCY_FMT;
+    r.getCell(3).alignment = { horizontal: "right", vertical: "middle" };
+    r.getCell(4).numFmt = '0.0"%"';
+    r.getCell(4).alignment = { horizontal: "right", vertical: "middle" };
+    rowCursor++;
+  });
+
+  // Bagian C: Performa Kasir
+  rowCursor += 1;
+  wsSummary.mergeCells(rowCursor, 1, rowCursor, 5);
+  const secC = wsSummary.getCell(rowCursor, 1);
+  secC.value = "C. PERFORMA KASIR";
+  secC.font = { bold: true, size: 11, color: { argb: "FF065F46" } };
+  secC.fill = SUBHEADER_FILL;
+  wsSummary.getRow(rowCursor).height = 24;
+  rowCursor++;
+
+  const cashierHeader = wsSummary.getRow(rowCursor);
+  cashierHeader.getCell(1).value = "Nama Kasir";
+  cashierHeader.getCell(2).value = "Transaksi Selesai";
+  cashierHeader.getCell(3).value = "Transaksi Void";
+  cashierHeader.getCell(4).value = "Omzet Bersih";
+  cashierHeader.getCell(5).value = "Estimasi Laba";
+  styleHeaderRow(cashierHeader, 5);
+  rowCursor++;
+
+  report.cashierPerformance.forEach((c, idx) => {
+    const r = wsSummary.getRow(rowCursor);
+    r.getCell(1).value = c.cashierName;
+    r.getCell(2).value = c.completedTransactions;
+    r.getCell(3).value = c.voidedTransactions;
+    r.getCell(4).value = toNum(c.netRevenue);
+    r.getCell(5).value = toNum(c.estimatedProfit);
+    styleDataRow(r, 5, idx % 2 === 1);
+    r.getCell(2).numFmt = "#,##0";
+    r.getCell(2).alignment = { horizontal: "right", vertical: "middle" };
+    r.getCell(3).numFmt = "#,##0";
+    r.getCell(3).alignment = { horizontal: "right", vertical: "middle" };
+    r.getCell(4).numFmt = CURRENCY_FMT;
+    r.getCell(4).alignment = { horizontal: "right", vertical: "middle" };
+    r.getCell(5).numFmt = CURRENCY_FMT;
+    r.getCell(5).alignment = { horizontal: "right", vertical: "middle" };
+    rowCursor++;
+  });
+
+  // ==========================================================================
+  // SHEET 2: TREN HARIAN
+  // ==========================================================================
+  const wsDaily = workbook.addWorksheet("Tren Harian", {
+    views: [{ state: "frozen", ySplit: 1 }],
+  });
+  wsDaily.columns = [
+    { header: "Tanggal (WIB)", width: 16 },
+    { header: "Transaksi Selesai", width: 18 },
+    { header: "Omzet Bersih", width: 22 },
+    { header: "Estimasi HPP", width: 22 },
+    { header: "Estimasi Laba Kotor", width: 22 },
+    { header: "Margin (%)", width: 14 },
+  ];
+  styleHeaderRow(wsDaily.getRow(1), 6);
+
+  report.dailySeries.forEach((d, idx) => {
+    const r = wsDaily.addRow([
+      d.dateLabel,
+      d.transactions,
+      toNum(d.revenue),
+      toNum(d.cogs),
+      toNum(d.profit),
+      toNum(d.marginPct),
+    ]);
+    styleDataRow(r, 6, idx % 2 === 1);
+    r.getCell(1).alignment = { horizontal: "center", vertical: "middle" };
+    r.getCell(2).numFmt = "#,##0";
+    r.getCell(2).alignment = { horizontal: "right", vertical: "middle" };
+    r.getCell(3).numFmt = CURRENCY_FMT;
+    r.getCell(3).alignment = { horizontal: "right", vertical: "middle" };
+    r.getCell(4).numFmt = CURRENCY_FMT;
+    r.getCell(4).alignment = { horizontal: "right", vertical: "middle" };
+    r.getCell(5).numFmt = CURRENCY_FMT;
+    r.getCell(5).alignment = { horizontal: "right", vertical: "middle" };
+    r.getCell(6).numFmt = PCT_FMT;
+    r.getCell(6).alignment = { horizontal: "right", vertical: "middle" };
+  });
+
+  const dailyTotalRow = wsDaily.addRow([
+    "TOTAL",
+    report.summary.completedTransactions,
+    toNum(report.summary.netRevenue),
+    toNum(report.summary.estimatedCogs),
+    toNum(report.summary.grossProfit),
+    toNum(report.summary.grossMarginPct),
+  ]);
+  styleTotalRow(dailyTotalRow, 6);
+  dailyTotalRow.getCell(2).numFmt = "#,##0";
+  dailyTotalRow.getCell(2).alignment = { horizontal: "right", vertical: "middle" };
+  dailyTotalRow.getCell(3).numFmt = CURRENCY_FMT;
+  dailyTotalRow.getCell(3).alignment = { horizontal: "right", vertical: "middle" };
+  dailyTotalRow.getCell(4).numFmt = CURRENCY_FMT;
+  dailyTotalRow.getCell(4).alignment = { horizontal: "right", vertical: "middle" };
+  dailyTotalRow.getCell(5).numFmt = CURRENCY_FMT;
+  dailyTotalRow.getCell(5).alignment = { horizontal: "right", vertical: "middle" };
+  dailyTotalRow.getCell(6).numFmt = PCT_FMT;
+  dailyTotalRow.getCell(6).alignment = { horizontal: "right", vertical: "middle" };
+
+  // ==========================================================================
+  // SHEET 3: PRODUK TERLARIS
+  // ==========================================================================
+  const wsProducts = workbook.addWorksheet("Produk Terlaris", {
+    views: [{ state: "frozen", ySplit: 1 }],
+  });
+  wsProducts.columns = [
+    { header: "No", width: 6 },
+    { header: "SKU", width: 18 },
+    { header: "Nama Produk", width: 34 },
+    { header: "Satuan Dasar", width: 14 },
+    { header: "Qty Terjual (Dasar)", width: 18 },
+    { header: "Jml Struk", width: 12 },
+    { header: "Omzet", width: 20 },
+    { header: "Estimasi HPP", width: 20 },
+    { header: "Laba Kotor", width: 20 },
+    { header: "Margin (%)", width: 13 },
+  ];
+  styleHeaderRow(wsProducts.getRow(1), 10);
+
+  report.topProducts.forEach((p, idx) => {
+    const r = wsProducts.addRow([
+      idx + 1,
+      p.sku,
+      p.name,
+      p.baseUnit,
+      toNum(p.qtyBaseSold),
+      p.transactionsCount,
+      toNum(p.revenue),
+      toNum(p.cogs),
+      toNum(p.profit),
+      toNum(p.marginPct),
+    ]);
+    styleDataRow(r, 10, idx % 2 === 1);
+    r.getCell(1).alignment = { horizontal: "center", vertical: "middle" };
+    r.getCell(4).alignment = { horizontal: "center", vertical: "middle" };
+    r.getCell(5).numFmt = QTY_FMT;
+    r.getCell(5).alignment = { horizontal: "right", vertical: "middle" };
+    r.getCell(6).numFmt = "#,##0";
+    r.getCell(6).alignment = { horizontal: "right", vertical: "middle" };
+    r.getCell(7).numFmt = CURRENCY_FMT;
+    r.getCell(7).alignment = { horizontal: "right", vertical: "middle" };
+    r.getCell(8).numFmt = CURRENCY_FMT;
+    r.getCell(8).alignment = { horizontal: "right", vertical: "middle" };
+    r.getCell(9).numFmt = CURRENCY_FMT;
+    r.getCell(9).alignment = { horizontal: "right", vertical: "middle" };
+    r.getCell(10).numFmt = PCT_FMT;
+    r.getCell(10).alignment = { horizontal: "right", vertical: "middle" };
+  });
+
+  wsProducts.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: Math.max(1, report.topProducts.length + 1), column: 10 },
+  };
+
+  // ==========================================================================
+  // SHEET 4: DETAIL TRANSAKSI
+  // ==========================================================================
+  const wsTx = workbook.addWorksheet("Detail Transaksi", {
+    views: [{ state: "frozen", ySplit: 1 }],
+  });
+  wsTx.columns = [
+    { header: "No. Struk", width: 28 },
+    { header: "Tanggal (WIB)", width: 22 },
+    { header: "Cabang", width: 22 },
+    { header: "Kasir", width: 20 },
+    { header: "Pelanggan", width: 22 },
+    { header: "Status", width: 13 },
+    { header: "Metode Bayar", width: 18 },
+    { header: "Jml Item", width: 10 },
+    { header: "Subtotal", width: 18 },
+    { header: "Diskon", width: 16 },
+    { header: "Total Bersih", width: 18 },
+    { header: "Estimasi HPP", width: 18 },
+    { header: "Estimasi Laba", width: 18 },
+    { header: "Catatan Stok", width: 16 },
+  ];
+  styleHeaderRow(wsTx.getRow(1), 14);
+
+  report.transactions.forEach((tx, idx) => {
+    const r = wsTx.addRow([
+      tx.receiptNumber,
+      tx.soldAtJakarta,
+      `[${tx.storeCode}] ${tx.storeName}`,
+      tx.cashierName,
+      tx.customerName ?? "Umum",
+      tx.status,
+      tx.paymentMethods.map((m) => PAYMENT_LABELS[m] ?? m).join(" + "),
+      tx.itemCount,
+      toNum(tx.subtotal),
+      toNum(tx.discountTotal),
+      toNum(tx.grandTotal),
+      toNum(tx.cogs),
+      toNum(tx.profit),
+      tx.hasStockShortage ? "Stok Minus" : "Normal",
+    ]);
+    styleDataRow(r, 14, idx % 2 === 1);
+    r.getCell(6).alignment = { horizontal: "center", vertical: "middle" };
+    r.getCell(8).numFmt = "#,##0";
+    r.getCell(8).alignment = { horizontal: "right", vertical: "middle" };
+    for (const colIdx of [9, 10, 11, 12, 13]) {
+      r.getCell(colIdx).numFmt = CURRENCY_FMT;
+      r.getCell(colIdx).alignment = { horizontal: "right", vertical: "middle" };
+    }
+    if (tx.status === "VOIDED") {
+      r.getCell(6).font = { bold: true, size: 10, color: { argb: "FFB91C1C" } };
+    }
+    if (tx.hasStockShortage) {
+      r.getCell(14).font = { bold: true, size: 10, color: { argb: "FFB45309" } };
+    }
+  });
+
+  wsTx.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: Math.max(1, report.transactions.length + 1), column: 14 },
+  };
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  return new Uint8Array(buffer);
+}

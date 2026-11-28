@@ -1,0 +1,44 @@
+import type { BusinessType, StockPolicy, TenantRole } from "./enums";
+
+export interface TenantProfileDTO {
+  id: string;
+  name: string;
+  slug: string;
+  businessType: BusinessType;
+  stockPolicy: StockPolicy;
+  phone: string | null;
+  address: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StoreManagementDTO {
+  id: string;
+  code: string;
+  name: string;
+  phone: string | null;
+  address: string | null;
+  isMain: boolean;
+  isActive: boolean;
+  deviceCount: number;
+  staffCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffMemberDTO {
+  memberId: string;
+  userId: string;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  role: TenantRole;
+  defaultStoreId: string | null;
+  defaultStoreCode: string | null;
+  defaultStoreName: string | null;
+  isActive: boolean;
+  userIsActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}

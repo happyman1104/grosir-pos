@@ -1,0 +1,55 @@
+import type { TenantRole } from "./enums";
+
+export interface SessionPayload {
+  userId: string;
+  tenantId: string;
+  storeId: string;
+  deviceId: string | null;
+  role: TenantRole;
+}
+
+export interface SafeStoreInfo {
+  id: string;
+  code: string;
+  name: string;
+  isMain: boolean;
+}
+
+export interface SafeTenantMembership {
+  tenantId: string;
+  tenantName: string;
+  tenantSlug: string;
+  role: TenantRole;
+  defaultStoreId: string | null;
+  stores: SafeStoreInfo[];
+}
+
+export interface SafeDeviceInfo {
+  id: string;
+  storeId: string;
+  deviceCode: string;
+  deviceName: string;
+  lastSeenAt: string | null;
+  isActive: boolean;
+}
+
+export interface VerifiedAuthContext {
+  user: {
+    id: string;
+    email: string;
+    fullName: string;
+  };
+  tenant: {
+    id: string;
+    name: string;
+    slug: string;
+    businessType: string;
+    stockPolicy: string;
+  };
+  store: SafeStoreInfo;
+  device: SafeDeviceInfo | null;
+  role: TenantRole;
+  canSwitchStore: boolean;
+  availableStores: SafeStoreInfo[];
+  memberships: SafeTenantMembership[];
+}

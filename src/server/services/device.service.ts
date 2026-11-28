@@ -1,0 +1,145 @@
+import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
+import { setSessionCookie } from "@/server/auth/cookies";
+import { authRepository } from "@/server/repositories/auth.repository";
+import { deviceRepository } from "@/server/repositories/device.repository";
+import type { SafeDeviceInfo, VerifiedAuthContext } from "@/types/auth";
+
+function toSafeDevice(device: {
+  id: string;
+  storeId: string;
+  deviceCode: string;
+  deviceName: string;
+  lastSeenAt: Date | null;
+  isActive: boolean;
+}): SafeDeviceInfo {
+  return {
+    id: device.id,
+    storeId: device.storeId,
+    deviceCode: device.deviceCode,
+    deviceName: device.deviceName,
+    lastSeenAt: device.lastSeenAt ? device.lastSeenAt.toISOString() : null,
+    isActive: device.isActive,
+  };
+}
+
+export const deviceService = {
+  async listStoreDevices(auth: VerifiedAuthContext): Promise<SafeDeviceInfo[]> {
+    const devices = await deviceRepository.listByStore(
+      auth.tenant.id,
+      auth.store.id,
+    );
+    return devices.map(toSafeDevice);
+  },
+
+  async registerAndBindDevice(
+    auth: VerifiedAuthContext,
+    input: {
+      deviceCode: string;
+      deviceName: string;
+      deviceFingerprint?: string;
+      ipAddress?: string | null;
+    },
+  ): Promise<SafeDeviceInfo> {
+    if (auth.role !== "OWNER" && auth.role !== "ADMIN") {
+      throw new ForbiddenError(
+        "Hanya OWNER atau ADMIN yang dapat mendaftarkan perangkat baru.",
+      );
+    }
+
+    const normalizedCode = input.deviceCode.toUpperCase().trim();
+    const existing = await deviceRepository.findByTenantAndCode(
+      auth.tenant.id,
+      normalizedCode,
+    );
+
+    if (existing) {
+      throw new ConflictError(
+        `Kode perangkat "${normalizedCode}" sudah terdaftar pada tenant ini.`,
+      );
+    }
+
+    const created = await deviceRepository.createDevice({
+      tenantId: auth.tenant.id,
+      storeId: auth.store.id,
+      deviceCode: normalizedCode,
+      deviceName: input.deviceName,
+      deviceFingerprint: input.deviceFingerprint,
+    });
+
+    await setSessionCookie({
+      userId: auth.user.id,
+      tenantId: auth.tenant.id,
+      storeId: auth.store.id,
+      deviceId: created.id,
+      role: auth.role,
+    });
+
+    await authRepository.createAuditLog({
+      tenantId: auth.tenant.id,
+      storeId: auth.store.id,
+      actorUserId: auth.user.id,
+      deviceId: created.id,
+      action: "DEVICE_REGISTERED",
+      entityType: "DEVICE",
+      entityId: created.id,
+      metadata: {
+        deviceCode: created.deviceCode,
+        deviceName: created.deviceName,
+      },
+      ipAddress: input.ipAddress,
+    });
+
+    return toSafeDevice(created);
+  },
+
+  async bindExistingDevice(
+    auth: VerifiedAuthContext,
+    input: {
+      deviceId: string;
+      ipAddress?: string | null;
+    },
+  ): Promise<SafeDeviceInfo> {
+    const device = await deviceRepository.findByIdInStore(
+      auth.tenant.id,
+      auth.store.id,
+      input.deviceId,
+    );
+
+    if (!device) {
+      throw new NotFoundError(
+        "Perangkat tidak ditemukan pada outlet aktif ini.",
+      );
+    }
+
+    if (!device.isActive) {
+      throw new ForbiddenError("Perangkat kasir ini telah dinonaktifkan.");
+    }
+
+    await deviceRepository.touchLastSeen(auth.tenant.id, device.id);
+
+    await setSessionCookie({
+      userId: auth.user.id,
+      tenantId: auth.tenant.id,
+      storeId: auth.store.id,
+      deviceId: device.id,
+      role: auth.role,
+    });
+
+    await authRepository.createAuditLog({
+      tenantId: auth.tenant.id,
+      storeId: auth.store.id,
+      actorUserId: auth.user.id,
+      deviceId: device.id,
+      action: "DEVICE_BOUND",
+      entityType: "DEVICE",
+      entityId: device.id,
+      metadata: {
+        deviceCode: device.deviceCode,
+        deviceName: device.deviceName,
+      },
+      ipAddress: input.ipAddress,
+    });
+
+    return toSafeDevice(device);
+  },
+};
