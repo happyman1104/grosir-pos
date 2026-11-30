@@ -3,6 +3,12 @@ import { Prisma } from "@prisma/client";
 import Decimal from "decimal.js";
 import { calculateCartLine, calculateCartTotals } from "@/features/pos/calculations";
 import { calculatePartialReturn } from "@/features/pos/returns";
+import {
+  detectOfflinePriceDrift,
+  OfflinePriceDriftError,
+  type ClientItemPriceSnapshot,
+  type OfflinePriceDriftInfo,
+} from "@/features/sync/price-drift";
 import { prisma } from "@/infrastructure/database/prisma";
 import {
   formatJakartaDateTime,
@@ -11,6 +17,7 @@ import {
   nowUtc,
 } from "@/lib/date";
 import { AppError, ConflictError, NotFoundError } from "@/lib/errors";
+import { OptimisticLockError, runWithTransactionRetry } from "@/lib/retry";
 import { shiftRepository } from "@/server/repositories/shift.repository";
 import type { PaymentMethod, PaymentStatus, SaleStatus } from "@/types/enums";
 import type {
@@ -199,12 +206,21 @@ export interface CreateSaleRepoInput {
   }>;
   notes?: string | null;
   ipAddress?: string | null;
+  offlineSync?: {
+    clientExpectedGrandTotal?: string | null;
+    clientItemPrices?: ClientItemPriceSnapshot[] | null;
+    resolvePriceDrift?: "NONE" | "ADJUST_DISCOUNT";
+  };
 }
 
 export const saleRepository = {
   async createSaleAtomic(
     input: CreateSaleRepoInput,
-  ): Promise<{ sale: SaleDTO; isDuplicate: boolean }> {
+  ): Promise<{
+    sale: SaleDTO;
+    isDuplicate: boolean;
+    priceDrift?: OfflinePriceDriftInfo | null;
+  }> {
     const payloadHash = createHash("sha256")
       .update(
         JSON.stringify({
@@ -220,7 +236,9 @@ export const saleRepository = {
       )
       .digest("hex");
 
-    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    return runWithTransactionRetry(
+      () =>
+        prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       // 1. Cek idempotensi berdasarkan operationId (mencegah transaksi ganda saat retry / double click)
       const existingReceipt = await tx.syncReceipt.findUnique({
         where: {
@@ -340,6 +358,24 @@ export const saleRepository = {
         taxTotal: input.taxTotal,
       });
 
+      // 4b. Deteksi selisih harga offline (PRICE_DRIFT) khusus operasi sinkronisasi offline
+      const priceDrift = input.offlineSync
+        ? detectOfflinePriceDrift({
+            clientExpectedGrandTotal: input.offlineSync.clientExpectedGrandTotal,
+            serverGrandTotal: totals.grandTotal,
+            clientItemPrices: input.offlineSync.clientItemPrices,
+            serverItems: preparedItems,
+          })
+        : null;
+
+      let effectiveDiscountTotal = totals.discountTotal;
+      let effectiveGrandTotal = totals.grandTotal;
+      let effectiveNotes = input.notes?.trim() || null;
+
+      const appendNote = (tag: string) => {
+        effectiveNotes = effectiveNotes ? `${effectiveNotes} | ${tag}` : tag;
+      };
+
       // 5. Validasi pembayaran (mendukung split payment Tunai / QRIS / Transfer)
       let paidTotal = new Decimal(0);
 
@@ -361,8 +397,43 @@ export const saleRepository = {
 
       paidTotal = paidTotal.toDecimalPlaces(2);
 
-      if (paidTotal.lt(totals.grandTotal)) {
-        const kurang = totals.grandTotal.minus(paidTotal).toFixed(0);
+      if (priceDrift?.hasPriceDrift) {
+        const driftDelta = new Decimal(priceDrift.deltaAmount);
+        const fmtClient = Number(priceDrift.clientGrandTotal).toLocaleString(
+          "id-ID",
+        );
+        const fmtServer = Number(priceDrift.serverGrandTotal).toLocaleString(
+          "id-ID",
+        );
+
+        if (
+          input.offlineSync?.resolvePriceDrift === "ADJUST_DISCOUNT" &&
+          driftDelta.gt(0)
+        ) {
+          effectiveDiscountTotal = effectiveDiscountTotal
+            .plus(driftDelta)
+            .toDecimalPlaces(2);
+          effectiveGrandTotal = Decimal.max(
+            new Decimal(0),
+            effectiveGrandTotal.minus(driftDelta),
+          ).toDecimalPlaces(2);
+          appendNote(
+            `[PRICE_DRIFT: Penyesuaian diskon selisih harga offline Rp ${fmtClient} vs Server Rp ${fmtServer}]`,
+          );
+        } else if (paidTotal.lt(effectiveGrandTotal)) {
+          throw new OfflinePriceDriftError(
+            `Selisih harga offline terdeteksi: struk offline Rp ${fmtClient}, harga server saat ini Rp ${fmtServer}. Tinjau di Antrean Offline untuk menyesuaikan.`,
+            priceDrift,
+          );
+        } else {
+          appendNote(
+            `[PRICE_DRIFT: Struk offline Rp ${fmtClient} vs Server Rp ${fmtServer}]`,
+          );
+        }
+      }
+
+      if (paidTotal.lt(effectiveGrandTotal)) {
+        const kurang = effectiveGrandTotal.minus(paidTotal).toFixed(0);
         throw new AppError(
           `Jumlah pembayaran kurang Rp ${Number(kurang).toLocaleString("id-ID")} dari total belanja.`,
           400,
@@ -370,8 +441,8 @@ export const saleRepository = {
         );
       }
 
-      const changeTotal = paidTotal.gt(totals.grandTotal)
-        ? paidTotal.minus(totals.grandTotal).toDecimalPlaces(2)
+      const changeTotal = paidTotal.gt(effectiveGrandTotal)
+        ? paidTotal.minus(effectiveGrandTotal).toDecimalPlaces(2)
         : new Decimal(0);
 
       const paymentStatus: PaymentStatus = "PAID";
@@ -427,6 +498,7 @@ export const saleRepository = {
           {
             id: sb.id,
             qty: new Decimal(sb.qtyOnHand.toString()),
+            version: sb.version,
             exists: true,
           },
         ]),
@@ -446,6 +518,7 @@ export const saleRepository = {
         const state = balanceMap.get(item.productId) ?? {
           id: "",
           qty: new Decimal(0),
+          version: 0,
           exists: false,
         };
 
@@ -496,13 +569,13 @@ export const saleRepository = {
           status: "COMPLETED",
           paymentStatus,
           subtotal: totals.subtotal.toFixed(2),
-          discountTotal: totals.discountTotal.toFixed(2),
+          discountTotal: effectiveDiscountTotal.toFixed(2),
           taxTotal: totals.taxTotal.toFixed(2),
-          grandTotal: totals.grandTotal.toFixed(2),
+          grandTotal: effectiveGrandTotal.toFixed(2),
           paidTotal: paidTotal.toFixed(2),
           changeTotal: changeTotal.toFixed(2),
           hasStockShortage,
-          notes: input.notes?.trim() || null,
+          notes: effectiveNotes,
           soldAt: now,
           syncedAt: now,
           items: {
@@ -537,29 +610,40 @@ export const saleRepository = {
         include: SALE_INCLUDE,
       });
 
-      // 10. Persist StockBalance & SyncChange per produk
+      // 10. Persist StockBalance dengan Optimistic Locking (version) & SyncChange per produk
       for (const [productId, state] of balanceMap.entries()) {
         const shortage = state.qty.isNegative();
-        const savedBalance = state.exists
-          ? await tx.stockBalance.update({
-              where: { id: state.id },
-              data: {
-                qtyOnHand: state.qty.toFixed(3),
-                hasShortage: shortage,
-                version: { increment: 1 },
-              },
-            })
-          : await tx.stockBalance.create({
-              data: {
-                tenantId: input.tenantId,
-                storeId: input.storeId,
-                productId,
-                qtyOnHand: state.qty.toFixed(3),
-                reservedQty: "0.000",
-                hasShortage: shortage,
-                version: 1,
-              },
-            });
+        let savedBalance;
+        if (state.exists) {
+          const updateResult = await tx.stockBalance.updateMany({
+            where: { id: state.id, version: state.version },
+            data: {
+              qtyOnHand: state.qty.toFixed(3),
+              hasShortage: shortage,
+              version: { increment: 1 },
+            },
+          });
+          if (updateResult.count === 0) {
+            throw new OptimisticLockError(
+              "Stok produk berubah bersamaan oleh kasir lain.",
+            );
+          }
+          savedBalance = await tx.stockBalance.findUniqueOrThrow({
+            where: { id: state.id },
+          });
+        } else {
+          savedBalance = await tx.stockBalance.create({
+            data: {
+              tenantId: input.tenantId,
+              storeId: input.storeId,
+              productId,
+              qtyOnHand: state.qty.toFixed(3),
+              reservedQty: "0.000",
+              hasShortage: shortage,
+              version: 1,
+            },
+          });
+        }
 
         await tx.syncChange.create({
           data: {
@@ -611,7 +695,10 @@ export const saleRepository = {
           operationId: input.operationId,
           operationType: "SALE_CREATE",
           payloadHash,
-          status: hasStockShortage ? "NEEDS_REVIEW" : "PROCESSED",
+          status:
+            hasStockShortage || priceDrift?.hasPriceDrift
+              ? "NEEDS_REVIEW"
+              : "PROCESSED",
           responseSnapshot: JSON.stringify(saleDto),
           processedAt: now,
         },
@@ -631,13 +718,40 @@ export const saleRepository = {
             grandTotal: saleDto.grandTotal,
             itemCount: saleDto.items.length,
             hasStockShortage,
+            hasPriceDrift: Boolean(priceDrift?.hasPriceDrift),
           }),
           ipAddress: input.ipAddress ?? null,
         },
       });
 
-      return { sale: saleDto, isDuplicate: false };
-    });
+      if (priceDrift?.hasPriceDrift) {
+        await tx.auditLog.create({
+          data: {
+            tenantId: input.tenantId,
+            storeId: input.storeId,
+            actorUserId: input.cashierUserId,
+            deviceId: input.deviceId,
+            action: "OFFLINE_SALE_PRICE_DRIFT",
+            entityType: "SALE",
+            entityId: createdSale.id,
+            metadata: JSON.stringify({
+              receiptNumber,
+              resolution:
+                input.offlineSync?.resolvePriceDrift ?? "SERVER_PRICE",
+              ...priceDrift,
+            }),
+            ipAddress: input.ipAddress ?? null,
+          },
+        });
+      }
+
+      return { sale: saleDto, isDuplicate: false, priceDrift };
+        }),
+      {
+        exhaustedMessage:
+          "Terjadi transaksi bersamaan pada produk yang sama. Silakan coba klik bayar sekali lagi.",
+      },
+    );
   },
 
   async voidSaleAtomic(input: {
@@ -649,7 +763,8 @@ export const saleRepository = {
     reason: string;
     ipAddress?: string | null;
   }): Promise<SaleDTO> {
-    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    return runWithTransactionRetry(() =>
+      prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const existing = await tx.sale.findFirst({
         where: {
           id: input.saleId,
@@ -696,7 +811,12 @@ export const saleRepository = {
       const balanceMap = new Map(
         balances.map((b) => [
           b.productId,
-          { id: b.id, qty: new Decimal(b.qtyOnHand.toString()), exists: true },
+          {
+            id: b.id,
+            qty: new Decimal(b.qtyOnHand.toString()),
+            version: b.version,
+            exists: true,
+          },
         ]),
       );
 
@@ -704,6 +824,7 @@ export const saleRepository = {
         const state = balanceMap.get(item.productId) ?? {
           id: "",
           qty: new Decimal(0),
+          version: 0,
           exists: false,
         };
         const qtyBefore = state.qty;
@@ -734,26 +855,35 @@ export const saleRepository = {
 
       for (const [productId, state] of balanceMap.entries()) {
         const shortage = state.qty.isNegative();
-        const savedBalance = state.exists
-          ? await tx.stockBalance.update({
-              where: { id: state.id },
-              data: {
-                qtyOnHand: state.qty.toFixed(3),
-                hasShortage: shortage,
-                version: { increment: 1 },
-              },
-            })
-          : await tx.stockBalance.create({
-              data: {
-                tenantId: input.tenantId,
-                storeId: input.storeId,
-                productId,
-                qtyOnHand: state.qty.toFixed(3),
-                reservedQty: "0.000",
-                hasShortage: shortage,
-                version: 1,
-              },
-            });
+        let savedBalance;
+        if (state.exists) {
+          const updateResult = await tx.stockBalance.updateMany({
+            where: { id: state.id, version: state.version },
+            data: {
+              qtyOnHand: state.qty.toFixed(3),
+              hasShortage: shortage,
+              version: { increment: 1 },
+            },
+          });
+          if (updateResult.count === 0) {
+            throw new OptimisticLockError();
+          }
+          savedBalance = await tx.stockBalance.findUniqueOrThrow({
+            where: { id: state.id },
+          });
+        } else {
+          savedBalance = await tx.stockBalance.create({
+            data: {
+              tenantId: input.tenantId,
+              storeId: input.storeId,
+              productId,
+              qtyOnHand: state.qty.toFixed(3),
+              reservedQty: "0.000",
+              hasShortage: shortage,
+              version: 1,
+            },
+          });
+        }
 
         await tx.syncChange.create({
           data: {
@@ -799,7 +929,8 @@ export const saleRepository = {
       });
 
       return serializeSale(updatedSale);
-    });
+      }),
+    );
   },
 
   async returnSaleItemsAtomic(input: {
@@ -814,7 +945,8 @@ export const saleRepository = {
     reason: string;
     ipAddress?: string | null;
   }): Promise<{ sale: SaleDTO; saleReturn: SaleReturnDTO }> {
-    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    return runWithTransactionRetry(() =>
+      prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const existing = await tx.sale.findFirst({
         where: {
           id: input.saleId,
@@ -968,7 +1100,12 @@ export const saleRepository = {
       const balanceMap = new Map(
         balances.map((b) => [
           b.productId,
-          { id: b.id, qty: new Decimal(b.qtyOnHand.toString()), exists: true },
+          {
+            id: b.id,
+            qty: new Decimal(b.qtyOnHand.toString()),
+            version: b.version,
+            exists: true,
+          },
         ]),
       );
 
@@ -976,6 +1113,7 @@ export const saleRepository = {
         const state = balanceMap.get(line.productId) ?? {
           id: "",
           qty: new Decimal(0),
+          version: 0,
           exists: false,
         };
         const qtyBefore = state.qty;
@@ -1005,26 +1143,35 @@ export const saleRepository = {
 
       for (const [productId, state] of balanceMap.entries()) {
         const shortage = state.qty.isNegative();
-        const savedBalance = state.exists
-          ? await tx.stockBalance.update({
-              where: { id: state.id },
-              data: {
-                qtyOnHand: state.qty.toFixed(3),
-                hasShortage: shortage,
-                version: { increment: 1 },
-              },
-            })
-          : await tx.stockBalance.create({
-              data: {
-                tenantId: input.tenantId,
-                storeId: input.storeId,
-                productId,
-                qtyOnHand: state.qty.toFixed(3),
-                reservedQty: "0.000",
-                hasShortage: shortage,
-                version: 1,
-              },
-            });
+        let savedBalance;
+        if (state.exists) {
+          const updateResult = await tx.stockBalance.updateMany({
+            where: { id: state.id, version: state.version },
+            data: {
+              qtyOnHand: state.qty.toFixed(3),
+              hasShortage: shortage,
+              version: { increment: 1 },
+            },
+          });
+          if (updateResult.count === 0) {
+            throw new OptimisticLockError();
+          }
+          savedBalance = await tx.stockBalance.findUniqueOrThrow({
+            where: { id: state.id },
+          });
+        } else {
+          savedBalance = await tx.stockBalance.create({
+            data: {
+              tenantId: input.tenantId,
+              storeId: input.storeId,
+              productId,
+              qtyOnHand: state.qty.toFixed(3),
+              reservedQty: "0.000",
+              hasShortage: shortage,
+              version: 1,
+            },
+          });
+        }
 
         await tx.syncChange.create({
           data: {
@@ -1077,7 +1224,8 @@ export const saleRepository = {
         sale: saleDto,
         saleReturn: saleReturnDto,
       };
-    });
+      }),
+    );
   },
 
   async findById(

@@ -1,3 +1,4 @@
+import { OfflinePriceDriftError } from "@/features/sync/price-drift";
 import type {
   SyncPullQueryInput,
   SyncPushBodyInput,
@@ -37,13 +38,18 @@ export const syncService = {
 
     for (const op of input.operations) {
       try {
-        const { sale, isDuplicate } = await saleService.createSale(
+        const { sale, isDuplicate, priceDrift } = await saleService.createSale(
           auth,
           {
             ...op.payload,
             operationId: op.operationId,
           },
           ipAddress,
+          {
+            clientExpectedGrandTotal: op.clientExpectedGrandTotal ?? null,
+            clientItemPrices: op.clientItemPrices ?? null,
+            resolvePriceDrift: op.resolvePriceDrift ?? "NONE",
+          },
         );
 
         acceptedCount++;
@@ -51,15 +57,24 @@ export const syncService = {
           operationId: op.operationId,
           status: isDuplicate
             ? "DUPLICATE"
-            : sale.hasStockShortage
+            : sale.hasStockShortage || priceDrift?.hasPriceDrift
               ? "NEEDS_REVIEW"
               : "ACK",
           receiptNumber: sale.receiptNumber,
           sale,
+          priceDrift: priceDrift?.hasPriceDrift ? priceDrift : null,
         });
       } catch (err) {
         rejectedCount++;
-        if (err instanceof AppError) {
+        if (err instanceof OfflinePriceDriftError) {
+          results.push({
+            operationId: op.operationId,
+            status: "REJECTED",
+            errorCode: err.code,
+            errorMessage: err.message,
+            priceDrift: err.priceDrift,
+          });
+        } else if (err instanceof AppError) {
           results.push({
             operationId: op.operationId,
             status: "REJECTED",

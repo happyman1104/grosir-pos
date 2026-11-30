@@ -28,6 +28,19 @@ export const authRepository = {
     });
   },
 
+  async findUserById(userId: string) {
+    return prisma.appUser.findUnique({
+      where: { id: userId },
+    });
+  },
+
+  async updateUserPasswordHash(userId: string, passwordHash: string) {
+    return prisma.appUser.update({
+      where: { id: userId },
+      data: { passwordHash },
+    });
+  },
+
   async findTenantBySlug(slug: string) {
     return prisma.tenant.findUnique({
       where: { slug: slug.toLowerCase().trim() },

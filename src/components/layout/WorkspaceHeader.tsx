@@ -4,6 +4,7 @@ import {
   BarChart3,
   Building2,
   ClipboardList,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -20,6 +21,7 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
+import { ChangePasswordModal } from "@/components/layout/ChangePasswordModal";
 import type { VerifiedAuthContext } from "@/types/auth";
 
 interface WorkspaceHeaderProps {
@@ -108,6 +110,7 @@ export function WorkspaceHeader({ auth }: WorkspaceHeaderProps) {
   const [switching, setSwitching] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showChangePassword, setShowChangePassword] = useState(false);
 
   const visibleItems = NAV_ITEMS.filter(
     (item) => !item.managerOnly || auth.canSwitchStore,
@@ -291,10 +294,18 @@ export function WorkspaceHeader({ auth }: WorkspaceHeaderProps) {
               </span>
             </Link>
 
-            <div className="hidden items-center gap-1.5 rounded-xl bg-slate-100/80 px-2.5 py-1.5 text-xs font-semibold text-slate-700 xl:flex">
+            <button
+              type="button"
+              onClick={() => setShowChangePassword(true)}
+              title="Ubah kata sandi akun Anda"
+              className="hidden min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 sm:flex"
+            >
               <User className="h-3.5 w-3.5 text-slate-500" />
-              <span className="max-w-28 truncate">{auth.user.fullName}</span>
-            </div>
+              <span className="hidden max-w-28 truncate xl:inline">
+                {auth.user.fullName}
+              </span>
+              <KeyRound className="h-3.5 w-3.5 text-emerald-600" />
+            </button>
 
             <button
               type="button"
@@ -399,17 +410,38 @@ export function WorkspaceHeader({ auth }: WorkspaceHeaderProps) {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={loggingOut}
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 text-xs font-bold text-red-700 hover:bg-red-100"
-            >
-              <LogOut className="h-4 w-4" />
-              <span>{loggingOut ? "Keluar..." : "Keluar dari Akun"}</span>
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShowChangePassword(true);
+                }}
+                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50"
+              >
+                <KeyRound className="h-4 w-4 text-emerald-600" />
+                <span>Ubah Sandi</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={loggingOut}
+                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 text-xs font-bold text-red-700 hover:bg-red-100"
+              >
+                <LogOut className="h-4 w-4" />
+                <span>{loggingOut ? "Keluar..." : "Keluar"}</span>
+              </button>
+            </div>
           </div>
         </div>
+      )}
+
+      {showChangePassword && (
+        <ChangePasswordModal
+          userName={auth.user.fullName}
+          userEmail={auth.user.email}
+          onClose={() => setShowChangePassword(false)}
+        />
       )}
     </header>
   );

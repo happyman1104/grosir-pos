@@ -19,6 +19,7 @@ interface OfflineOutboxModalProps {
   onClose: () => void;
   onSyncNow: () => void;
   onRetryFailed: (operationId: string) => void;
+  onAcceptPriceDrift: (operationId: string) => void;
   onRemoveItem: (operationId: string) => void;
   onPreviewReceipt: (sale: SaleDTO) => void;
 }
@@ -40,6 +41,7 @@ export function OfflineOutboxModal({
   onClose,
   onSyncNow,
   onRetryFailed,
+  onAcceptPriceDrift,
   onRemoveItem,
   onPreviewReceipt,
 }: OfflineOutboxModalProps) {
@@ -126,14 +128,18 @@ export function OfflineOutboxModal({
                         </span>
                         <span
                           className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
-                            item.status === "FAILED"
-                              ? "bg-red-100 text-red-700"
-                              : "bg-amber-100 text-amber-800"
+                            item.errorCode === "PRICE_DRIFT"
+                              ? "bg-amber-200 text-amber-900"
+                              : item.status === "FAILED"
+                                ? "bg-red-100 text-red-700"
+                                : "bg-amber-100 text-amber-800"
                           }`}
                         >
-                          {item.status === "FAILED"
-                            ? "DITOLAK SERVER"
-                            : "MENUNGGU SYNC"}
+                          {item.errorCode === "PRICE_DRIFT"
+                            ? "SELISIH HARGA OFFLINE"
+                            : item.status === "FAILED"
+                              ? "DITOLAK SERVER"
+                              : "MENUNGGU SYNC"}
                         </span>
                       </div>
                       <div className="text-xs text-slate-600">
@@ -143,6 +149,29 @@ export function OfflineOutboxModal({
                           .map((p) => p.paymentMethod)
                           .join(" + ")}
                       </div>
+                      {item.priceDrift?.hasPriceDrift && (
+                        <div className="mt-1.5 space-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+                          <div className="font-extrabold">
+                            Struk Offline:{" "}
+                            {formatRupiah(item.priceDrift.clientGrandTotal)} →
+                            Harga Server:{" "}
+                            {formatRupiah(item.priceDrift.serverGrandTotal)}
+                          </div>
+                          {item.priceDrift.changedItems.length > 0 && (
+                            <ul className="space-y-0.5 text-[10px] text-amber-900">
+                              {item.priceDrift.changedItems.map((ci) => (
+                                <li key={`${ci.productId}-${ci.unitName}`}>
+                                  • {ci.productName} ({ci.unitName}):{" "}
+                                  {formatRupiah(ci.clientUnitPrice)} →{" "}
+                                  <strong>
+                                    {formatRupiah(ci.serverUnitPrice)}
+                                  </strong>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      )}
                       {item.lastError && (
                         <div className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-red-100/80 px-2.5 py-1.5 text-[11px] font-bold text-red-800">
                           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -164,6 +193,19 @@ export function OfflineOutboxModal({
                           <Receipt className="h-3.5 w-3.5" />
                           Struk
                         </button>
+                        {item.status === "FAILED" &&
+                          item.errorCode === "PRICE_DRIFT" && (
+                            <button
+                              type="button"
+                              disabled={!isOnline || syncing}
+                              onClick={() =>
+                                onAcceptPriceDrift(item.operationId)
+                              }
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-amber-600 px-2.5 text-[11px] font-bold text-white hover:bg-amber-700 disabled:opacity-50"
+                            >
+                              Sesuaikan Harga Offline
+                            </button>
+                          )}
                         {item.status === "FAILED" && (
                           <button
                             type="button"

@@ -3,6 +3,7 @@ import type {
   CreateSaleInput,
   ReturnSaleInput,
 } from "@/features/pos/schemas";
+import type { ClientItemPriceSnapshot } from "@/features/sync/price-drift";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import { saleRepository } from "@/server/repositories/sale.repository";
 import type { VerifiedAuthContext } from "@/types/auth";
@@ -12,6 +13,11 @@ export const saleService = {
     auth: VerifiedAuthContext,
     input: CreateSaleInput,
     ipAddress?: string | null,
+    offlineSync?: {
+      clientExpectedGrandTotal?: string | null;
+      clientItemPrices?: ClientItemPriceSnapshot[] | null;
+      resolvePriceDrift?: "NONE" | "ADJUST_DISCOUNT";
+    },
   ) {
     if (!auth.device) {
       throw new ForbiddenError(
@@ -35,6 +41,7 @@ export const saleService = {
       payments: input.payments,
       notes: input.notes ?? null,
       ipAddress,
+      offlineSync,
     });
   },
 

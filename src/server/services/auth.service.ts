@@ -12,6 +12,7 @@ import {
 } from "@/server/auth/cookies";
 import { getVerifiedAuthContext } from "@/server/auth/guard";
 import { authRepository } from "@/server/repositories/auth.repository";
+import type { VerifiedAuthContext } from "@/types/auth";
 import type { TenantRole } from "@/types/enums";
 
 export const authService = {
@@ -252,5 +253,46 @@ export const authService = {
       });
     }
     await clearSessionCookie();
+  },
+
+  async changePassword(
+    auth: VerifiedAuthContext,
+    input: {
+      currentPassword: string;
+      newPassword: string;
+    },
+    ipAddress?: string | null,
+  ) {
+    const user = await authRepository.findUserById(auth.user.id);
+    if (!user || !user.isActive) {
+      throw new UnauthorizedError("Akun pengguna tidak valid atau nonaktif.");
+    }
+
+    const isCurrentValid = await bcrypt.compare(
+      input.currentPassword,
+      user.passwordHash,
+    );
+    if (!isCurrentValid) {
+      throw new AppError(
+        "Kata sandi saat ini tidak sesuai.",
+        400,
+        "INVALID_CURRENT_PASSWORD",
+      );
+    }
+
+    const nextHash = await bcrypt.hash(input.newPassword, 10);
+    await authRepository.updateUserPasswordHash(user.id, nextHash);
+
+    await authRepository.createAuditLog({
+      tenantId: auth.tenant.id,
+      storeId: auth.store.id,
+      actorUserId: auth.user.id,
+      deviceId: auth.device?.id ?? null,
+      action: "USER_PASSWORD_CHANGED",
+      entityType: "APP_USER",
+      entityId: auth.user.id,
+      metadata: { selfService: true },
+      ipAddress,
+    });
   },
 };

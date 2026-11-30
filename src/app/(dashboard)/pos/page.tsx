@@ -298,8 +298,10 @@ export default function PosPage() {
             type: pushSummary.rejected > 0 ? "error" : "success",
             text:
               pushSummary.rejected > 0
-                ? `Sinkronisasi selesai: ${pushSummary.accepted} terkirim, ${pushSummary.rejected} ditolak (cek Antrean Offline).`
-                : `${pushSummary.accepted} transaksi offline berhasil disinkronkan ke server.`,
+                ? `Sinkronisasi selesai: ${pushSummary.accepted} terkirim, ${pushSummary.rejected} perlu ditinjau (cek Antrean Offline).`
+                : pushSummary.priceDriftAccepted > 0
+                  ? `${pushSummary.accepted} transaksi offline tersinkron (${pushSummary.priceDriftAccepted} memiliki catatan selisih harga di Audit Log).`
+                  : `${pushSummary.accepted} transaksi offline berhasil disinkronkan ke server.`,
           });
         } else if (!silent) {
           setFeedback({
@@ -2127,6 +2129,18 @@ export default function PosPage() {
             await offlineDb.updateOutboxItem(opId, {
               status: "PENDING",
               lastError: null,
+              errorCode: null,
+              priceDrift: null,
+              resolvePriceDrift: "NONE",
+            });
+            await refreshOutbox(buildScopeKey(auth.tenant.id, auth.store.id));
+            await handleSyncNow(false);
+          }}
+          onAcceptPriceDrift={async (opId) => {
+            await offlineDb.updateOutboxItem(opId, {
+              status: "PENDING",
+              lastError: null,
+              resolvePriceDrift: "ADJUST_DISCOUNT",
             });
             await refreshOutbox(buildScopeKey(auth.tenant.id, auth.store.id));
             await handleSyncNow(false);

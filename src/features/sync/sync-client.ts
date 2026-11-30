@@ -84,6 +84,7 @@ export interface SyncPushClientSummary {
   attempted: number;
   accepted: number;
   rejected: number;
+  priceDriftAccepted: number;
   remainingPending: number;
 }
 
@@ -102,6 +103,7 @@ export async function syncOutboxPush(
       attempted: 0,
       accepted: 0,
       rejected: 0,
+      priceDriftAccepted: 0,
       remainingPending: 0,
     };
   }
@@ -114,6 +116,15 @@ export async function syncOutboxPush(
         operationId: item.operationId,
         operationType: "SALE_CREATE" as const,
         clientCreatedAt: item.createdAt,
+        clientExpectedGrandTotal: item.previewSale.grandTotal,
+        clientItemPrices: item.previewSale.items
+          .filter((si) => Boolean(si.productUnitId))
+          .map((si) => ({
+            productId: si.productId,
+            productUnitId: si.productUnitId!,
+            unitPrice: si.unitPriceSnapshot,
+          })),
+        resolvePriceDrift: item.resolvePriceDrift ?? "NONE",
         payload: item.payload,
       })),
     }),
@@ -134,6 +145,7 @@ export async function syncOutboxPush(
 
   let accepted = 0;
   let rejected = 0;
+  let priceDriftAccepted = 0;
 
   for (const itemResult of json.data.results) {
     if (
@@ -143,6 +155,9 @@ export async function syncOutboxPush(
     ) {
       await offlineDb.removeOutboxItem(itemResult.operationId);
       accepted++;
+      if (itemResult.priceDrift?.hasPriceDrift) {
+        priceDriftAccepted++;
+      }
     } else {
       const original = pendingItems.find(
         (p) => p.operationId === itemResult.operationId,
@@ -150,6 +165,8 @@ export async function syncOutboxPush(
       await offlineDb.updateOutboxItem(itemResult.operationId, {
         status: "FAILED",
         attempts: (original?.attempts ?? 0) + 1,
+        errorCode: itemResult.errorCode ?? null,
+        priceDrift: itemResult.priceDrift ?? null,
         lastError:
           itemResult.errorMessage ?? "Transaksi ditolak oleh server.",
       });
@@ -166,6 +183,7 @@ export async function syncOutboxPush(
     attempted: pendingItems.length,
     accepted,
     rejected,
+    priceDriftAccepted,
     remainingPending,
   };
 }

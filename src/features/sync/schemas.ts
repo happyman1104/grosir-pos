@@ -11,10 +11,33 @@ export const syncPullQuerySchema = z.object({
   limit: z.coerce.number().int().min(10).max(500).default(250),
 });
 
+const clientItemPriceSnapshotSchema = z.object({
+  productId: z.string().uuid(),
+  productUnitId: z.string().uuid(),
+  unitPrice: z
+    .string()
+    .trim()
+    .refine((v) => v !== "" && !Number.isNaN(Number(v)) && Number(v) >= 0, {
+      message: "Harga snapshot tidak valid.",
+    }),
+});
+
 export const syncPushOperationSchema = z.object({
   operationId: z.string().uuid("operationId harus berformat UUID."),
   operationType: z.literal("SALE_CREATE"),
   clientCreatedAt: z.string().datetime().optional(),
+  clientExpectedGrandTotal: z
+    .string()
+    .trim()
+    .refine((v) => v !== "" && !Number.isNaN(Number(v)) && Number(v) >= 0, {
+      message: "Total transaksi offline tidak valid.",
+    })
+    .optional(),
+  clientItemPrices: z.array(clientItemPriceSnapshotSchema).optional(),
+  resolvePriceDrift: z
+    .enum(["NONE", "ADJUST_DISCOUNT"])
+    .optional()
+    .default("NONE"),
   payload: createSaleSchema,
 });
 

@@ -1,3 +1,4 @@
+import type { OfflinePriceDriftInfo } from "@/features/sync/price-drift";
 import type { CustomerDTO } from "./customer";
 import type { ProductCatalogItemDTO } from "./inventory";
 import type { SaleDTO } from "./pos";
@@ -31,6 +32,7 @@ export interface SyncPushResultItemDTO {
   status: SyncPushItemStatus;
   receiptNumber?: string;
   sale?: SaleDTO;
+  priceDrift?: OfflinePriceDriftInfo | null;
   errorCode?: string;
   errorMessage?: string;
 }

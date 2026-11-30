@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import type { CreateSaleInput } from "@/features/pos/schemas";
+import type { OfflinePriceDriftInfo } from "@/features/sync/price-drift";
 import type { VerifiedAuthContext } from "@/types/auth";
 import type { CustomerDTO } from "@/types/customer";
 import type { ProductCatalogItemDTO } from "@/types/inventory";
@@ -28,6 +29,9 @@ export interface OfflineSaleQueueItem {
   status: "PENDING" | "FAILED";
   attempts: number;
   lastError: string | null;
+  errorCode?: string | null;
+  priceDrift?: OfflinePriceDriftInfo | null;
+  resolvePriceDrift?: "NONE" | "ADJUST_DISCOUNT";
   createdAt: string;
   createdAtJakarta: string;
   payload: CreateSaleInput;
@@ -252,7 +256,15 @@ export const offlineDb = {
   async updateOutboxItem(
     operationId: string,
     patch: Partial<
-      Pick<OfflineSaleQueueItem, "status" | "attempts" | "lastError">
+      Pick<
+        OfflineSaleQueueItem,
+        | "status"
+        | "attempts"
+        | "lastError"
+        | "errorCode"
+        | "priceDrift"
+        | "resolvePriceDrift"
+      >
     >,
   ): Promise<void> {
     if (!isIndexedDbSupported()) return;
