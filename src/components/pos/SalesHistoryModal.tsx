@@ -215,10 +215,14 @@ export function SalesHistoryModal({
                         className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
                           sale.status === "VOIDED"
                             ? "bg-red-100 text-red-700"
-                            : "bg-emerald-100 text-emerald-800"
+                            : sale.status === "PARTIAL_RETURN"
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-emerald-100 text-emerald-800"
                         }`}
                       >
-                        {sale.status}
+                        {sale.status === "PARTIAL_RETURN"
+                          ? "RETUR SEBAGIAN"
+                          : sale.status}
                       </span>
                       {sale.hasStockShortage && sale.status !== "VOIDED" && (
                         <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
@@ -243,8 +247,17 @@ export function SalesHistoryModal({
                             : "text-slate-900"
                         }`}
                       >
-                        {formatRupiah(sale.grandTotal)}
+                        {formatRupiah(
+                          sale.status === "PARTIAL_RETURN"
+                            ? sale.netGrandTotal
+                            : sale.grandTotal,
+                        )}
                       </div>
+                      {sale.status === "PARTIAL_RETURN" && (
+                        <div className="text-[10px] font-semibold text-amber-700">
+                          Retur -{formatRupiah(sale.returnedTotal)}
+                        </div>
+                      )}
                       <div className="text-[11px] text-slate-500">
                         Terminal {sale.deviceCode}
                       </div>

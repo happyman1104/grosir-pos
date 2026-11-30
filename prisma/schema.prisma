@@ -34,6 +34,10 @@ model Tenant {
   sales                 Sale[]
   saleItems             SaleItem[]
   salePayments          SalePayment[]
+  saleReturns           SaleReturn[]
+  saleReturnItems       SaleReturnItem[]
+  cashierShifts         CashierShift[]
+  shiftCashMovements    ShiftCashMovement[]
   customers             Customer[]
   wallet                TenantWallet?
   walletTransactions    WalletTransaction[]
@@ -65,6 +69,10 @@ model Store {
   sales                 Sale[]
   saleItems             SaleItem[]
   salePayments          SalePayment[]
+  saleReturns           SaleReturn[]
+  saleReturnItems       SaleReturnItem[]
+  cashierShifts         CashierShift[]
+  shiftCashMovements    ShiftCashMovement[]
   syncReceipts          SyncReceipt[]
   syncChanges           SyncChange[]
   auditLogs             AuditLog[]
@@ -85,9 +93,13 @@ model AppUser {
   updatedAt    DateTime @updatedAt
 
   memberships              TenantMember[]
-  stockMovements           StockMovement[]   @relation("StockMovementActor")
-  salesAsCashier           Sale[]            @relation("SaleCashier")
-  auditLogs                AuditLog[]        @relation("AuditLogActor")
+  stockMovements           StockMovement[]     @relation("StockMovementActor")
+  salesAsCashier           Sale[]              @relation("SaleCashier")
+  openedShifts             CashierShift[]      @relation("ShiftOpenedBy")
+  closedShifts             CashierShift[]      @relation("ShiftClosedBy")
+  shiftCashMovements       ShiftCashMovement[] @relation("ShiftCashMovementActor")
+  processedSaleReturns     SaleReturn[]        @relation("SaleReturnActor")
+  auditLogs                AuditLog[]          @relation("AuditLogActor")
 
   @@map("app_users")
 }
@@ -130,6 +142,8 @@ model Device {
   store            Store             @relation(fields: [storeId], references: [id], onDelete: Restrict)
   stockMovements   StockMovement[]
   sales            Sale[]
+  saleReturns      SaleReturn[]
+  cashierShifts    CashierShift[]
   syncReceipts     SyncReceipt[]
   auditLogs        AuditLog[]
 
@@ -166,6 +180,7 @@ model Product {
   stockBalances  StockBalance[]
   stockMovements StockMovement[]
   saleItems      SaleItem[]
+  saleReturnItems SaleReturnItem[]
 
   @@unique([tenantId, sku])
   @@unique([tenantId, barcode])
@@ -289,6 +304,7 @@ model Sale {
   tenantId         String    @db.VarChar(36)
   storeId          String    @db.VarChar(36)
   deviceId         String    @db.VarChar(36)
+  shiftId          String?   @db.VarChar(36)
   cashierUserId    String    @db.VarChar(36)
   customerId       String?   @db.VarChar(36)
   receiptNumber    String    @db.VarChar(64)
@@ -310,15 +326,18 @@ model Sale {
   tenant             Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   store              Store               @relation(fields: [storeId], references: [id], onDelete: Restrict)
   device             Device              @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  shift              CashierShift?       @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   cashierUser        AppUser             @relation("SaleCashier", fields: [cashierUserId], references: [id], onDelete: Restrict)
   customer           Customer?           @relation(fields: [customerId], references: [id], onDelete: Restrict)
   items              SaleItem[]
   payments           SalePayment[]
+  returns            SaleReturn[]
 
   @@unique([tenantId, receiptNumber])
   @@index([tenantId, storeId, soldAt])
   @@index([tenantId, customerId, paymentStatus])
   @@index([deviceId])
+  @@index([shiftId])
   @@map("sales")
 }
 
@@ -344,8 +363,9 @@ model SaleItem {
   tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   store       Store        @relation(fields: [storeId], references: [id], onDelete: Restrict)
   sale        Sale         @relation(fields: [saleId], references: [id], onDelete: Cascade)
-  product     Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
-  productUnit ProductUnit? @relation(fields: [productUnitId], references: [id], onDelete: SetNull)
+  product     Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productUnit ProductUnit?     @relation(fields: [productUnitId], references: [id], onDelete: SetNull)
+  returnItems SaleReturnItem[]
 
   @@index([saleId])
   @@index([tenantId, storeId, productId])
@@ -370,6 +390,135 @@ model SalePayment {
   @@index([saleId])
   @@index([tenantId, storeId, paidAt])
   @@map("sale_payments")
+}
+
+model SaleReturn {
+  id                String   @id @default(uuid()) @db.VarChar(36)
+  tenantId          String   @db.VarChar(36)
+  storeId           String   @db.VarChar(36)
+  saleId            String   @db.VarChar(36)
+  shiftId           String?  @db.VarChar(36)
+  deviceId          String?  @db.VarChar(36)
+  processedByUserId String   @db.VarChar(36)
+  returnNumber      String   @db.VarChar(64)
+  refundMethod      String   @default("CASH") @db.VarChar(32) // CASH | TRANSFER | QRIS
+  refundTotal       Decimal  @db.Decimal(15, 2)
+  reason            String   @db.VarChar(300)
+  returnedAt        DateTime
+  createdAt         DateTime @default(now())
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  store           Store            @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  sale            Sale             @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  shift           CashierShift?    @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  device          Device?          @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  processedByUser AppUser          @relation("SaleReturnActor", fields: [processedByUserId], references: [id], onDelete: Restrict)
+  items           SaleReturnItem[]
+
+  @@unique([tenantId, returnNumber])
+  @@index([saleId])
+  @@index([tenantId, storeId, returnedAt])
+  @@index([shiftId])
+  @@map("sale_returns")
+}
+
+model SaleReturnItem {
+  id                   String   @id @default(uuid()) @db.VarChar(36)
+  tenantId             String   @db.VarChar(36)
+  storeId              String   @db.VarChar(36)
+  saleReturnId         String   @db.VarChar(36)
+  saleItemId           String   @db.VarChar(36)
+  productId            String   @db.VarChar(36)
+  productNameSnapshot  String   @db.VarChar(200)
+  skuSnapshot          String   @db.VarChar(64)
+  unitNameSnapshot     String   @db.VarChar(50)
+  factorToBaseSnapshot Decimal  @db.Decimal(15, 3)
+  qty                  Decimal  @db.Decimal(15, 3)
+  qtyBase              Decimal  @db.Decimal(15, 3)
+  unitPriceSnapshot    Decimal  @db.Decimal(15, 2)
+  costPriceSnapshot    Decimal  @default(0) @db.Decimal(15, 2)
+  refundAmount         Decimal  @db.Decimal(15, 2)
+  createdAt            DateTime @default(now())
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  store      Store      @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  saleReturn SaleReturn @relation(fields: [saleReturnId], references: [id], onDelete: Cascade)
+  saleItem   SaleItem   @relation(fields: [saleItemId], references: [id], onDelete: Restrict)
+  product    Product    @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([saleReturnId])
+  @@index([saleItemId])
+  @@index([tenantId, storeId, productId])
+  @@map("sale_return_items")
+}
+
+// ==============================================================================
+// D2. CASHIER SHIFT & CASH DRAWER RECONCILIATION
+// ==============================================================================
+
+model CashierShift {
+  id                 String    @id @default(uuid()) @db.VarChar(36)
+  tenantId           String    @db.VarChar(36)
+  storeId            String    @db.VarChar(36)
+  deviceId           String?   @db.VarChar(36)
+  openedByUserId     String    @db.VarChar(36)
+  closedByUserId     String?   @db.VarChar(36)
+  shiftNumber        String    @db.VarChar(64)
+  status             String    @default("OPEN") @db.VarChar(20) // OPEN | CLOSED
+  openingCash        Decimal   @default(0) @db.Decimal(15, 2)
+  expectedCash       Decimal?  @db.Decimal(15, 2)
+  closingCashActual  Decimal?  @db.Decimal(15, 2)
+  cashDifference     Decimal?  @db.Decimal(15, 2)
+  totalSalesCount    Int       @default(0)
+  totalSalesAmount   Decimal   @default(0) @db.Decimal(15, 2)
+  cashSalesAmount    Decimal   @default(0) @db.Decimal(15, 2)
+  nonCashSalesAmount Decimal   @default(0) @db.Decimal(15, 2)
+  cashRefundsAmount  Decimal   @default(0) @db.Decimal(15, 2)
+  cashInTotal        Decimal   @default(0) @db.Decimal(15, 2)
+  cashOutTotal       Decimal   @default(0) @db.Decimal(15, 2)
+  openingNotes       String?   @db.Text
+  closingNotes       String?   @db.Text
+  openedAt           DateTime
+  closedAt           DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store         Store               @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  device        Device?             @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  openedByUser  AppUser             @relation("ShiftOpenedBy", fields: [openedByUserId], references: [id], onDelete: Restrict)
+  closedByUser  AppUser?            @relation("ShiftClosedBy", fields: [closedByUserId], references: [id], onDelete: SetNull)
+  cashMovements ShiftCashMovement[]
+  sales         Sale[]
+  saleReturns   SaleReturn[]
+
+  @@unique([tenantId, shiftNumber])
+  @@index([tenantId, storeId, status])
+  @@index([tenantId, storeId, openedAt])
+  @@index([deviceId])
+  @@map("cashier_shifts")
+}
+
+model ShiftCashMovement {
+  id           String   @id @default(uuid()) @db.VarChar(36)
+  tenantId     String   @db.VarChar(36)
+  storeId      String   @db.VarChar(36)
+  shiftId      String   @db.VarChar(36)
+  actorUserId  String   @db.VarChar(36)
+  movementType String   @db.VarChar(20) // CASH_IN | CASH_OUT
+  amount       Decimal  @db.Decimal(15, 2)
+  reason       String   @db.VarChar(255)
+  occurredAt   DateTime
+  createdAt    DateTime @default(now())
+
+  tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store     Store        @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  shift     CashierShift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  actorUser AppUser      @relation("ShiftCashMovementActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([shiftId, occurredAt])
+  @@index([tenantId, storeId, occurredAt])
+  @@map("shift_cash_movements")
 }
 
 // ==============================================================================

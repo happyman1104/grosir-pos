@@ -1,14 +1,18 @@
 "use client";
 
+import Decimal from "decimal.js";
 import {
   AlertTriangle,
   Ban,
   CheckCircle2,
+  PackageCheck,
   Printer,
   RotateCcw,
+  Undo2,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import type { PaymentMethod } from "@/types/enums";
 import type { SaleDTO } from "@/types/pos";
 
 interface ReceiptModalProps {
@@ -50,10 +54,65 @@ export function ReceiptModal({
   onClose,
   onVoided,
 }: ReceiptModalProps) {
-  const [showVoidForm, setShowVoidForm] = useState(false);
+  const [activeAction, setActiveAction] = useState<"NONE" | "VOID" | "RETURN">(
+    "NONE",
+  );
   const [voidReason, setVoidReason] = useState("");
   const [voiding, setVoiding] = useState(false);
+
+  // State form Retur Sebagian
+  const [returnQtys, setReturnQtys] = useState<Record<string, string>>({});
+  const [refundMethod, setRefundMethod] = useState<PaymentMethod>("CASH");
+  const [returnReason, setReturnReason] = useState("");
+  const [returning, setReturning] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
+
+  const returnableItems = useMemo(
+    () => sale.items.filter((item) => Number(item.remainingQty) > 0),
+    [sale.items],
+  );
+
+  const hasReturns = sale.returns.length > 0 || Number(sale.returnedTotal) > 0;
+  const canReturn =
+    canVoid && sale.status !== "VOIDED" && returnableItems.length > 0;
+  const canFullVoid =
+    canVoid && sale.status !== "VOIDED" && sale.returns.length === 0;
+
+  // Estimasi nominal pengembalian live saat user mengisi qty retur
+  const estimatedRefundPreview = useMemo(() => {
+    const saleSubtotal = new Decimal(sale.subtotal || 0);
+    const saleGrandTotal = new Decimal(sale.grandTotal || 0);
+    const prevReturned = new Decimal(sale.returnedTotal || 0);
+    const scale = saleSubtotal.gt(0)
+      ? saleGrandTotal.div(saleSubtotal)
+      : new Decimal(1);
+
+    let total = new Decimal(0);
+    let selectedCount = 0;
+
+    for (const item of returnableItems) {
+      const raw = returnQtys[item.id];
+      if (!raw || Number.isNaN(Number(raw)) || Number(raw) <= 0) continue;
+      selectedCount++;
+      const reqQty = new Decimal(raw);
+      const origQty = new Decimal(item.qty || 1);
+      const lineTotal = new Decimal(item.lineTotal || 0);
+      const estLine = origQty.gt(0)
+        ? lineTotal.div(origQty).mul(scale).mul(reqQty)
+        : new Decimal(0);
+      total = total.plus(estLine.toDecimalPlaces(2, Decimal.ROUND_HALF_UP));
+    }
+
+    const maxRefund = Decimal.max(
+      new Decimal(0),
+      saleGrandTotal.minus(prevReturned),
+    );
+    return {
+      selectedCount,
+      amount: Decimal.min(total, maxRefund).toDecimalPlaces(2),
+    };
+  }, [returnQtys, returnableItems, sale.subtotal, sale.grandTotal, sale.returnedTotal]);
 
   async function handleVoid() {
     setError(null);
@@ -74,7 +133,8 @@ export function ReceiptModal({
         setError(json.message ?? "Gagal membatalkan transaksi.");
         return;
       }
-      setShowVoidForm(false);
+      setActiveAction("NONE");
+      setVoidReason("");
       onVoided?.(json.data);
     } catch {
       setError("Gagal terhubung ke server.");
@@ -83,26 +143,101 @@ export function ReceiptModal({
     }
   }
 
+  async function handlePartialReturn() {
+    setError(null);
+    const selectedItems = returnableItems
+      .map((item) => ({
+        saleItemId: item.id,
+        qty: (returnQtys[item.id] ?? "").trim(),
+        maxQty: Number(item.remainingQty),
+        name: item.productNameSnapshot,
+      }))
+      .filter((x) => x.qty !== "" && Number(x.qty) > 0);
+
+    if (selectedItems.length === 0) {
+      setError("Masukkan kuantitas minimal 1 barang yang akan diretur.");
+      return;
+    }
+
+    for (const item of selectedItems) {
+      const num = Number(item.qty);
+      if (Number.isNaN(num) || num <= 0) {
+        setError(`Kuantitas retur untuk "${item.name}" tidak valid.`);
+        return;
+      }
+      if (num > item.maxQty) {
+        setError(
+          `Kuantitas retur "${item.name}" melebihi sisa (${formatQty(String(item.maxQty))}).`,
+        );
+        return;
+      }
+    }
+
+    if (returnReason.trim().length < 3) {
+      setError("Masukkan alasan retur minimal 3 karakter.");
+      return;
+    }
+
+    setReturning(true);
+    try {
+      const res = await fetch(`/api/sales/${sale.id}/return`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: selectedItems.map((i) => ({
+            saleItemId: i.saleItemId,
+            qty: i.qty,
+          })),
+          refundMethod,
+          reason: returnReason.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setError(
+          json.issues?.[0]?.message ??
+            json.message ??
+            "Gagal memproses retur barang.",
+        );
+        return;
+      }
+
+      setActiveAction("NONE");
+      setReturnQtys({});
+      setReturnReason("");
+      onVoided?.(json.data.sale);
+    } catch {
+      setError("Gagal terhubung ke server.");
+    } finally {
+      setReturning(false);
+    }
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header Modal */}
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 print:hidden">
           <div className="flex items-center gap-2">
             {sale.status === "VOIDED" ? (
               <Ban className="h-5 w-5 text-red-600" />
+            ) : sale.status === "PARTIAL_RETURN" ? (
+              <Undo2 className="h-5 w-5 text-amber-600" />
             ) : (
               <CheckCircle2 className="h-5 w-5 text-emerald-600" />
             )}
             <h2 className="text-base font-extrabold text-slate-900">
               {sale.status === "VOIDED"
                 ? "Struk Dibatalkan (VOID)"
-                : "Struk Penjualan"}
+                : sale.status === "PARTIAL_RETURN"
+                  ? "Struk Penjualan (Ada Retur)"
+                  : "Struk Penjualan"}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Tutup modal struk"
             className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
           >
             <X className="h-5 w-5" />
@@ -136,6 +271,11 @@ export function ReceiptModal({
               {sale.status === "VOIDED" && (
                 <div className="mt-1.5 inline-block rounded bg-red-100 px-2 py-0.5 text-[11px] font-extrabold text-red-700">
                   *** DIBATALKAN / VOID ***
+                </div>
+              )}
+              {sale.status === "PARTIAL_RETURN" && (
+                <div className="mt-1.5 inline-block rounded bg-amber-100 px-2 py-0.5 text-[11px] font-extrabold text-amber-800">
+                  *** RETUR SEBAGIAN ***
                 </div>
               )}
             </div>
@@ -189,6 +329,12 @@ export function ReceiptModal({
                       Diskon item: -{formatRupiah(item.discountAmount)}
                     </div>
                   )}
+                  {Number(item.returnedQty) > 0 && (
+                    <div className="text-[10px] font-bold text-amber-700">
+                      Diretur: {formatQty(item.returnedQty)}{" "}
+                      {item.unitNameSnapshot}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -212,9 +358,21 @@ export function ReceiptModal({
                 </div>
               )}
               <div className="flex justify-between pt-1 text-sm font-extrabold text-slate-950">
-                <span>TOTAL</span>
+                <span>TOTAL AWAL</span>
                 <span>{formatRupiah(sale.grandTotal)}</span>
               </div>
+              {hasReturns && (
+                <>
+                  <div className="flex justify-between text-amber-700">
+                    <span>Total Retur</span>
+                    <span>-{formatRupiah(sale.returnedTotal)}</span>
+                  </div>
+                  <div className="flex justify-between border-t border-dashed border-slate-200 pt-1 text-sm font-extrabold text-emerald-800">
+                    <span>TOTAL BERSIH</span>
+                    <span>{formatRupiah(sale.netGrandTotal)}</span>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Pembayaran & Kembalian */}
@@ -245,15 +403,197 @@ export function ReceiptModal({
             </div>
           </div>
 
+          {/* Riwayat Retur pada Struk Ini */}
+          {sale.returns.length > 0 && (
+            <div className="mt-4 space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 print:hidden">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
+                <PackageCheck className="h-4 w-4 text-amber-700" />
+                <span>Riwayat Retur ({sale.returns.length})</span>
+              </div>
+              <div className="space-y-2">
+                {sale.returns.map((ret) => (
+                  <div
+                    key={ret.id}
+                    className="rounded-lg border border-amber-200/80 bg-white p-2.5 text-[11px]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-extrabold text-slate-900">
+                        {ret.returnNumber}
+                      </span>
+                      <span className="font-extrabold text-amber-800">
+                        -{formatRupiah(ret.refundTotal)} (
+                        {PAYMENT_LABELS[ret.refundMethod] ?? ret.refundMethod})
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-slate-500">
+                      {ret.returnedAtJakarta} • Oleh {ret.processedByName}
+                    </div>
+                    <div className="mt-1 space-y-0.5 text-slate-700">
+                      {ret.items.map((ri) => (
+                        <div key={ri.id} className="flex justify-between">
+                          <span>
+                            {ri.productNameSnapshot} ({formatQty(ri.qty)}{" "}
+                            {ri.unitNameSnapshot})
+                          </span>
+                          <span className="font-semibold">
+                            {formatRupiah(ri.refundAmount)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mt-1 text-[10px] italic text-slate-600">
+                      Alasan: {ret.reason}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Form Retur Sebagian Khusus OWNER/ADMIN */}
+          {activeAction === "RETURN" && (
+            <div className="mt-4 space-y-3 rounded-xl border border-amber-300 bg-amber-50/70 p-4 print:hidden">
+              <div>
+                <div className="text-xs font-extrabold text-amber-900">
+                  Retur Sebagian Barang (Partial Return)
+                </div>
+                <p className="mt-0.5 text-[11px] text-amber-800">
+                  Isi jumlah barang yang dikembalikan. Stok akan otomatis masuk
+                  kembali ke cabang {sale.storeCode} dan laporan omzet/laba akan
+                  disesuaikan.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                {returnableItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white p-2.5 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-bold text-slate-900">
+                        {item.productNameSnapshot}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Sisa bisa diretur:{" "}
+                        <strong>
+                          {formatQty(item.remainingQty)} {item.unitNameSnapshot}
+                        </strong>{" "}
+                        • {formatRupiah(item.unitPriceSnapshot)}/
+                        {item.unitNameSnapshot}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min="0"
+                        max={item.remainingQty}
+                        step="any"
+                        placeholder="0"
+                        value={returnQtys[item.id] ?? ""}
+                        onChange={(e) =>
+                          setReturnQtys((prev) => ({
+                            ...prev,
+                            [item.id]: e.target.value,
+                          }))
+                        }
+                        className="h-9 w-20 rounded-lg border border-slate-300 bg-white px-2 text-center text-xs font-extrabold text-slate-900 focus:border-amber-600 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReturnQtys((prev) => ({
+                            ...prev,
+                            [item.id]: formatQty(item.remainingQty),
+                          }))
+                        }
+                        className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[10px] font-bold text-amber-800 hover:bg-amber-100"
+                      >
+                        Semua
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-700">
+                    Metode Pengembalian Dana
+                  </label>
+                  <select
+                    value={refundMethod}
+                    onChange={(e) =>
+                      setRefundMethod(e.target.value as PaymentMethod)
+                    }
+                    className="min-h-9 w-full rounded-lg border border-amber-300 bg-white px-2.5 text-xs font-bold text-slate-800 focus:border-amber-600 focus:outline-none"
+                  >
+                    <option value="CASH">Tunai (Kurangi Laci Shift)</option>
+                    <option value="TRANSFER">Transfer Bank</option>
+                    <option value="QRIS">QRIS / E-Wallet</option>
+                  </select>
+                </div>
+                <div className="flex flex-col justify-center rounded-lg border border-amber-200 bg-white px-3 py-2">
+                  <span className="text-[10px] font-bold uppercase text-slate-500">
+                    Estimasi Pengembalian
+                  </span>
+                  <span className="text-sm font-extrabold text-amber-800">
+                    {formatRupiah(estimatedRefundPreview.amount.toFixed(2))}
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-700">
+                  Alasan Retur *
+                </label>
+                <input
+                  type="text"
+                  value={returnReason}
+                  onChange={(e) => setReturnReason(e.target.value)}
+                  placeholder="Contoh: 2 dus kemasan penyok / salah kirim varian"
+                  className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-amber-600 focus:outline-none"
+                />
+              </div>
+
+              {error && (
+                <div className="text-xs font-semibold text-red-700">
+                  {error}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveAction("NONE");
+                    setError(null);
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={returning || estimatedRefundPreview.selectedCount === 0}
+                  onClick={handlePartialReturn}
+                  className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50"
+                >
+                  {returning ? "Memproses Retur..." : "Simpan Retur Barang"}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Form Void Khusus OWNER/ADMIN */}
-          {showVoidForm && (
+          {activeAction === "VOID" && (
             <div className="mt-4 space-y-2.5 rounded-xl border border-red-200 bg-red-50/70 p-3.5 print:hidden">
               <div className="text-xs font-bold text-red-800">
-                Konfirmasi Pembatalan Transaksi (Void)
+                Konfirmasi Pembatalan Transaksi (Void Penuh)
               </div>
               <p className="text-[11px] text-red-700">
-                Stok barang yang terjual akan dikembalikan secara otomatis ke
-                outlet {sale.storeCode}.
+                Seluruh stok barang yang terjual akan dikembalikan secara
+                otomatis ke outlet {sale.storeCode}.
               </p>
               <input
                 type="text"
@@ -271,7 +611,7 @@ export function ReceiptModal({
                 <button
                   type="button"
                   onClick={() => {
-                    setShowVoidForm(false);
+                    setActiveAction("NONE");
                     setError(null);
                   }}
                   className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
@@ -293,11 +633,27 @@ export function ReceiptModal({
 
         {/* Footer Aksi */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5 print:hidden">
-          <div>
-            {canVoid && sale.status !== "VOIDED" && !showVoidForm && (
+          <div className="flex flex-wrap items-center gap-2">
+            {canReturn && activeAction === "NONE" && (
               <button
                 type="button"
-                onClick={() => setShowVoidForm(true)}
+                onClick={() => {
+                  setError(null);
+                  setActiveAction("RETURN");
+                }}
+                className="flex min-h-10 items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-800 transition hover:bg-amber-100"
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+                Retur Barang
+              </button>
+            )}
+            {canFullVoid && activeAction === "NONE" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setActiveAction("VOID");
+                }}
                 className="flex min-h-10 items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3 text-xs font-bold text-red-700 transition hover:bg-red-50"
               >
                 <RotateCcw className="h-3.5 w-3.5" />

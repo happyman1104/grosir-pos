@@ -14,6 +14,7 @@ import {
   Store,
   User,
   Users,
+  Wallet,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -49,6 +50,13 @@ const NAV_ITEMS: NavItem[] = [
     managerOnly: false,
     group: "ops",
     highlight: true,
+  },
+  {
+    href: "/shifts",
+    label: "Shift Kasir",
+    icon: Wallet,
+    managerOnly: false,
+    group: "ops",
   },
   {
     href: "/products",

@@ -1,5 +1,32 @@
 import type { PaymentMethod, PaymentStatus, SaleStatus } from "./enums";
 
+export interface SaleReturnItemDTO {
+  id: string;
+  saleItemId: string;
+  productId: string;
+  productNameSnapshot: string;
+  skuSnapshot: string;
+  unitNameSnapshot: string;
+  factorToBaseSnapshot: string;
+  qty: string;
+  qtyBase: string;
+  unitPriceSnapshot: string;
+  costPriceSnapshot: string;
+  refundAmount: string;
+}
+
+export interface SaleReturnDTO {
+  id: string;
+  returnNumber: string;
+  refundMethod: PaymentMethod;
+  refundTotal: string;
+  reason: string;
+  processedByName: string;
+  returnedAt: string;
+  returnedAtJakarta: string;
+  items: SaleReturnItemDTO[];
+}
+
 export interface SaleItemDTO {
   id: string;
   productId: string;
@@ -10,6 +37,8 @@ export interface SaleItemDTO {
   factorToBaseSnapshot: string;
   qty: string;
   qtyBase: string;
+  returnedQty: string;
+  remainingQty: string;
   unitPriceSnapshot: string;
   costPriceSnapshot: string;
   discountAmount: string;
@@ -33,6 +62,7 @@ export interface SaleDTO {
   deviceId: string;
   deviceCode: string;
   deviceName: string;
+  shiftId: string | null;
   cashierUserId: string;
   cashierName: string;
   customerId: string | null;
@@ -44,6 +74,8 @@ export interface SaleDTO {
   discountTotal: string;
   taxTotal: string;
   grandTotal: string;
+  returnedTotal: string;
+  netGrandTotal: string;
   paidTotal: string;
   changeTotal: string;
   hasStockShortage: boolean;
@@ -52,6 +84,7 @@ export interface SaleDTO {
   soldAtJakarta: string;
   items: SaleItemDTO[];
   payments: SalePaymentDTO[];
+  returns: SaleReturnDTO[];
 }
 
 export interface TodaySalesSummaryDTO {

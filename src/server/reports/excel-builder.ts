@@ -414,6 +414,8 @@ export async function buildSalesReportExcel(
     }
     if (tx.status === "VOIDED") {
       r.getCell(6).font = { bold: true, size: 10, color: { argb: "FFB91C1C" } };
+    } else if (tx.status === "PARTIAL_RETURN") {
+      r.getCell(6).font = { bold: true, size: 10, color: { argb: "FFB45309" } };
     }
     if (tx.hasStockShortage) {
       r.getCell(14).font = { bold: true, size: 10, color: { argb: "FFB45309" } };

@@ -665,7 +665,7 @@ export default function ReportsPage() {
                       Belum ada data penjualan produk pada periode ini.
                     </div>
                   ) : (
-                    <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+                    <table className="w-full min-w-190 border-collapse text-left text-xs">
                       <thead>
                         <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
                           <th className="px-3 py-2.5">#</th>
@@ -730,7 +730,7 @@ export default function ReportsPage() {
                       Belum ada aktivitas kasir pada periode ini.
                     </div>
                   ) : (
-                    <table className="w-full min-w-[600px] border-collapse text-left text-xs">
+                    <table className="w-full min-w-150 border-collapse text-left text-xs">
                       <thead>
                         <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
                           <th className="px-3 py-2.5">Nama Kasir</th>
@@ -785,7 +785,7 @@ export default function ReportsPage() {
                       Belum ada transaksi pada periode ini.
                     </div>
                   ) : (
-                    <table className="w-full min-w-[880px] border-collapse text-left text-xs">
+                    <table className="w-full min-w-220 border-collapse text-left text-xs">
                       <thead>
                         <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
                           <th className="px-3 py-2.5">No. Struk &amp; Waktu</th>
@@ -854,10 +854,14 @@ export default function ReportsPage() {
                                   className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
                                     tx.status === "VOIDED"
                                       ? "bg-red-100 text-red-700"
-                                      : "bg-emerald-100 text-emerald-800"
+                                      : tx.status === "PARTIAL_RETURN"
+                                        ? "bg-amber-100 text-amber-800"
+                                        : "bg-emerald-100 text-emerald-800"
                                   }`}
                                 >
-                                  {tx.status}
+                                  {tx.status === "PARTIAL_RETURN"
+                                    ? "RETUR SEBAGIAN"
+                                    : tx.status}
                                 </span>
                                 {tx.hasStockShortage &&
                                   tx.status !== "VOIDED" && (

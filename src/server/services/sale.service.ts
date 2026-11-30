@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { CreateSaleInput } from "@/features/pos/schemas";
+import type {
+  CreateSaleInput,
+  ReturnSaleInput,
+} from "@/features/pos/schemas";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import { saleRepository } from "@/server/repositories/sale.repository";
 import type { VerifiedAuthContext } from "@/types/auth";
@@ -88,6 +91,32 @@ export const saleService = {
       actorUserId: auth.user.id,
       deviceId: auth.device?.id ?? null,
       reason,
+      ipAddress,
+    });
+  },
+
+  async returnSaleItems(
+    auth: VerifiedAuthContext,
+    saleId: string,
+    input: ReturnSaleInput,
+    ipAddress?: string | null,
+  ) {
+    if (auth.role !== "OWNER" && auth.role !== "ADMIN") {
+      throw new ForbiddenError(
+        "Hanya OWNER atau ADMIN yang dapat memproses retur barang.",
+      );
+    }
+
+    return saleRepository.returnSaleItemsAtomic({
+      tenantId: auth.tenant.id,
+      storeId: auth.store.id,
+      storeCode: auth.store.code,
+      saleId,
+      actorUserId: auth.user.id,
+      deviceId: auth.device?.id ?? null,
+      items: input.items,
+      refundMethod: input.refundMethod,
+      reason: input.reason,
       ipAddress,
     });
   },

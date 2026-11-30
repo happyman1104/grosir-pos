@@ -42,6 +42,7 @@ Sebelum melanjutkan pengembangan ke fase berikutnya, patuhi keputusan yang telah
 | **Autentikasi** | JWT HS256 (`jose`) + Cookie HTTP-Only + `bcryptjs` | `jose ^6.2.18`, `bcryptjs ^3.0.3` |
 | **Validasi & Presisi** | `zod` + `decimal.js` | `zod 3.24.2`, `decimal.js 10.5.0` |
 | **Ekspor Excel** | `exceljs` (pure OOXML `.xlsx`) | `exceljs ^4.4.0` |
+| **Pengujian Otomatis** | `vitest` (unit & domain logic tests) | `vitest ^4.1.12` |
 
 ---
 
@@ -85,6 +86,22 @@ Sebelum melanjutkan pengembangan ke fase berikutnya, patuhi keputusan yang telah
 * Halaman `/reports` (khusus `OWNER` & `ADMIN`): 4 KPI utama (**Omzet Bersih**, **Estimasi Laba Kotor + Margin %**, **Estimasi HPP**, **Transaksi Selesai**), grafik batang tren harian, breakdown metode bayar bersih, tab **Produk Terlaris**, **Performa Kasir**, dan **Detail Transaksi** (dengan pratinjau struk).
 * Ekspor **Excel Murni (`.xlsx`)** via `src/server/reports/excel-builder.ts` (`exceljs`) dengan **4 worksheet** (`Ringkasan`, `Tren Harian`, `Produk Terlaris`, `Detail Transaksi`) + pencatatan `AuditLog` (`REPORT_EXPORTED_EXCEL`).
 
+### ✅ Fase 8 — Offline-First Sync Engine & PWA
+* Endpoint `/api/sync/pull` (full bootstrap + delta cursor berbasis `SyncChange.cursorSeq`) & `/api/sync/push` (proses batch antrean transaksi offline dengan idempotensi `SyncReceipt`).
+* Penyimpanan lokal IndexedDB (`src/features/sync/offline-db.ts`) untuk katalog produk, pelanggan, dan antrean *outbox* transaksi offline + pemotongan stok lokal optimistik + sinkronisasi otomatis saat kembali online (`OfflineOutboxModal.tsx`).
+* Dukungan PWA (`public/manifest.json`, `public/sw.js`, `public/icon.svg`, `PwaRegistrar.tsx`).
+
+### ✅ Fase 9 — Audit Log Viewer, Rate Limiting, Vitest & Peningkatan UI/UX
+* Halaman `/audit-logs` & `/api/audit-logs` khusus `OWNER`/`ADMIN` untuk menelusuri jejak audit (filter tanggal WIB, aksi, entitas, pencarian, dan pratinjau metadata JSON).
+* Rate limiting autentikasi (`src/server/auth/rate-limit.ts`) pada `/api/auth/login` dan `/api/auth/register`.
+* Automated unit tests menggunakan **Vitest** (`tests/*.test.ts`) yang mencakup harga grosir, kalkulasi POS, rate limiter, generator Excel `.xlsx`, skema validasi, sinkronisasi offline, rekonsiliasi shift, dan retur sebagian.
+* Penyempurnaan UI/UX: navigasi 2-tier terkelompok (*Operasional* | *Manajemen*) + drawer mobile, *Setup Checklist* di Dashboard, tab bernomor di `/settings` dengan persistensi URL `?tab=`, shortcut `F2`/`F8`/`F9`, auto-sync nominal QRIS/Transfer, dan toast mengambang di POS.
+
+### ✅ Fase 10 (Paket 1) — Operasional Kasir Nyata (Shift Kasir, Parkir Keranjang & Retur Sebagian)
+* **Shift Kasir & Rekonsiliasi Laci (`/shifts`, `/api/shifts/*`)**: Buka shift + modal awal, catat kas masuk/keluar operasional (`CASH_IN`/`CASH_OUT`), kaitkan otomatis transaksi & retur tunai ke shift aktif, tutup shift + hitung uang fisik vs ekspektasi sistem (selisih otomatis), dan cetak **Laporan Tutup Shift Thermal 80mm**.
+* **Hold / Parkir Keranjang di `/pos`**: Simpan sementara keranjang pembeli grosir (`F8` / tombol **Parkir**), layani pembeli lain, dan lanjutkan dalam 1 klik dengan proteksi *auto-swap* agar keranjang aktif tidak hilang.
+* **Retur Sebagian (`PARTIAL_RETURN`)**: Retur per item/qty (`POST /api/sales/[saleId]/return`, khusus `OWNER`/`ADMIN`) dengan kalkulasi refund proporsional terhadap diskon transaksi, pengembalian stok atomik (`SALE_RETURN`), pengurangan ekspektasi laci tunai shift, serta sinkronisasi penuh ke Laporan & Ekspor Excel (`.xlsx`). Migrasi: `20261130052500_add_cashier_shifts_and_sale_returns`.
+
 ---
 
 ## 4. Struktur Direktori Proyek
@@ -92,27 +109,32 @@ Sebelum melanjutkan pengembangan ke fase berikutnya, patuhi keputusan yang telah
 ```text
 grosir-pos/
 ├── prisma/
-│   ├── schema.prisma                                      # 15 model aktif (tanpa kasbon)
+│   ├── schema.prisma                                      # 19 model aktif (tanpa kasbon)
 │   ├── seed.ts                                            # Seed dummy nonaktif (daftar via /register)
 │   └── migrations/
 │       ├── 20261124033502_init_foundation/migration.sql
-│       └── 20261126095000_remove_kasbon_module/migration.sql
+│       ├── 20261126095000_remove_kasbon_module/migration.sql
+│       └── 20261130052500_add_cashier_shifts_and_sale_returns/migration.sql
+├── public/                                                # PWA manifest, Service Worker & ikon
 ├── scripts/
 │   └── verify-db.ts                                       # Skrip verifikasi relasi & data DB
+├── tests/                                                 # Automated unit tests (Vitest)
 └── src/
     ├── middleware.ts                                      # Proteksi JWT rute dashboard & auth
     ├── app/
     │   ├── globals.css                                    # Tailwind v4 + @media print struk 80mm
-    │   ├── layout.tsx & page.tsx                          # Root layout & redirect awal
+    │   ├── layout.tsx & page.tsx                          # Root layout (PWA) & redirect awal
     │   ├── (auth)/
     │   │   ├── login/page.tsx
     │   │   └── register/page.tsx
     │   ├── (dashboard)/
-    │   │   ├── dashboard/page.tsx                         # Ringkasan operasional & omzet hari ini
-    │   │   ├── pos/page.tsx                               # Layar kasir POS + scanner + split payment
+    │   │   ├── dashboard/page.tsx                         # Ringkasan operasional, setup guide & omzet
+    │   │   ├── pos/page.tsx                               # Layar kasir POS, offline outbox, parkir, shift
+    │   │   ├── shifts/page.tsx                            # Riwayat shift kasir & rekonsiliasi laci
     │   │   ├── products/page.tsx                          # Katalog multi-satuan, tier grosir, stok
     │   │   ├── customers/page.tsx                         # Direktori pelanggan & riwayat belanja
     │   │   ├── reports/page.tsx                           # Laporan laba, grafik & ekspor .xlsx
+    │   │   ├── audit-logs/page.tsx                        # Penelusuran jejak audit sistem
     │   │   ├── devices/page.tsx                           # Registrasi & binding perangkat kasir
     │   │   └── settings/page.tsx                          # Profil toko, multi-cabang & staf RBAC
     │   └── api/
@@ -121,43 +143,51 @@ grosir-pos/
     │       ├── devices/{route.ts,bind/route.ts,register/route.ts}
     │       ├── products/{route.ts,[productId]/route.ts}
     │       ├── inventory/{adjust/route.ts,movements/route.ts}
-    │       ├── sales/{route.ts,[saleId]/route.ts,[saleId]/void/route.ts}
+    │       ├── sales/{route.ts,[saleId]/route.ts,[saleId]/void/route.ts,[saleId]/return/route.ts}
+    │       ├── shifts/{route.ts,[shiftId]/route.ts,[shiftId]/cash-movements/route.ts,[shiftId]/close/route.ts}
     │       ├── customers/{route.ts,[customerId]/route.ts}
     │       ├── settings/tenant/route.ts
     │       ├── stores/{route.ts,[storeId]/route.ts}
     │       ├── staff/{route.ts,[memberId]/route.ts}
-    │       └── reports/sales/{route.ts,export/route.ts}
+    │       ├── reports/sales/{route.ts,export/route.ts}
+    │       ├── audit-logs/route.ts
+    │       └── sync/{pull,push}/route.ts
     ├── components/
-    │   ├── layout/WorkspaceHeader.tsx                     # Navigasi utama, store switcher, status terminal
-    │   └── pos/{ReceiptModal.tsx,SalesHistoryModal.tsx}
+    │   ├── layout/WorkspaceHeader.tsx                     # Navigasi 2-tier, store switcher, status terminal
+    │   ├── pwa/PwaRegistrar.tsx
+    │   └── pos/{ReceiptModal,SalesHistoryModal,OfflineOutboxModal,HeldCartsModal,ShiftDrawerModal}.tsx
     ├── features/                                          # Domain schemas & kalkulasi murni (client+server)
+    │   ├── audit/schemas.ts
     │   ├── customers/schemas.ts
     │   ├── inventory/{pricing.ts,schemas.ts}
-    │   ├── pos/{calculations.ts,schemas.ts}
+    │   ├── pos/{calculations.ts,held-carts.ts,returns.ts,schemas.ts}
     │   ├── reports/schemas.ts
-    │   └── settings/schemas.ts
+    │   ├── settings/schemas.ts
+    │   ├── shifts/{calculations.ts,schemas.ts}
+    │   └── sync/{offline-db.ts,schemas.ts,sync-client.ts}
     ├── infrastructure/database/prisma.ts
     ├── lib/{date.ts,errors.ts,timezone.ts}
     ├── server/
-    │   ├── auth/{cookies.ts,guard.ts,jwt.ts}
+    │   ├── auth/{cookies.ts,guard.ts,jwt.ts,rate-limit.ts}
     │   ├── reports/excel-builder.ts                       # Generator workbook ExcelJS (.xlsx)
-    │   ├── repositories/{auth,customer,device,inventory,product,report,sale,settings}.repository.ts
-    │   └── services/{auth,customer,device,inventory,product,report,sale,settings}.service.ts
-    └── types/{auth,customer,domain,enums,inventory,pos,report,settings}.ts
+    │   ├── repositories/{audit,auth,customer,device,inventory,product,report,sale,settings,shift,sync}.repository.ts
+    │   └── services/{audit,auth,customer,device,inventory,product,report,sale,settings,shift,sync}.service.ts
+    └── types/{audit,auth,customer,domain,enums,inventory,pos,report,settings,shift,sync}.ts
 ```
 
 ---
 
-## 5. Ringkasan Skema Database (15 Model Aktif)
+## 5. Ringkasan Skema Database (19 Model Aktif)
 
 | Domain | Model Prisma | Keterangan |
 | :--- | :--- | :--- |
 | **Tenant & Akses** | `Tenant`, `Store`, `AppUser`, `TenantMember`, `Device` | Multi-tenant, multi-outlet, RBAC 4 peran, terminal kasir. |
 | **Katalog & Harga** | `Product`, `ProductUnit`, `ProductPriceTier` | Multi-satuan (`factorToBase`), barcode per satuan, harga grosir bertingkat. |
-| **Inventaris** | `StockBalance`, `StockMovement` | Saldo per outlet (`hasShortage`), *append-only stock ledger*. |
-| **Penjualan** | `Sale`, `SaleItem`, `SalePayment` | Transaksi + snapshot harga/HPP + pembayaran (`CASH`/`TRANSFER`/`QRIS`). |
+| **Inventaris** | `StockBalance`, `StockMovement` | Saldo per outlet (`hasShortage`, `reservedQty`), *append-only stock ledger*. |
+| **Penjualan & Retur** | `Sale`, `SaleItem`, `SalePayment`, `SaleReturn`, `SaleReturnItem` | Transaksi + snapshot harga/HPP + pembayaran (`CASH`/`TRANSFER`/`QRIS`) + retur sebagian (`PARTIAL_RETURN`). |
+| **Shift Kasir** | `CashierShift`, `ShiftCashMovement` | Buka/tutup shift, modal awal, kas masuk/keluar operasional, dan rekonsiliasi selisih laci. |
 | **Pelanggan** | `Customer` | Direktori pelanggan/member & relasi riwayat `Sale` (tanpa kasbon). |
-| **SaaS Wallet** | `TenantWallet`, `WalletTransaction` | Fondasi kredit pay-as-you-go (belum dibuat UI/API-nya). |
+| **SaaS Wallet** | `TenantWallet`, `WalletTransaction` | Fondasi kredit pay-as-you-go (disiapkan untuk add-on WA/notifikasi O2O ke depan). |
 | **Sync & Audit** | `SyncReceipt`, `SyncChange`, `AuditLog` | Idempotensi transaksi, cursor-based sync feed, dan jejak audit. |
 
 ---
@@ -169,12 +199,14 @@ grosir-pos/
 | **Dashboard (`/dashboard`)** | ✅ | ✅ | ✅ | ✅ |
 | **Pindah Cabang (*Store Switcher*)** | ✅ | ✅ | ❌ *(Terkunci 1 cabang)* | ❌ *(Terkunci 1 cabang)* |
 | **Kasir POS (`/pos`, `POST /api/sales`)** | ✅ *(Wajib device)* | ✅ *(Wajib device)* | ✅ *(Wajib device)* | ❌ *(Read-only)* |
-| **Void Transaksi (`POST /api/sales/[id]/void`)** | ✅ | ✅ | ❌ | ❌ |
+| **Shift Kasir (`/shifts`, `/api/shifts/*`)** | ✅ | ✅ | ✅ | ❌ *(Baca saja)* |
+| **Void & Retur Barang (`void`, `return`)** | ✅ | ✅ | ❌ | ❌ |
 | **Produk & Stok (`POST/PATCH` produk, mutasi stok)** | ✅ | ✅ | ❌ *(Baca katalog saja)* | ✅ |
 | **Pelanggan (`/customers`, `POST/PATCH`)** | ✅ | ✅ | ✅ | ❌ *(Baca saja)* |
 | **Perangkat — Ikat (`POST /api/devices/bind`)** | ✅ | ✅ | ✅ | ✅ |
 | **Perangkat — Daftar Baru (`POST /api/devices/register`)** | ✅ | ✅ | ❌ | ❌ |
 | **Laporan & Ekspor Excel (`/reports`, `/api/reports/*`)** | ✅ | ✅ | ❌ | ❌ |
+| **Audit Log (`/audit-logs`, `/api/audit-logs`)** | ✅ | ✅ | ❌ | ❌ |
 | **Pengaturan Cabang & Staf (`/settings`, `/api/stores`, `/api/staff`)** | ✅ | ✅ *(Tidak bisa ubah OWNER)* | ❌ | ❌ |
 | **Ubah Profil & Kebijakan Stok Tenant (`PATCH /api/settings/tenant`)** | ✅ | ❌ *(Baca saja)* | ❌ | ❌ |
 
@@ -210,7 +242,8 @@ npx prisma migrate deploy
 # Jalankan server development (http://localhost:3000)
 npm run dev
 
-# Verifikasi kualitas kode & build produksi
+# Verifikasi kualitas kode, unit test & build produksi
+npm test
 npx tsc --noEmit
 npm run lint
 npm run build
@@ -218,27 +251,50 @@ npm run build
 
 ---
 
-## 8. Rencana Pengembangan Selanjutnya (Fase 8+)
+## 8. Rencana Pengembangan Selanjutnya (Roadmap)
 
-Berikut modul yang belum dibangun dan siap dilanjutkan pada fase berikutnya:
+Pengembangan dibagi menjadi **2 jalur berurutan**: mematangkan inti **GrosirPOS** terlebih dahulu agar siap dipakai penuh di toko dan demo klien, lalu memperluasnya menjadi ekosistem **O2O Hyperlocal Grocery** (ala Alfagift / KlikIndomaret khusus agen & warung grosir/eceran lokal di Indonesia).
 
-1. **Fase 8 — Offline-First Sync Engine & PWA**
-   * Endpoint `/api/sync/pull` (membaca `SyncChange` berbasis `cursorSeq`) & `/api/sync/push` (memproses antrean transaksi offline dengan idempotensi `SyncReceipt`).
-   * Penyimpanan lokal IndexedDB di browser untuk katalog produk, pelanggan, dan *outbox* transaksi saat internet terputus, plus Service Worker / PWA manifest.
-2. **Fase 9 — Audit Log Viewer & Pengamanan Operasional**
-   * Halaman `/audit-logs` khusus `OWNER`/`ADMIN` untuk menelusuri seluruh aktivitas (`SALE_CREATED`, `SALE_VOIDED`, `STOCK_ADJUSTED`, `REPORT_EXPORTED_EXCEL`, perubahan staf/cabang).
-   * Automated unit & integration tests (Vitest) untuk `pricing.ts`, `calculations.ts`, `excel-builder.ts`, dan transaksi atomik.
-3. **Fase 10 — SaaS Wallet & Persiapan Deployment Produksi**
-   * Modul `TenantWallet` / `WalletTransaction` (jika dibutuhkan untuk fitur add-on seperti struk WhatsApp / OCR).
-   * Migrasi provider Prisma dari MySQL dev ke PostgreSQL (Supabase) sesuai template `.env.example` dan deployment produksi.
+### A. Fokus Saat Ini — Pematangan Inti GrosirPOS
+
+1. **Paket 2 — Keandalan & Keamanan Produksi**
+   * **Optimistic Locking (`version`) + Retry Transaksi** pada `StockBalance` & penomoran struk di `sale.repository.ts` untuk mencegah *race condition* multi-kasir secara bersamaan.
+   * **Penanganan Selisih Harga Offline (`PRICE_DRIFT`)** pada `/api/sync/push` agar transaksi offline yang dibuat saat harga produk sedang berubah tercatat transparan di audit & laporan.
+   * **HTTP Security Headers** (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, dll.) di `next.config.ts`.
+   * **Fitur Ubah Password Mandiri** bagi pengguna aktif yang sedang login.
+2. **Paket 3 — Operasional Grosir Lanjutan & Kesiapan Demo Klien**
+   * **Update HPP Otomatis (*Moving Average* / Harga Beli Terbaru)** saat `PURCHASE_IN` agar margin laba tetap akurat mengikuti fluktuasi harga supplier.
+   * **Transfer Stok Antar Cabang** secara atomik (stok keluar gudang/pusat → stok masuk cabang tujuan dalam 1 transaksi).
+   * **Script Demo Seeder (`npm run db:seed:demo`)** untuk mengisi data contoh toko grosir realistis khusus presentasi klien tanpa mengganggu database produksi.
+3. **Persiapan Deployment Produksi**
+   * Migrasi provider Prisma dari MySQL dev ke PostgreSQL (Supabase/Neon) sesuai template `.env.example` dan konfigurasi deployment produksi.
+
+### B. Visi Jangka Menengah & Panjang — Ekspansi Ekosistem O2O Hyperlocal ("Alfagift untuk Agen & Warung Grosir")
+
+> **Konsep Inti**: Konsumen rumah tangga maupun pemilik warung kecil dapat memesan kebutuhan pokok secara online dari rumah langsung ke agen/warung grosir terdekat tanpa harus datang ke toko, dengan **1 sumber kebenaran stok & harga** yang terhubung real-time ke kasir GrosirPOS.
+
+4. **Fase O2O-A — Etalase Belanja per Toko (`/shop/[tenantSlug]`) & Pesanan Masuk ke POS (`/orders`)**
+   * **Etalase PWA Mobile-First** per agen/cabang memanfaatkan `Tenant.slug` yang sudah ada: cari barang, lihat foto produk, pilih satuan (`Pcs`/`Renceng`/`Dus`/`Kg`), dan otomatis mendapat harga grosir bertingkat sesuai qty.
+   * **Dukungan Foto Produk & Profil Toko Online** (jam operasional, radius/tarif ongkir kurir toko, minimal belanja, nomor WA toko).
+   * **Checkout Ringkas Konsumen**: pilih **Antar Kurir Toko (Delivery)** atau **Ambil di Toko (Pickup / Click & Collect)**, metode bayar **COD / Bayar di Tempat**, **Transfer Bank**, atau **QRIS Toko**, serta halaman **Lacak Pesanan (`/track/[orderCode]`)**.
+   * **Integrasi Penuh ke Layar POS (`/orders` + notifikasi di `/pos`)**: alur `NEW` → `CONFIRMED` (otomatis menahan stok via `StockBalance.reservedQty`) → `PREPARING` → `OUT_FOR_DELIVERY` / `READY_FOR_PICKUP` → `COMPLETED` (otomatis berubah menjadi `Sale`, memotong stok asli, masuk Shift Kasir & Laporan Excel).
+5. **Fase O2O-B — Akun Konsumen, Pembayaran Otomatis & Retensi**
+   * Login konsumen via No. HP / WhatsApp, manajemen alamat pengiriman tersimpan, riwayat belanja, dan tombol **Pesan Lagi (*1-Click Reorder*)** untuk belanja bulanan/kulakan rutin.
+   * Integrasi **Payment Gateway** (Midtrans / Xendit) untuk verifikasi otomatis QRIS dinamis & Virtual Account.
+   * **Notifikasi WhatsApp Otomatis** status pesanan menggunakan saldo kredit **`TenantWallet` / `WalletTransaction`** yang skemanya sudah disiapkan.
+   * Promo, voucher diskon, dan poin loyalitas pelanggan per toko.
+6. **Fase O2O-C — Direktori Agen Terdekat (Skala Nasional), Mode Kurir & Aplikasi Mobile**
+   * **Beranda Pencarian Agen/Warung Terdekat** berbasis lokasi GPS (penambahan `latitude`, `longitude`, dan radius layanan pada model `Store`) agar konsumen dapat menemukan agen/warung grosir terdekat di sekitarnya.
+   * **Mode Kurir Toko**: tampilan khusus HP bagi kurir internal agen (daftar antar harian, navigasi Google Maps, bukti serah terima, dan rekap setoran COD ke shift kasir).
+   * **Publikasi Aplikasi Mobile (Android/iOS)** ke Play Store/App Store melalui Capacitor/TWA dari fondasi PWA yang telah matang.
 
 ---
 
 ## 9. Catatan Handoff untuk Gemini AI Berikutnya
 
 Jika Anda adalah sesi **Gemini AI** yang menerima `README.md` ini untuk melanjutkan proyek:
-1. Hormati seluruh poin di **Bagian 1 (Keputusan Bisnis & Aturan Inti)** — jangan mengembalikan modul kasbon, dan pertahankan ekspor laporan dalam format Excel murni (`.xlsx`) via `exceljs`.
+1. Hormati seluruh poin di **Bagian 1 (Keputusan Bisnis & Aturan Inti)** — jangan mengembalikan modul kasbon, pertahankan ekspor laporan dalam format Excel murni (`.xlsx`) via `exceljs`, dan pertahankan `TenantWallet` untuk kebutuhan fitur SaaS/O2O ke depan.
 2. Ikuti pola arsitektur berlapis yang sudah mapan: `src/types/*` → `src/features/*/schemas.ts` → `src/server/repositories/*.repository.ts` → `src/server/services/*.service.ts` → `src/app/api/**/route.ts` → `src/app/(dashboard)/*/page.tsx`.
-3. Selalu gunakan `requireAuthContext` pada setiap API route, `handleApiError` untuk respons error standar, dan `prisma.$transaction` untuk operasi multi-tabel.
-4. Setelah setiap perubahan, wajib verifikasi dengan `npx tsc --noEmit`, `npm run lint`, dan `npm run build` sebelum melaporkan selesai.
-5. Catatan Git: pastikan melakukan `git commit` berkala karena perubahan sejak commit awal proyek masih perlu di-checkpoint di repository lokal.
+3. Selalu gunakan `requireAuthContext` pada setiap API route (kecuali endpoint etalase publik O2O di masa depan yang wajib tetap terisolasi per `tenantId`/`storeId`), `handleApiError` untuk respons error standar, dan `prisma.$transaction` untuk operasi multi-tabel.
+4. Setelah setiap perubahan kode, wajib verifikasi dengan `npm test`, `npx tsc --noEmit`, `npm run lint`, dan `npm run build` sebelum melaporkan selesai.
+5. Catatan Git: lakukan `git commit` & `git push` berkala setiap menyelesaikan satu paket fitur agar checkpoint repository selalu aman.

@@ -74,6 +74,11 @@ export const reportRepository = {
           },
         },
         payments: true,
+        returns: {
+          include: {
+            items: true,
+          },
+        },
       },
       orderBy: [{ soldAt: "desc" }, { createdAt: "desc" }],
     });
@@ -153,9 +158,51 @@ export const reportRepository = {
         );
       }
 
-      const saleGrandTotal = new Decimal(sale.grandTotal.toString());
+      // Hitung pengurangan akibat retur sebagian (PARTIAL_RETURN)
+      let saleReturnedTotal = new Decimal(0);
+      let saleReturnedCogs = new Decimal(0);
+      const returnedByProduct = new Map<
+        string,
+        { qtyBase: Decimal; revenue: Decimal; cogs: Decimal }
+      >();
+
+      for (const ret of sale.returns) {
+        saleReturnedTotal = saleReturnedTotal.plus(
+          new Decimal(ret.refundTotal.toString()),
+        );
+        for (const ri of ret.items) {
+          const riCogs = new Decimal(ri.costPriceSnapshot.toString())
+            .mul(new Decimal(ri.qty.toString()))
+            .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+          saleReturnedCogs = saleReturnedCogs.plus(riCogs);
+
+          const prev = returnedByProduct.get(ri.productId) ?? {
+            qtyBase: new Decimal(0),
+            revenue: new Decimal(0),
+            cogs: new Decimal(0),
+          };
+          prev.qtyBase = prev.qtyBase.plus(new Decimal(ri.qtyBase.toString()));
+          prev.revenue = prev.revenue.plus(
+            new Decimal(ri.refundAmount.toString()),
+          );
+          prev.cogs = prev.cogs.plus(riCogs);
+          returnedByProduct.set(ri.productId, prev);
+        }
+      }
+
+      const rawSaleGrandTotal = new Decimal(sale.grandTotal.toString());
+      const saleGrandTotal = Decimal.max(
+        new Decimal(0),
+        rawSaleGrandTotal.minus(saleReturnedTotal),
+      ).toDecimalPlaces(2);
+      const effectiveSaleCogs = Decimal.max(
+        new Decimal(0),
+        saleCogs.minus(saleReturnedCogs),
+      ).toDecimalPlaces(2);
       const saleOrderDiscount = new Decimal(sale.discountTotal.toString());
-      const saleProfit = saleGrandTotal.minus(saleCogs).toDecimalPlaces(2);
+      const saleProfit = saleGrandTotal
+        .minus(effectiveSaleCogs)
+        .toDecimalPlaces(2);
 
       const cashierEntry = cashierAcc.get(sale.cashierUser.id) ?? {
         cashierUserId: sale.cashierUser.id,
@@ -188,7 +235,7 @@ export const reportRepository = {
           .toFixed(2),
         discountTotal: saleOrderDiscount.plus(saleItemDiscounts).toFixed(2),
         grandTotal: saleGrandTotal.toFixed(2),
-        cogs: saleCogs.toFixed(2),
+        cogs: effectiveSaleCogs.toFixed(2),
         profit: saleProfit.toFixed(2),
         hasStockShortage: sale.hasStockShortage,
       });
@@ -208,12 +255,13 @@ export const reportRepository = {
 
       grossSales = grossSales
         .plus(new Decimal(sale.subtotal.toString()))
-        .plus(saleItemDiscounts);
+        .plus(saleItemDiscounts)
+        .minus(saleReturnedTotal);
       totalDiscounts = totalDiscounts
         .plus(saleOrderDiscount)
         .plus(saleItemDiscounts);
       netRevenue = netRevenue.plus(saleGrandTotal);
-      estimatedCogs = estimatedCogs.plus(saleCogs);
+      estimatedCogs = estimatedCogs.plus(effectiveSaleCogs);
 
       cashierEntry.completedTransactions++;
       cashierEntry.netRevenue = cashierEntry.netRevenue.plus(saleGrandTotal);
@@ -230,10 +278,10 @@ export const reportRepository = {
       };
       dayEntry.transactions++;
       dayEntry.revenue = dayEntry.revenue.plus(saleGrandTotal);
-      dayEntry.cogs = dayEntry.cogs.plus(saleCogs);
+      dayEntry.cogs = dayEntry.cogs.plus(effectiveSaleCogs);
       dailyAcc.set(dateKey, dayEntry);
 
-      // Payment breakdown (kurangi kembalian dari porsi CASH agar total = omzet bersih)
+      // Payment breakdown (kurangi kembalian dari porsi CASH + kurangi refund retur)
       let remainingChange = new Decimal(sale.changeTotal.toString());
       for (const payment of sale.payments) {
         const method = payment.paymentMethod as PaymentMethod;
@@ -251,7 +299,17 @@ export const reportRepository = {
         bucket.saleIds.add(sale.id);
       }
 
-      // Product aggregation
+      for (const ret of sale.returns) {
+        const method = ret.refundMethod as PaymentMethod;
+        const bucket = paymentAcc.get(method);
+        if (bucket) {
+          bucket.amount = bucket.amount.minus(
+            new Decimal(ret.refundTotal.toString()),
+          );
+        }
+      }
+
+      // Product aggregation (net setelah retur sebagian)
       for (const item of sale.items) {
         const lineRevenue = new Decimal(item.lineTotal.toString());
         const lineCogs = new Decimal(item.costPriceSnapshot.toString())
@@ -276,6 +334,24 @@ export const reportRepository = {
         prodEntry.cogs = prodEntry.cogs.plus(lineCogs);
         prodEntry.saleIds.add(sale.id);
         productAcc.set(item.productId, prodEntry);
+      }
+
+      for (const [productId, prodRet] of returnedByProduct.entries()) {
+        const prodEntry = productAcc.get(productId);
+        if (!prodEntry) continue;
+        prodEntry.qtyBaseSold = Decimal.max(
+          new Decimal(0),
+          prodEntry.qtyBaseSold.minus(prodRet.qtyBase),
+        );
+        prodEntry.revenue = Decimal.max(
+          new Decimal(0),
+          prodEntry.revenue.minus(prodRet.revenue),
+        );
+        prodEntry.cogs = Decimal.max(
+          new Decimal(0),
+          prodEntry.cogs.minus(prodRet.cogs),
+        );
+        productAcc.set(productId, prodEntry);
       }
     }
 

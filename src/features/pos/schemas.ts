@@ -53,5 +53,23 @@ export const voidSaleSchema = z.object({
     .max(300, "Alasan pembatalan maksimal 300 karakter."),
 });
 
+export const returnSaleItemSchema = z.object({
+  saleItemId: z.string().uuid("ID baris transaksi tidak valid."),
+  qty: positiveDecimalString,
+});
+
+export const returnSaleSchema = z.object({
+  items: z
+    .array(returnSaleItemSchema)
+    .min(1, "Minimal pilih 1 item untuk diretur."),
+  refundMethod: z.enum(PAYMENT_METHODS).default("CASH"),
+  reason: z
+    .string()
+    .trim()
+    .min(3, "Alasan retur minimal 3 karakter.")
+    .max(300, "Alasan retur maksimal 300 karakter."),
+});
+
 export type CreateSaleInput = z.infer<typeof createSaleSchema>;
 export type VoidSaleInput = z.infer<typeof voidSaleSchema>;
+export type ReturnSaleInput = z.infer<typeof returnSaleSchema>;

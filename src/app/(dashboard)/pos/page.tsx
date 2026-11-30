@@ -12,6 +12,7 @@ import {
   Minus,
   MonitorSmartphone,
   Package,
+  PauseCircle,
   Plus,
   QrCode,
   RefreshCw,
@@ -22,6 +23,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  Wallet,
   Wifi,
   WifiOff,
   X,
@@ -37,13 +39,20 @@ import {
   type FormEvent,
 } from "react";
 import { WorkspaceHeader } from "@/components/layout/WorkspaceHeader";
+import { HeldCartsModal } from "@/components/pos/HeldCartsModal";
 import { OfflineOutboxModal } from "@/components/pos/OfflineOutboxModal";
 import { ReceiptModal } from "@/components/pos/ReceiptModal";
 import { SalesHistoryModal } from "@/components/pos/SalesHistoryModal";
+import { ShiftDrawerModal } from "@/components/pos/ShiftDrawerModal";
 import {
   calculateCartLine,
   calculateCartTotals,
 } from "@/features/pos/calculations";
+import {
+  loadHeldCarts,
+  saveHeldCarts,
+  type HeldCartRecord,
+} from "@/features/pos/held-carts";
 import {
   applyOptimisticStockDeduction,
   buildScopeKey,
@@ -57,6 +66,7 @@ import type { CustomerDTO } from "@/types/customer";
 import type { PaymentMethod } from "@/types/enums";
 import type { ProductCatalogItemDTO, ProductUnitDTO } from "@/types/inventory";
 import type { SaleDTO, TodaySalesSummaryDTO } from "@/types/pos";
+import type { CashierShiftDTO } from "@/types/shift";
 
 interface CartItem {
   lineKey: string;
@@ -152,10 +162,16 @@ export default function PosPage() {
     text: string;
   } | null>(null);
 
-  // Modal Struk, Riwayat & Antrean Offline
+  // Modal Struk, Riwayat, Shift, Keranjang Diparkir & Antrean Offline
   const [activeReceipt, setActiveReceipt] = useState<SaleDTO | null>(null);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showOutboxModal, setShowOutboxModal] = useState(false);
+  const [activeShift, setActiveShift] = useState<CashierShiftDTO | null>(null);
+  const [showShiftModal, setShowShiftModal] = useState(false);
+  const [heldCarts, setHeldCarts] = useState<HeldCartRecord[]>([]);
+  const [showHeldCartsModal, setShowHeldCartsModal] = useState(false);
+  const [showParkInput, setShowParkInput] = useState(false);
+  const [parkLabel, setParkLabel] = useState("");
 
   // State Offline-First & Sinkronisasi
   const [isOnline, setIsOnline] = useState(true);
@@ -190,20 +206,27 @@ export default function PosPage() {
         verifiedAuth.store.id,
       );
 
-      const [pullResult, salesRes, queued] = await Promise.all([
+      const [pullResult, salesRes, shiftsRes, queued] = await Promise.all([
         syncCatalogPull(verifiedAuth),
         fetch("/api/sales?limit=1").catch(() => null),
+        fetch("/api/shifts?limit=1").catch(() => null),
         offlineDb.listOutbox(scopeKey),
       ]);
 
       const salesJson =
         salesRes && salesRes.ok ? await salesRes.json().catch(() => null) : null;
+      const shiftsJson =
+        shiftsRes && shiftsRes.ok
+          ? await shiftsRes.json().catch(() => null)
+          : null;
 
       setProducts(pullResult.products);
       setCustomers(pullResult.customers);
       setLastSyncedAt(pullResult.lastSyncedAt);
       setTodaySummary(salesJson?.data?.summary ?? null);
+      setActiveShift(shiftsJson?.data?.activeShift ?? null);
       setOutboxItems(queued);
+      setHeldCarts(loadHeldCarts(scopeKey));
     } catch {
       // Fallback mulus ke cache IndexedDB lokal saat internet/server terputus
       setIsOnline(false);
@@ -215,6 +238,7 @@ export default function PosPage() {
         setLastSyncedAt(cached.lastSyncedAt);
         const queued = await offlineDb.listOutbox(cached.scopeKey);
         setOutboxItems(queued);
+        setHeldCarts(loadHeldCarts(cached.scopeKey));
         setFeedback({
           type: "error",
           text: "Mode Offline aktif: menggunakan katalog & pelanggan tersimpan lokal.",
@@ -244,10 +268,17 @@ export default function PosPage() {
       try {
         const pushSummary = await syncOutboxPush(scopeKey);
         const pullResult = await syncCatalogPull(auth);
-        const salesRes = await fetch("/api/sales?limit=1").catch(() => null);
+        const [salesRes, shiftsRes] = await Promise.all([
+          fetch("/api/sales?limit=1").catch(() => null),
+          fetch("/api/shifts?limit=1").catch(() => null),
+        ]);
         const salesJson =
           salesRes && salesRes.ok
             ? await salesRes.json().catch(() => null)
+            : null;
+        const shiftsJson =
+          shiftsRes && shiftsRes.ok
+            ? await shiftsRes.json().catch(() => null)
             : null;
 
         setIsOnline(true);
@@ -256,6 +287,9 @@ export default function PosPage() {
         setLastSyncedAt(pullResult.lastSyncedAt);
         if (salesJson?.data?.summary) {
           setTodaySummary(salesJson.data.summary);
+        }
+        if (shiftsJson?.success) {
+          setActiveShift(shiftsJson.data?.activeShift ?? null);
         }
         await refreshOutbox(scopeKey);
 
@@ -564,6 +598,89 @@ export default function PosPage() {
     setNotes("");
     setPayments([{ id: "pay-1", method: "CASH", amount: "", referenceNo: "" }]);
     setOperationId(generateUuid());
+    setShowParkInput(false);
+    setParkLabel("");
+  }
+
+  function parkCurrentCart(customLabel?: string) {
+    if (!auth || enrichedCart.length === 0) return;
+    const scopeKey = buildScopeKey(auth.tenant.id, auth.store.id);
+    const selectedCustomer = customers.find((c) => c.id === selectedCustomerId);
+    const now = new Date();
+    const label =
+      customLabel?.trim() ||
+      selectedCustomer?.name ||
+      `Antrean #${heldCarts.length + 1}`;
+
+    const record: HeldCartRecord = {
+      id: generateUuid(),
+      label,
+      customerId: selectedCustomerId,
+      customerName: selectedCustomer?.name ?? null,
+      items: cart,
+      orderDiscount,
+      notes,
+      itemCount: enrichedCart.length,
+      estimatedTotal: totals.grandTotal.toFixed(2),
+      heldAt: now.toISOString(),
+      heldAtJakarta: formatJakartaDateTime(now),
+    };
+
+    const next = [record, ...heldCarts];
+    setHeldCarts(next);
+    saveHeldCarts(scopeKey, next);
+    resetCart();
+    setFeedback({
+      type: "success",
+      text: `Keranjang "${label}" berhasil diparkir.`,
+    });
+  }
+
+  function resumeHeldCart(record: HeldCartRecord) {
+    if (!auth) return;
+    const scopeKey = buildScopeKey(auth.tenant.id, auth.store.id);
+    let next = heldCarts.filter((h) => h.id !== record.id);
+
+    // Jika keranjang aktif sedang terisi, parkir otomatis terlebih dahulu agar tidak hilang
+    if (enrichedCart.length > 0) {
+      const activeCustomer = customers.find((c) => c.id === selectedCustomerId);
+      const now = new Date();
+      const autoRecord: HeldCartRecord = {
+        id: generateUuid(),
+        label: activeCustomer?.name ?? "Keranjang Sebelumnya",
+        customerId: selectedCustomerId,
+        customerName: activeCustomer?.name ?? null,
+        items: cart,
+        orderDiscount,
+        notes,
+        itemCount: enrichedCart.length,
+        estimatedTotal: totals.grandTotal.toFixed(2),
+        heldAt: now.toISOString(),
+        heldAtJakarta: formatJakartaDateTime(now),
+      };
+      next = [autoRecord, ...next];
+    }
+
+    setHeldCarts(next);
+    saveHeldCarts(scopeKey, next);
+    setCart(record.items);
+    setSelectedCustomerId(record.customerId);
+    setOrderDiscount(record.orderDiscount);
+    setNotes(record.notes);
+    setPayments([{ id: "pay-1", method: "CASH", amount: "", referenceNo: "" }]);
+    setShowHeldCartsModal(false);
+    setFeedback({
+      type: "success",
+      text: `Keranjang "${record.label}" dilanjutkan.`,
+    });
+  }
+
+  function deleteHeldCart(id: string) {
+    if (!auth) return;
+    const scopeKey = buildScopeKey(auth.tenant.id, auth.store.id);
+    const next = heldCarts.filter((h) => h.id !== id);
+    setHeldCarts(next);
+    saveHeldCarts(scopeKey, next);
   }
 
   async function handleQuickCreateCustomer(e: FormEvent<HTMLFormElement>) {
@@ -878,6 +995,7 @@ export default function PosPage() {
         deviceId: auth.device!.id,
         deviceCode: auth.device!.deviceCode,
         deviceName: auth.device!.deviceName,
+        shiftId: activeShift?.id ?? null,
         cashierUserId: auth.user.id,
         cashierName: auth.user.fullName,
         customerId: selectedCustomer?.id ?? null,
@@ -889,6 +1007,8 @@ export default function PosPage() {
         discountTotal: totals.discountTotal.toFixed(2),
         taxTotal: totals.taxTotal.toFixed(2),
         grandTotal: totals.grandTotal.toFixed(2),
+        returnedTotal: "0.00",
+        netGrandTotal: totals.grandTotal.toFixed(2),
         paidTotal: paymentSummary.totalPaid.toFixed(2),
         changeTotal: paymentSummary.change.toFixed(2),
         hasStockShortage: enrichedCart.some((r) => r.exceedsStock),
@@ -905,6 +1025,8 @@ export default function PosPage() {
           factorToBaseSnapshot: r.unit.factorToBase,
           qty: r.calc.qty.toFixed(3),
           qtyBase: r.calc.qtyBase.toFixed(3),
+          returnedQty: "0.000",
+          remainingQty: r.calc.qty.toFixed(3),
           unitPriceSnapshot: r.calc.effectiveUnitPrice.toFixed(2),
           costPriceSnapshot: r.product.costPrice,
           discountAmount: r.calc.discountAmount.toFixed(2),
@@ -918,6 +1040,7 @@ export default function PosPage() {
           paidAt: nowIso,
           paidAtJakarta: nowJakarta,
         })),
+        returns: [],
       };
 
       const scopeKey = buildScopeKey(auth.tenant.id, auth.store.id);
@@ -1064,16 +1187,28 @@ export default function PosPage() {
     }
   };
 
-  // Shortcut F9 untuk langsung proses bayar jika siap
+  const openParkInputRef = useRef<() => void>(() => {});
+  openParkInputRef.current = () => {
+    if (enrichedCart.length > 0) {
+      const cust = customers.find((c) => c.id === selectedCustomerId);
+      setParkLabel(cust?.name ?? `Antrean #${heldCarts.length + 1}`);
+      setShowParkInput(true);
+    }
+  };
+
+  // Shortcut F8 (Parkir Keranjang) & F9 (Langsung Proses Bayar)
   useEffect(() => {
-    function onF9(e: KeyboardEvent) {
+    function onFunctionKeys(e: KeyboardEvent) {
       if (e.key === "F9") {
         e.preventDefault();
         handleCheckoutRef.current();
+      } else if (e.key === "F8") {
+        e.preventDefault();
+        openParkInputRef.current();
       }
     }
-    window.addEventListener("keydown", onF9);
-    return () => window.removeEventListener("keydown", onF9);
+    window.addEventListener("keydown", onFunctionKeys);
+    return () => window.removeEventListener("keydown", onFunctionKeys);
   }, []);
 
   if (loading || !auth) {
@@ -1181,6 +1316,44 @@ export default function PosPage() {
                 </div>
               </div>
             )}
+
+            {/* Status Shift Kasir */}
+            <button
+              type="button"
+              disabled={!isOnline}
+              onClick={() => setShowShiftModal(true)}
+              className={`flex min-h-10 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition disabled:opacity-50 ${
+                activeShift
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                  : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+              }`}
+              title={
+                activeShift
+                  ? `Shift ${activeShift.shiftNumber} aktif — klik untuk kas masuk/keluar atau tutup shift`
+                  : "Buka shift kasir & catat modal awal laci"
+              }
+            >
+              <Wallet className="h-4 w-4" />
+              <span>
+                {activeShift
+                  ? `Shift Aktif (${activeShift.shiftNumber.slice(-3)})`
+                  : "Buka Shift"}
+              </span>
+            </button>
+
+            {/* Tombol Keranjang Diparkir */}
+            <button
+              type="button"
+              onClick={() => setShowHeldCartsModal(true)}
+              className={`flex min-h-10 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
+                heldCarts.length > 0
+                  ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              <PauseCircle className="h-4 w-4" />
+              <span>Diparkir ({heldCarts.length})</span>
+            </button>
 
             <button
               type="button"
@@ -1447,15 +1620,66 @@ export default function PosPage() {
                   </span>
                 </div>
                 {enrichedCart.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={resetCart}
-                    className="text-xs font-bold text-red-600 hover:text-red-700"
-                  >
-                    Kosongkan
-                  </button>
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cust = customers.find(
+                          (c) => c.id === selectedCustomerId,
+                        );
+                        setParkLabel(
+                          cust?.name ?? `Antrean #${heldCarts.length + 1}`,
+                        );
+                        setShowParkInput((prev) => !prev);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 transition hover:bg-amber-100"
+                    >
+                      <PauseCircle className="h-3.5 w-3.5" />
+                      Parkir (F8)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={resetCart}
+                      className="text-xs font-bold text-red-600 hover:text-red-700"
+                    >
+                      Kosongkan
+                    </button>
+                  </div>
                 )}
               </div>
+
+              {/* Bar Input Label Parkir Keranjang */}
+              {showParkInput && enrichedCart.length > 0 && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    parkCurrentCart(parkLabel);
+                  }}
+                  className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={parkLabel}
+                    onChange={(e) => setParkLabel(e.target.value)}
+                    placeholder="Label antrean (mis. Warung Pak Budi)"
+                    className="min-h-9 flex-1 rounded-lg border border-amber-300 bg-white px-2.5 text-xs font-bold text-slate-900 focus:border-amber-600 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-9 rounded-lg bg-amber-600 px-3 text-xs font-bold text-white hover:bg-amber-700"
+                  >
+                    Simpan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowParkInput(false)}
+                    className="rounded-lg p-1.5 text-amber-800 hover:bg-amber-100"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </form>
+              )}
 
               {/* Pemilih Pelanggan (Opsional) */}
               <div className="border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
@@ -1927,6 +2151,33 @@ export default function PosPage() {
             setShowHistoryModal(false);
             setActiveReceipt(sale);
           }}
+        />
+      )}
+
+      {/* Modal Shift Kasir (Buka / Kas Masuk-Keluar / Tutup Laci) */}
+      {showShiftModal && (
+        <ShiftDrawerModal
+          tenantName={auth.tenant.name}
+          storeCode={auth.store.code}
+          storeName={auth.store.name}
+          deviceCode={auth.device?.deviceCode ?? null}
+          shift={activeShift}
+          canOperate={canCheckoutRole}
+          onClose={() => setShowShiftModal(false)}
+          onShiftChanged={(nextShift) => {
+            setActiveShift(nextShift);
+          }}
+        />
+      )}
+
+      {/* Modal Daftar Keranjang Diparkir */}
+      {showHeldCartsModal && (
+        <HeldCartsModal
+          heldCarts={heldCarts}
+          hasActiveCart={enrichedCart.length > 0}
+          onClose={() => setShowHeldCartsModal(false)}
+          onResume={resumeHeldCart}
+          onDelete={deleteHeldCart}
         />
       )}
 

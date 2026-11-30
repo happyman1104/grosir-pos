@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import Decimal from "decimal.js";
 import { calculateCartLine, calculateCartTotals } from "@/features/pos/calculations";
+import { calculatePartialReturn } from "@/features/pos/returns";
 import { prisma } from "@/infrastructure/database/prisma";
 import {
   formatJakartaDateTime,
@@ -10,8 +11,13 @@ import {
   nowUtc,
 } from "@/lib/date";
 import { AppError, ConflictError, NotFoundError } from "@/lib/errors";
+import { shiftRepository } from "@/server/repositories/shift.repository";
 import type { PaymentMethod, PaymentStatus, SaleStatus } from "@/types/enums";
-import type { SaleDTO, TodaySalesSummaryDTO } from "@/types/pos";
+import type {
+  SaleDTO,
+  SaleReturnDTO,
+  TodaySalesSummaryDTO,
+} from "@/types/pos";
 
 const SALE_INCLUDE = {
   store: {
@@ -42,6 +48,19 @@ const SALE_INCLUDE = {
   payments: {
     orderBy: { paidAt: "asc" as const },
   },
+  returns: {
+    include: {
+      processedByUser: {
+        select: {
+          fullName: true,
+        },
+      },
+      items: {
+        orderBy: { createdAt: "asc" as const },
+      },
+    },
+    orderBy: { returnedAt: "desc" as const },
+  },
 } satisfies Prisma.SaleInclude;
 
 type SaleWithRelations = Prisma.SaleGetPayload<{
@@ -49,6 +68,50 @@ type SaleWithRelations = Prisma.SaleGetPayload<{
 }>;
 
 function serializeSale(sale: SaleWithRelations): SaleDTO {
+  const returnedQtyMap = new Map<string, Decimal>();
+  let returnedTotal = new Decimal(0);
+
+  const serializedReturns: SaleReturnDTO[] = sale.returns.map((ret) => {
+    returnedTotal = returnedTotal.plus(new Decimal(ret.refundTotal.toString()));
+    return {
+      id: ret.id,
+      returnNumber: ret.returnNumber,
+      refundMethod: ret.refundMethod as PaymentMethod,
+      refundTotal: ret.refundTotal.toFixed(2),
+      reason: ret.reason,
+      processedByName: ret.processedByUser.fullName,
+      returnedAt: ret.returnedAt.toISOString(),
+      returnedAtJakarta: formatJakartaDateTime(ret.returnedAt),
+      items: ret.items.map((ri) => {
+        const prev = returnedQtyMap.get(ri.saleItemId) ?? new Decimal(0);
+        returnedQtyMap.set(
+          ri.saleItemId,
+          prev.plus(new Decimal(ri.qty.toString())),
+        );
+        return {
+          id: ri.id,
+          saleItemId: ri.saleItemId,
+          productId: ri.productId,
+          productNameSnapshot: ri.productNameSnapshot,
+          skuSnapshot: ri.skuSnapshot,
+          unitNameSnapshot: ri.unitNameSnapshot,
+          factorToBaseSnapshot: ri.factorToBaseSnapshot.toFixed(3),
+          qty: ri.qty.toFixed(3),
+          qtyBase: ri.qtyBase.toFixed(3),
+          unitPriceSnapshot: ri.unitPriceSnapshot.toFixed(2),
+          costPriceSnapshot: ri.costPriceSnapshot.toFixed(2),
+          refundAmount: ri.refundAmount.toFixed(2),
+        };
+      }),
+    };
+  });
+
+  const grandTotalDec = new Decimal(sale.grandTotal.toString());
+  const netGrandTotal = Decimal.max(
+    new Decimal(0),
+    grandTotalDec.minus(returnedTotal),
+  ).toDecimalPlaces(2);
+
   return {
     id: sale.id,
     storeId: sale.storeId,
@@ -57,6 +120,7 @@ function serializeSale(sale: SaleWithRelations): SaleDTO {
     deviceId: sale.deviceId,
     deviceCode: sale.device.deviceCode,
     deviceName: sale.device.deviceName,
+    shiftId: sale.shiftId,
     cashierUserId: sale.cashierUserId,
     cashierName: sale.cashierUser.fullName,
     customerId: sale.customerId,
@@ -68,27 +132,36 @@ function serializeSale(sale: SaleWithRelations): SaleDTO {
     discountTotal: sale.discountTotal.toFixed(2),
     taxTotal: sale.taxTotal.toFixed(2),
     grandTotal: sale.grandTotal.toFixed(2),
+    returnedTotal: returnedTotal.toFixed(2),
+    netGrandTotal: netGrandTotal.toFixed(2),
     paidTotal: sale.paidTotal.toFixed(2),
     changeTotal: sale.changeTotal.toFixed(2),
     hasStockShortage: sale.hasStockShortage,
     notes: sale.notes,
     soldAt: sale.soldAt.toISOString(),
     soldAtJakarta: formatJakartaDateTime(sale.soldAt),
-    items: sale.items.map((item) => ({
-      id: item.id,
-      productId: item.productId,
-      productUnitId: item.productUnitId,
-      productNameSnapshot: item.productNameSnapshot,
-      skuSnapshot: item.skuSnapshot,
-      unitNameSnapshot: item.unitNameSnapshot,
-      factorToBaseSnapshot: item.factorToBaseSnapshot.toFixed(3),
-      qty: item.qty.toFixed(3),
-      qtyBase: item.qtyBase.toFixed(3),
-      unitPriceSnapshot: item.unitPriceSnapshot.toFixed(2),
-      costPriceSnapshot: item.costPriceSnapshot.toFixed(2),
-      discountAmount: item.discountAmount.toFixed(2),
-      lineTotal: item.lineTotal.toFixed(2),
-    })),
+    items: sale.items.map((item) => {
+      const origQty = new Decimal(item.qty.toString());
+      const retQty = returnedQtyMap.get(item.id) ?? new Decimal(0);
+      const remQty = Decimal.max(new Decimal(0), origQty.minus(retQty));
+      return {
+        id: item.id,
+        productId: item.productId,
+        productUnitId: item.productUnitId,
+        productNameSnapshot: item.productNameSnapshot,
+        skuSnapshot: item.skuSnapshot,
+        unitNameSnapshot: item.unitNameSnapshot,
+        factorToBaseSnapshot: item.factorToBaseSnapshot.toFixed(3),
+        qty: item.qty.toFixed(3),
+        qtyBase: item.qtyBase.toFixed(3),
+        returnedQty: retQty.toFixed(3),
+        remainingQty: remQty.toFixed(3),
+        unitPriceSnapshot: item.unitPriceSnapshot.toFixed(2),
+        costPriceSnapshot: item.costPriceSnapshot.toFixed(2),
+        discountAmount: item.discountAmount.toFixed(2),
+        lineTotal: item.lineTotal.toFixed(2),
+      };
+    }),
     payments: sale.payments.map((payment) => ({
       id: payment.id,
       paymentMethod: payment.paymentMethod as PaymentMethod,
@@ -97,6 +170,7 @@ function serializeSale(sale: SaleWithRelations): SaleDTO {
       paidAt: payment.paidAt.toISOString(),
       paidAtJakarta: formatJakartaDateTime(payment.paidAt),
     })),
+    returns: serializedReturns,
   };
 }
 
@@ -403,12 +477,19 @@ export const saleRepository = {
         });
       }
 
-      // 9. Simpan Sale, SaleItems, dan SalePayments
+      // 9. Kaitkan shift kasir aktif jika sedang terbuka, lalu simpan Sale, SaleItems, dan SalePayments
+      const activeShiftId = await shiftRepository.findOpenShiftIdInTx(tx, {
+        tenantId: input.tenantId,
+        storeId: input.storeId,
+        deviceId: input.deviceId,
+      });
+
       const createdSale = await tx.sale.create({
         data: {
           tenantId: input.tenantId,
           storeId: input.storeId,
           deviceId: input.deviceId,
+          shiftId: activeShiftId,
           cashierUserId: input.cashierUserId,
           customerId: customerRecord?.id ?? null,
           receiptNumber,
@@ -578,6 +659,9 @@ export const saleRepository = {
         include: {
           items: true,
           customer: true,
+          returns: {
+            select: { id: true },
+          },
         },
       });
 
@@ -587,6 +671,12 @@ export const saleRepository = {
 
       if (existing.status === "VOIDED") {
         throw new ConflictError("Transaksi ini sudah dibatalkan sebelumnya.");
+      }
+
+      if (existing.returns.length > 0) {
+        throw new ConflictError(
+          "Transaksi ini sudah memiliki riwayat retur sebagian. Gunakan menu Retur Barang untuk mengembalikan sisa item.",
+        );
       }
 
       const now = nowUtc();
@@ -712,6 +802,284 @@ export const saleRepository = {
     });
   },
 
+  async returnSaleItemsAtomic(input: {
+    tenantId: string;
+    storeId: string;
+    storeCode: string;
+    saleId: string;
+    actorUserId: string;
+    deviceId: string | null;
+    items: Array<{ saleItemId: string; qty: string }>;
+    refundMethod: PaymentMethod;
+    reason: string;
+    ipAddress?: string | null;
+  }): Promise<{ sale: SaleDTO; saleReturn: SaleReturnDTO }> {
+    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const existing = await tx.sale.findFirst({
+        where: {
+          id: input.saleId,
+          tenantId: input.tenantId,
+          storeId: input.storeId,
+        },
+        include: {
+          items: true,
+          returns: {
+            include: {
+              items: true,
+            },
+          },
+        },
+      });
+
+      if (!existing) {
+        throw new NotFoundError("Transaksi penjualan tidak ditemukan.");
+      }
+
+      if (existing.status === "VOIDED") {
+        throw new ConflictError(
+          "Transaksi yang sudah dibatalkan (VOID) tidak dapat diretur.",
+        );
+      }
+
+      // Hitung jumlah yang sudah diretur sebelumnya per saleItemId
+      const alreadyReturnedMap = new Map<string, Decimal>();
+      let previousRefundTotal = new Decimal(0);
+      for (const ret of existing.returns) {
+        previousRefundTotal = previousRefundTotal.plus(
+          new Decimal(ret.refundTotal.toString()),
+        );
+        for (const ri of ret.items) {
+          const prev = alreadyReturnedMap.get(ri.saleItemId) ?? new Decimal(0);
+          alreadyReturnedMap.set(
+            ri.saleItemId,
+            prev.plus(new Decimal(ri.qty.toString())),
+          );
+        }
+      }
+
+      let calcResult;
+      try {
+        calcResult = calculatePartialReturn({
+          saleSubtotal: existing.subtotal.toString(),
+          saleGrandTotal: existing.grandTotal.toString(),
+          previousRefundTotal,
+          saleItems: existing.items.map((item) => ({
+            saleItemId: item.id,
+            productId: item.productId,
+            productNameSnapshot: item.productNameSnapshot,
+            skuSnapshot: item.skuSnapshot,
+            unitNameSnapshot: item.unitNameSnapshot,
+            factorToBaseSnapshot: item.factorToBaseSnapshot.toString(),
+            qty: item.qty.toString(),
+            unitPriceSnapshot: item.unitPriceSnapshot.toString(),
+            costPriceSnapshot: item.costPriceSnapshot.toString(),
+            lineTotal: item.lineTotal.toString(),
+            alreadyReturnedQty:
+              alreadyReturnedMap.get(item.id) ?? new Decimal(0),
+          })),
+          requestedItems: input.items,
+        });
+      } catch (err) {
+        throw new AppError(
+          err instanceof Error ? err.message : "Permintaan retur tidak valid.",
+          400,
+          "INVALID_RETURN",
+        );
+      }
+
+      const now = nowUtc();
+      const dateSegment = getJakartaDateSegment(now);
+      const returnPrefix = `RET-${input.storeCode}-${dateSegment}-`;
+      const lastReturn = await tx.saleReturn.findFirst({
+        where: {
+          tenantId: input.tenantId,
+          returnNumber: { startsWith: returnPrefix },
+        },
+        orderBy: { returnNumber: "desc" },
+        select: { returnNumber: true },
+      });
+
+      let nextSeq = 1;
+      if (lastReturn) {
+        const suffix = lastReturn.returnNumber.slice(returnPrefix.length);
+        const parsedSeq = Number.parseInt(suffix, 10);
+        if (!Number.isNaN(parsedSeq) && parsedSeq >= 1) {
+          nextSeq = parsedSeq + 1;
+        }
+      }
+      const returnNumber = `${returnPrefix}${String(nextSeq).padStart(4, "0")}`;
+
+      // Kaitkan shift aktif agar pengembalian uang tunai (CASH) otomatis mengurangi ekspektasi laci
+      const activeShiftId = await shiftRepository.findOpenShiftIdInTx(tx, {
+        tenantId: input.tenantId,
+        storeId: input.storeId,
+        deviceId: input.deviceId,
+      });
+
+      const createdReturn = await tx.saleReturn.create({
+        data: {
+          tenantId: input.tenantId,
+          storeId: input.storeId,
+          saleId: existing.id,
+          shiftId: activeShiftId,
+          deviceId: input.deviceId,
+          processedByUserId: input.actorUserId,
+          returnNumber,
+          refundMethod: input.refundMethod,
+          refundTotal: calcResult.refundTotal.toFixed(2),
+          reason: input.reason.trim(),
+          returnedAt: now,
+          items: {
+            create: calcResult.items.map((line) => ({
+              tenantId: input.tenantId,
+              storeId: input.storeId,
+              saleItemId: line.saleItemId,
+              productId: line.productId,
+              productNameSnapshot: line.productNameSnapshot,
+              skuSnapshot: line.skuSnapshot,
+              unitNameSnapshot: line.unitNameSnapshot,
+              factorToBaseSnapshot: line.factorToBaseSnapshot.toFixed(3),
+              qty: line.qty.toFixed(3),
+              qtyBase: line.qtyBase.toFixed(3),
+              unitPriceSnapshot: line.unitPriceSnapshot.toFixed(2),
+              costPriceSnapshot: line.costPriceSnapshot.toFixed(2),
+              refundAmount: line.refundAmount.toFixed(2),
+            })),
+          },
+        },
+        include: {
+          processedByUser: { select: { fullName: true } },
+          items: { orderBy: { createdAt: "asc" } },
+        },
+      });
+
+      // Kembalikan stok per item yang diretur
+      const productIds = Array.from(
+        new Set(calcResult.items.map((i) => i.productId)),
+      );
+      const balances = await tx.stockBalance.findMany({
+        where: {
+          tenantId: input.tenantId,
+          storeId: input.storeId,
+          productId: { in: productIds },
+        },
+      });
+
+      const balanceMap = new Map(
+        balances.map((b) => [
+          b.productId,
+          { id: b.id, qty: new Decimal(b.qtyOnHand.toString()), exists: true },
+        ]),
+      );
+
+      for (const line of calcResult.items) {
+        const state = balanceMap.get(line.productId) ?? {
+          id: "",
+          qty: new Decimal(0),
+          exists: false,
+        };
+        const qtyBefore = state.qty;
+        const qtyAfter = qtyBefore.plus(line.qtyBase).toDecimalPlaces(3);
+        state.qty = qtyAfter;
+        balanceMap.set(line.productId, state);
+
+        await tx.stockMovement.create({
+          data: {
+            tenantId: input.tenantId,
+            storeId: input.storeId,
+            productId: line.productId,
+            movementType: "SALE_RETURN",
+            qtyDeltaBase: line.qtyBase.toFixed(3),
+            qtyBeforeBase: qtyBefore.toFixed(3),
+            qtyAfterBase: qtyAfter.toFixed(3),
+            unitCost: line.costPriceSnapshot.toFixed(2),
+            referenceType: "SALE_RETURN",
+            referenceId: createdReturn.id,
+            deviceId: input.deviceId,
+            createdByUserId: input.actorUserId,
+            notes: `RETUR ${returnNumber} (${existing.receiptNumber}): ${line.qty.toFixed(3)} ${line.unitNameSnapshot} — ${input.reason.trim()}`,
+            occurredAt: now,
+          },
+        });
+      }
+
+      for (const [productId, state] of balanceMap.entries()) {
+        const shortage = state.qty.isNegative();
+        const savedBalance = state.exists
+          ? await tx.stockBalance.update({
+              where: { id: state.id },
+              data: {
+                qtyOnHand: state.qty.toFixed(3),
+                hasShortage: shortage,
+                version: { increment: 1 },
+              },
+            })
+          : await tx.stockBalance.create({
+              data: {
+                tenantId: input.tenantId,
+                storeId: input.storeId,
+                productId,
+                qtyOnHand: state.qty.toFixed(3),
+                reservedQty: "0.000",
+                hasShortage: shortage,
+                version: 1,
+              },
+            });
+
+        await tx.syncChange.create({
+          data: {
+            tenantId: input.tenantId,
+            storeId: input.storeId,
+            entityType: "STOCK_BALANCE",
+            entityId: savedBalance.id,
+            changeType: "UPSERT",
+            payload: JSON.stringify(savedBalance),
+            changedAt: now,
+          },
+        });
+      }
+
+      const updatedSale = await tx.sale.update({
+        where: { id: existing.id },
+        data: {
+          status: "PARTIAL_RETURN",
+        },
+        include: SALE_INCLUDE,
+      });
+
+      await tx.auditLog.create({
+        data: {
+          tenantId: input.tenantId,
+          storeId: input.storeId,
+          actorUserId: input.actorUserId,
+          deviceId: input.deviceId,
+          action: "SALE_PARTIAL_RETURN",
+          entityType: "SALE",
+          entityId: existing.id,
+          metadata: JSON.stringify({
+            receiptNumber: existing.receiptNumber,
+            returnNumber,
+            refundMethod: input.refundMethod,
+            refundTotal: calcResult.refundTotal.toFixed(2),
+            returnedLineCount: calcResult.items.length,
+            reason: input.reason.trim(),
+          }),
+          ipAddress: input.ipAddress ?? null,
+        },
+      });
+
+      const saleDto = serializeSale(updatedSale);
+      const saleReturnDto =
+        saleDto.returns.find((r) => r.id === createdReturn.id) ??
+        saleDto.returns[0];
+
+      return {
+        sale: saleDto,
+        saleReturn: saleReturnDto,
+      };
+    });
+  },
+
   async findById(
     tenantId: string,
     storeId: string,
@@ -787,6 +1155,7 @@ export const saleRepository = {
       },
       include: {
         payments: true,
+        returns: true,
       },
     });
 
@@ -804,7 +1173,22 @@ export const saleRepository = {
       }
 
       completedTransactions++;
-      grossRevenue = grossRevenue.plus(new Decimal(sale.grandTotal.toString()));
+      let saleReturnedTotal = new Decimal(0);
+      for (const ret of sale.returns) {
+        const retAmt = new Decimal(ret.refundTotal.toString());
+        saleReturnedTotal = saleReturnedTotal.plus(retAmt);
+        if (ret.refundMethod === "CASH") {
+          cashReceived = cashReceived.minus(retAmt);
+        } else {
+          nonCashReceived = nonCashReceived.minus(retAmt);
+        }
+      }
+
+      const netSaleRevenue = Decimal.max(
+        new Decimal(0),
+        new Decimal(sale.grandTotal.toString()).minus(saleReturnedTotal),
+      );
+      grossRevenue = grossRevenue.plus(netSaleRevenue);
 
       if (sale.hasStockShortage) {
         shortageSalesCount++;
