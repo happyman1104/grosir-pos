@@ -26,6 +26,7 @@ const adjustStockSchema = z.object({
     )
     .nullable()
     .optional(),
+  updateProductCost: z.boolean().optional().default(true),
   notes: z.string().max(500).nullable().optional(),
 });
 
@@ -48,13 +49,21 @@ export async function POST(request: NextRequest) {
       qty: parsed.qty,
       unitCost:
         parsed.unitCost && parsed.unitCost !== "" ? parsed.unitCost : null,
+      updateProductCost: parsed.updateProductCost,
       notes: parsed.notes ?? null,
       ipAddress,
     });
 
+    const hppUpdatedMsg =
+      result.updatedCostPrice !== null &&
+      result.previousCostPrice !== null &&
+      result.updatedCostPrice !== result.previousCostPrice
+        ? ` HPP diperbarui (Moving Average): Rp ${Number(result.previousCostPrice).toLocaleString("id-ID")} → Rp ${Number(result.updatedCostPrice).toLocaleString("id-ID")}.`
+        : "";
+
     return NextResponse.json({
       success: true,
-      message: "Mutasi stok berhasil dicatat.",
+      message: `Mutasi stok berhasil dicatat.${hppUpdatedMsg}`,
       data: result,
     });
   } catch (error) {

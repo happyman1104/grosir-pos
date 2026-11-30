@@ -24,6 +24,8 @@ export const STOCK_MOVEMENT_TYPES = [
   "ADJUSTMENT_IN",
   "ADJUSTMENT_OUT",
   "DAMAGE",
+  "TRANSFER_OUT",
+  "TRANSFER_IN",
 ] as const;
 export type StockMovementType = (typeof STOCK_MOVEMENT_TYPES)[number];
 

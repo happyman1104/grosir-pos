@@ -13,6 +13,7 @@
     "db:generate": "npx prisma generate",
     "db:migrate": "npx prisma migrate dev",
     "db:seed": "npx prisma db seed",
+    "db:seed:demo": "npx tsx scripts/seed-demo.ts",
     "db:verify": "npx tsx scripts/verify-db.ts"
   },
   "prisma": {

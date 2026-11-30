@@ -53,3 +53,13 @@ export const saveProductSchema = z.object({
     )
     .default([]),
 });
+
+export const transferStockSchema = z.object({
+  productId: z.string().uuid("ID produk tidak valid."),
+  productUnitId: z.string().uuid("ID satuan produk tidak valid.").nullable().optional(),
+  targetStoreId: z.string().uuid("ID cabang tujuan tidak valid."),
+  qty: positiveDecimalStringSchema,
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+
+export type TransferStockInput = z.infer<typeof transferStockSchema>;

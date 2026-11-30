@@ -102,6 +102,17 @@ Sebelum melanjutkan pengembangan ke fase berikutnya, patuhi keputusan yang telah
 * **Hold / Parkir Keranjang di `/pos`**: Simpan sementara keranjang pembeli grosir (`F8` / tombol **Parkir**), layani pembeli lain, dan lanjutkan dalam 1 klik dengan proteksi *auto-swap* agar keranjang aktif tidak hilang.
 * **Retur Sebagian (`PARTIAL_RETURN`)**: Retur per item/qty (`POST /api/sales/[saleId]/return`, khusus `OWNER`/`ADMIN`) dengan kalkulasi refund proporsional terhadap diskon transaksi, pengembalian stok atomik (`SALE_RETURN`), pengurangan ekspektasi laci tunai shift, serta sinkronisasi penuh ke Laporan & Ekspor Excel (`.xlsx`). Migrasi: `20261130052500_add_cashier_shifts_and_sale_returns`.
 
+### ✅ Fase 11 (Paket 2) — Keandalan & Keamanan Produksi
+* **Optimistic Locking (`version`) + Automatic Transaction Retry** (`src/lib/retry.ts`) pada `StockBalance` di `sale.repository.ts` (`createSaleAtomic`, `voidSaleAtomic`, `returnSaleItemsAtomic`) dan `inventory.repository.ts` (`adjustStockAtomic`, `transferStockAtomic`) untuk mencegah *race condition* multi-kasir & tabrakan nomor struk.
+* **Penanganan Selisih Harga Offline (`PRICE_DRIFT`)** (`src/features/sync/price-drift.ts`, `/api/sync/push`, `OfflineOutboxModal.tsx`): mendeteksi perubahan harga saat kasir offline, mencatat `OFFLINE_SALE_PRICE_DRIFT` di Audit Log, dan menyediakan resolusi penyesuaian diskon selisih 1-klik agar laci fisik tetap cocok.
+* **HTTP Security Headers** (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `HSTS` produksi, `poweredByHeader: false`) di `next.config.ts`.
+* **Ubah Kata Sandi Mandiri** (`/api/auth/change-password`, rate-limited, + `ChangePasswordModal.tsx` di header) untuk seluruh peran pengguna aktif.
+
+### ✅ Fase 12 (Paket 3) — Operasional Grosir Lanjutan & Kesiapan Demo Klien
+* **Update HPP Otomatis (*Moving Average*)** (`src/features/inventory/costing.ts`) saat mencatat `PURCHASE_IN` dengan harga modal baru + pratinjau HPP baru secara *real-time* di modal mutasi stok `/products`.
+* **Transfer Stok Antar Cabang Atomik** (`POST /api/inventory/transfer`, khusus `OWNER`/`ADMIN`) dengan *Optimistic Locking* di cabang asal & tujuan, pencatatan 2 baris ledger (`TRANSFER_OUT` & `TRANSFER_IN`), `SyncChange` kedua cabang, Audit Log `STOCK_TRANSFERRED`, dan modal UI transfer di `/products`.
+* **Script Demo Seeder Terisolasi (`npm run db:seed:demo` / `scripts/seed-demo.ts`)**: menyiapkan tenant demo terpisah (`agen-berkah-demo`) lengkap dengan 2 cabang, 3 akun peran, 8 produk sembako multi-satuan & tier grosir, 5 pelanggan warung, shift kasir, transfer stok, dan histori 7 hari penjualan tanpa menyentuh data toko asli.
+
 ---
 
 ## 4. Struktur Direktori Proyek
@@ -242,6 +253,10 @@ npx prisma migrate deploy
 # Jalankan server development (http://localhost:3000)
 npm run dev
 
+# (Opsional) Siapkan tenant demo terisolasi khusus presentasi klien
+# Login Owner Demo: demo.owner@grosirpos.id | Password: Demo1234!
+npm run db:seed:demo
+
 # Verifikasi kualitas kode, unit test & build produksi
 npm test
 npx tsc --noEmit
@@ -253,21 +268,12 @@ npm run build
 
 ## 8. Rencana Pengembangan Selanjutnya (Roadmap)
 
-Pengembangan dibagi menjadi **2 jalur berurutan**: mematangkan inti **GrosirPOS** terlebih dahulu agar siap dipakai penuh di toko dan demo klien, lalu memperluasnya menjadi ekosistem **O2O Hyperlocal Grocery** (ala Alfagift / KlikIndomaret khusus agen & warung grosir/eceran lokal di Indonesia).
+Inti **GrosirPOS (Paket 1–3)** sudah matang untuk pemakaian langsung di toko sekaligus demo klien. Berikut tahapan strategis berikutnya:
 
-### A. Fokus Saat Ini — Pematangan Inti GrosirPOS
-
-1. **Paket 2 — Keandalan & Keamanan Produksi**
-   * **Optimistic Locking (`version`) + Retry Transaksi** pada `StockBalance` & penomoran struk di `sale.repository.ts` untuk mencegah *race condition* multi-kasir secara bersamaan.
-   * **Penanganan Selisih Harga Offline (`PRICE_DRIFT`)** pada `/api/sync/push` agar transaksi offline yang dibuat saat harga produk sedang berubah tercatat transparan di audit & laporan.
-   * **HTTP Security Headers** (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, dll.) di `next.config.ts`.
-   * **Fitur Ubah Password Mandiri** bagi pengguna aktif yang sedang login.
-2. **Paket 3 — Operasional Grosir Lanjutan & Kesiapan Demo Klien**
-   * **Update HPP Otomatis (*Moving Average* / Harga Beli Terbaru)** saat `PURCHASE_IN` agar margin laba tetap akurat mengikuti fluktuasi harga supplier.
-   * **Transfer Stok Antar Cabang** secara atomik (stok keluar gudang/pusat → stok masuk cabang tujuan dalam 1 transaksi).
-   * **Script Demo Seeder (`npm run db:seed:demo`)** untuk mengisi data contoh toko grosir realistis khusus presentasi klien tanpa mengganggu database produksi.
-3. **Persiapan Deployment Produksi**
-   * Migrasi provider Prisma dari MySQL dev ke PostgreSQL (Supabase/Neon) sesuai template `.env.example` dan konfigurasi deployment produksi.
+### A. Persiapan Deployment Produksi (Cloud)
+1. **Migrasi PostgreSQL & Hosting Produksi**
+   * Migrasi provider Prisma dari MySQL lokal ke PostgreSQL produksi (Supabase / Neon) sesuai template `.env.example` dan konfigurasi deployment (Vercel / VPS + HTTPS).
+   * Integrasi Redis rate limiter (opsional untuk deployment multi-instance serverless).
 
 ### B. Visi Jangka Menengah & Panjang — Ekspansi Ekosistem O2O Hyperlocal ("Alfagift untuk Agen & Warung Grosir")
 

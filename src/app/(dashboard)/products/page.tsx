@@ -2,6 +2,7 @@
 
 import {
   AlertTriangle,
+  ArrowLeftRight,
   History,
   Package,
   PackagePlus,
@@ -20,6 +21,7 @@ import {
   type FormEvent,
 } from "react";
 import { WorkspaceHeader } from "@/components/layout/WorkspaceHeader";
+import { calculateMovingAverageCost } from "@/features/inventory/costing";
 import type { VerifiedAuthContext } from "@/types/auth";
 import type {
   ProductCatalogItemDTO,
@@ -97,9 +99,22 @@ export default function ProductsPage() {
   const [adjustType, setAdjustType] = useState<string>("PURCHASE_IN");
   const [adjustQty, setAdjustQty] = useState<string>("1");
   const [adjustCost, setAdjustCost] = useState<string>("");
+  const [adjustUpdateCost, setAdjustUpdateCost] = useState<boolean>(true);
   const [adjustNotes, setAdjustNotes] = useState<string>("");
   const [savingAdjust, setSavingAdjust] = useState(false);
   const [adjustModalError, setAdjustModalError] = useState<string | null>(null);
+
+  // State Modal Transfer Stok Antar Cabang
+  const [transferProduct, setTransferProduct] =
+    useState<ProductCatalogItemDTO | null>(null);
+  const [transferTargetStoreId, setTransferTargetStoreId] = useState<string>("");
+  const [transferUnitId, setTransferUnitId] = useState<string>("");
+  const [transferQty, setTransferQty] = useState<string>("1");
+  const [transferNotes, setTransferNotes] = useState<string>("");
+  const [savingTransfer, setSavingTransfer] = useState(false);
+  const [transferModalError, setTransferModalError] = useState<string | null>(
+    null,
+  );
 
   // State Modal Kartu Stok (Ledger History)
   const [ledgerProduct, setLedgerProduct] =
@@ -354,6 +369,7 @@ export default function ProductsPage() {
     setAdjustType("PURCHASE_IN");
     setAdjustQty("1");
     setAdjustCost(String(Number(product.costPrice)));
+    setAdjustUpdateCost(true);
     setAdjustNotes("");
   }
 
@@ -375,6 +391,8 @@ export default function ProductsPage() {
           movementType: adjustType,
           qty: adjustQty,
           unitCost: adjustCost || null,
+          updateProductCost:
+            adjustType === "PURCHASE_IN" ? adjustUpdateCost : false,
           notes: adjustNotes || null,
         }),
       });
@@ -396,6 +414,63 @@ export default function ProductsPage() {
       setAdjustModalError("Tidak dapat terhubung ke server.");
     } finally {
       setSavingAdjust(false);
+    }
+  }
+
+  function openTransferModal(product: ProductCatalogItemDTO) {
+    if (!auth) return;
+    const otherStores = auth.availableStores.filter(
+      (s) => s.id !== auth.store.id,
+    );
+    setTransferProduct(product);
+    setTransferModalError(null);
+    setTransferTargetStoreId(otherStores[0]?.id ?? "");
+    const defaultU =
+      product.units.find((u) => u.isDefaultSaleUnit) ??
+      product.units.find((u) => u.isBaseUnit) ??
+      product.units[0];
+    setTransferUnitId(defaultU?.id ?? "");
+    setTransferQty("1");
+    setTransferNotes("");
+  }
+
+  async function handleSaveTransfer(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!transferProduct) return;
+
+    setSavingTransfer(true);
+    setTransferModalError(null);
+    setFeedback(null);
+
+    try {
+      const res = await fetch("/api/inventory/transfer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId: transferProduct.id,
+          productUnitId: transferUnitId || null,
+          targetStoreId: transferTargetStoreId,
+          qty: transferQty,
+          notes: transferNotes || null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setTransferModalError(
+          json.issues?.[0]?.message ??
+            json.message ??
+            "Gagal melakukan transfer stok.",
+        );
+        return;
+      }
+
+      setTransferProduct(null);
+      setFeedback({ type: "success", text: json.message });
+      await fetchAll(search);
+    } catch {
+      setTransferModalError("Tidak dapat terhubung ke server.");
+    } finally {
+      setSavingTransfer(false);
     }
   }
 
@@ -427,6 +502,8 @@ export default function ProductsPage() {
     auth.role === "OWNER" ||
     auth.role === "ADMIN" ||
     auth.role === "STOCK_KEEPER";
+  const otherStores = auth.availableStores.filter((s) => s.id !== auth.store.id);
+  const canTransferStock = auth.canSwitchStore && otherStores.length > 0;
 
   const inputClass =
     "min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none disabled:bg-slate-100 disabled:text-slate-700";
@@ -717,6 +794,18 @@ export default function ProductsPage() {
                             >
                               <SlidersHorizontal className="h-3.5 w-3.5" />
                               <span>Stok</span>
+                            </button>
+                          )}
+
+                          {canTransferStock && (
+                            <button
+                              type="button"
+                              onClick={() => openTransferModal(p)}
+                              title="Transfer stok ke cabang lain"
+                              className="flex min-h-10 items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-800 transition hover:bg-blue-100"
+                            >
+                              <ArrowLeftRight className="h-3.5 w-3.5" />
+                              <span>Transfer</span>
                             </button>
                           )}
 
@@ -1359,6 +1448,50 @@ export default function ProductsPage() {
                   onChange={(e) => setAdjustCost(e.target.value)}
                   className={inputClass}
                 />
+                {adjustType === "PURCHASE_IN" && (
+                  <div className="mt-2 space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-emerald-900">
+                      <input
+                        type="checkbox"
+                        checked={adjustUpdateCost}
+                        onChange={(e) => setAdjustUpdateCost(e.target.checked)}
+                        className="h-4 w-4 rounded border-emerald-400 text-emerald-600"
+                      />
+                      <span>
+                        Perbarui HPP produk otomatis (Moving Average)
+                      </span>
+                    </label>
+                    {adjustUpdateCost &&
+                      adjustCost !== "" &&
+                      !Number.isNaN(Number(adjustCost)) &&
+                      Number(adjustCost) >= 0 &&
+                      !Number.isNaN(Number(adjustQty)) &&
+                      Number(adjustQty) > 0 && (
+                        <div className="text-[11px] text-emerald-800">
+                          Estimasi HPP baru:{" "}
+                          <strong>
+                            {formatRupiah(
+                              calculateMovingAverageCost({
+                                currentTotalQtyBase:
+                                  adjustProduct.stockBalance?.qtyOnHand ?? "0",
+                                currentCostPrice: adjustProduct.costPrice,
+                                incomingQtyBase:
+                                  Number(adjustQty) *
+                                  Number(
+                                    adjustProduct.units.find(
+                                      (u) => u.id === adjustUnitId,
+                                    )?.factorToBase ?? "1",
+                                  ),
+                                incomingUnitCostBase: adjustCost,
+                              }).toFixed(2),
+                            )}
+                            /{adjustProduct.baseUnit}
+                          </strong>{" "}
+                          (sebelumnya {formatRupiah(adjustProduct.costPrice)})
+                        </div>
+                      )}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -1492,6 +1625,151 @@ export default function ProductsPage() {
                 </table>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL 4: TRANSFER STOK ANTAR CABANG                                   */}
+      {/* ===================================================================== */}
+      {transferProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-2xs">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 text-slate-900 shadow-2xl">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+                <ArrowLeftRight className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  Transfer Stok — {transferProduct.name}
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Cabang Asal:{" "}
+                  <strong>
+                    [{auth.store.code}] {auth.store.name}
+                  </strong>{" "}
+                  (Stok:{" "}
+                  <strong>
+                    {Number(transferProduct.stockBalance?.qtyOnHand ?? "0")}{" "}
+                    {transferProduct.baseUnit}
+                  </strong>
+                  )
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveTransfer} className="mt-4 space-y-4">
+              {transferModalError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700"
+                >
+                  {transferModalError}
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
+                  Cabang Tujuan *
+                </label>
+                <select
+                  required
+                  value={transferTargetStoreId}
+                  onChange={(e) => setTransferTargetStoreId(e.target.value)}
+                  className={`${inputClass} font-bold`}
+                >
+                  {otherStores.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      [{s.code}] {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
+                    Satuan Transfer
+                  </label>
+                  <select
+                    value={transferUnitId}
+                    onChange={(e) => setTransferUnitId(e.target.value)}
+                    className={`${inputClass} font-bold`}
+                  >
+                    {transferProduct.units.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.unitName} (1 = {Number(u.factorToBase)}{" "}
+                        {transferProduct.baseUnit})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
+                    Jumlah *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.001"
+                    min="0.001"
+                    required
+                    value={transferQty}
+                    onChange={(e) => setTransferQty(e.target.value)}
+                    className={`${inputClass} font-bold`}
+                  />
+                </div>
+              </div>
+
+              {!Number.isNaN(Number(transferQty)) && Number(transferQty) > 0 && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-semibold text-blue-900">
+                  Total yang dipindahkan:{" "}
+                  <strong>
+                    {(
+                      Number(transferQty) *
+                      Number(
+                        transferProduct.units.find(
+                          (u) => u.id === transferUnitId,
+                        )?.factorToBase ?? "1",
+                      )
+                    ).toLocaleString("id-ID")}{" "}
+                    {transferProduct.baseUnit}
+                  </strong>{" "}
+                  (otomatis mengurangi stok [{auth.store.code}] &amp; menambah
+                  stok cabang tujuan secara atomik).
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
+                  Catatan / No. Surat Jalan (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={transferNotes}
+                  onChange={(e) => setTransferNotes(e.target.value)}
+                  placeholder="Contoh: Kiriman restock mingguan SJ-001"
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setTransferProduct(null)}
+                  className="min-h-12 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingTransfer || !transferTargetStoreId}
+                  className="min-h-12 rounded-xl bg-blue-600 px-5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {savingTransfer ? "Memproses..." : "Kirim Transfer Stok"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
