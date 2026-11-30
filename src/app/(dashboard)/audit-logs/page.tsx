@@ -17,7 +17,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { WorkspaceHeader } from "@/components/layout/WorkspaceHeader";
+import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import type { AuditLogItemDTO, AuditLogListDTO } from "@/types/audit";
 import type { VerifiedAuthContext } from "@/types/auth";
 import type { ReportScope } from "@/types/report";
@@ -215,7 +215,7 @@ export default function AuditLogsPage() {
 
   if (loading && !auth) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-semibold text-slate-600">
+      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm font-semibold text-slate-700">
         Memuat jejak audit sistem...
       </div>
     );
@@ -226,12 +226,15 @@ export default function AuditLogsPage() {
   const isManager = auth.role === "OWNER" || auth.role === "ADMIN";
   if (!isManager) {
     return (
-      <div className="min-h-screen bg-slate-50 text-slate-900">
-        <WorkspaceHeader auth={auth} />
-        <main className="mx-auto max-w-2xl px-4 py-16">
+      <WorkspaceShell auth={auth}>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto max-w-2xl px-4 py-16"
+        >
           <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-2xs">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
-              <Lock className="h-7 w-7" />
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
+              <Lock className="h-7 w-7" aria-hidden="true" />
             </div>
             <h1 className="mt-4 text-lg font-extrabold text-slate-900">
               Akses Audit Log Terbatas
@@ -242,21 +245,23 @@ export default function AuditLogsPage() {
             </p>
             <Link
               href="/dashboard"
-              className="mt-6 inline-flex min-h-11 items-center rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white hover:bg-emerald-700"
+              className="mt-6 inline-flex min-h-11 items-center rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white hover:bg-emerald-800"
             >
               Kembali ke Dashboard
             </Link>
           </div>
         </main>
-      </div>
+      </WorkspaceShell>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <WorkspaceHeader auth={auth} />
-
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6">
+    <WorkspaceShell auth={auth}>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-7xl space-y-5 px-4 py-6"
+      >
         {/* Header */}
         <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center gap-3.5">
@@ -667,6 +672,6 @@ export default function AuditLogsPage() {
           </div>
         </div>
       )}
-    </div>
+    </WorkspaceShell>
   );
 }

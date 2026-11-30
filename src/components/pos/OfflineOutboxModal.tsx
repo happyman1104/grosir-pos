@@ -9,6 +9,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { useEffect } from "react";
 import type { OfflineSaleQueueItem } from "@/features/sync/offline-db";
 import type { SaleDTO } from "@/types/pos";
 
@@ -48,20 +49,36 @@ export function OfflineOutboxModal({
   const pendingCount = items.filter((i) => i.status === "PENDING").length;
   const failedCount = items.filter((i) => i.status === "FAILED").length;
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="outbox-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+    >
       <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-              <CloudOff className="h-5 w-5" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-800">
+              <CloudOff className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-slate-900">
+              <h2
+                id="outbox-modal-title"
+                className="text-base font-extrabold text-slate-900"
+              >
                 Antrean Sinkronisasi Offline ({items.length})
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600">
                 {pendingCount} menunggu dikirim • {failedCount} perlu peninjauan
               </p>
             </div>
@@ -73,9 +90,9 @@ export function OfflineOutboxModal({
                 type="button"
                 disabled={!isOnline || syncing}
                 onClick={onSyncNow}
-                className="flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                className="flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 text-xs font-bold text-white transition hover:bg-emerald-800 disabled:opacity-50"
               >
-                <CloudUpload className="h-4 w-4" />
+                <CloudUpload className="h-4 w-4" aria-hidden="true" />
                 {syncing ? "Menyinkronkan..." : "Kirim Semua"}
               </button>
             )}
@@ -83,9 +100,9 @@ export function OfflineOutboxModal({
               type="button"
               aria-label="Tutup modal antrean offline"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+              className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 hover:text-slate-900"
             >
-              <X className="h-5 w-5" />
+              <X className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -188,9 +205,9 @@ export function OfflineOutboxModal({
                         <button
                           type="button"
                           onClick={() => onPreviewReceipt(item.previewSale)}
-                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                          className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50"
                         >
-                          <Receipt className="h-3.5 w-3.5" />
+                          <Receipt className="h-3.5 w-3.5" aria-hidden="true" />
                           Struk
                         </button>
                         {item.status === "FAILED" &&
@@ -201,7 +218,7 @@ export function OfflineOutboxModal({
                               onClick={() =>
                                 onAcceptPriceDrift(item.operationId)
                               }
-                              className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-amber-600 px-2.5 text-[11px] font-bold text-white hover:bg-amber-700 disabled:opacity-50"
+                              className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-amber-700 px-3 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-50"
                             >
                               Sesuaikan Harga Offline
                             </button>
@@ -211,9 +228,9 @@ export function OfflineOutboxModal({
                             type="button"
                             disabled={!isOnline || syncing}
                             onClick={() => onRetryFailed(item.operationId)}
-                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                            className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-bold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
                           >
-                            <RotateCcw className="h-3.5 w-3.5" />
+                            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                             Coba Ulang
                           </button>
                         )}
@@ -221,9 +238,9 @@ export function OfflineOutboxModal({
                           type="button"
                           onClick={() => onRemoveItem(item.operationId)}
                           title="Hapus dari antrean lokal"
-                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 text-[11px] font-bold text-red-700 hover:bg-red-50"
+                          className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-red-200 bg-white px-3 text-xs font-bold text-red-700 hover:bg-red-50"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           Hapus
                         </button>
                       </div>

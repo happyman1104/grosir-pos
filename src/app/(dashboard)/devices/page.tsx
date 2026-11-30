@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { WorkspaceHeader } from "@/components/layout/WorkspaceHeader";
+import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import type { SafeDeviceInfo, VerifiedAuthContext } from "@/types/auth";
 
 export default function DevicesPage() {
@@ -121,7 +121,7 @@ export default function DevicesPage() {
 
   if (loading || !auth) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-semibold text-slate-600">
+      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm font-semibold text-slate-700">
         Memuat konfigurasi perangkat...
       </div>
     );
@@ -130,10 +130,12 @@ export default function DevicesPage() {
   const canRegister = auth.role === "OWNER" || auth.role === "ADMIN";
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <WorkspaceHeader auth={auth} />
-
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+    <WorkspaceShell auth={auth}>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-6xl space-y-6 px-4 py-6"
+      >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
@@ -314,6 +316,6 @@ export default function DevicesPage() {
           </div>
         )}
       </main>
-    </div>
+    </WorkspaceShell>
   );
 }

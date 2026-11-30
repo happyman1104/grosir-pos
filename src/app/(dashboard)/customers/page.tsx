@@ -23,7 +23,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { WorkspaceHeader } from "@/components/layout/WorkspaceHeader";
+import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import type { VerifiedAuthContext } from "@/types/auth";
 import type { CustomerDetailDTO, CustomerDTO } from "@/types/customer";
 
@@ -230,7 +230,7 @@ export default function CustomersPage() {
 
   if (loading && !auth) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-semibold text-slate-600">
+      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm font-semibold text-slate-700">
         Memuat data pelanggan...
       </div>
     );
@@ -239,10 +239,12 @@ export default function CustomersPage() {
   if (!auth) return null;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <WorkspaceHeader auth={auth} />
-
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6">
+    <WorkspaceShell auth={auth}>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-7xl space-y-6 px-4 py-6"
+      >
         {/* Header Halaman */}
         <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center gap-3.5">
@@ -430,7 +432,7 @@ export default function CustomersPage() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[740px] border-collapse text-left text-sm">
+                <table className="w-full min-w-185 border-collapse text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
                       <th className="px-3 py-3">Pelanggan</th>
@@ -799,6 +801,6 @@ export default function CustomersPage() {
           </div>
         </div>
       )}
-    </div>
+    </WorkspaceShell>
   );
 }

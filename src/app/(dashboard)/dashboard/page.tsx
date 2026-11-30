@@ -1,22 +1,20 @@
 import {
   AlertTriangle,
-  ArrowRight,
-  Banknote,
   BarChart3,
   CheckCircle2,
   Circle,
   ClipboardList,
   MonitorSmartphone,
   Package,
-  Settings,
   ShieldCheck,
   ShoppingCart,
   Store,
   Users,
+  Wallet,
 } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { WorkspaceHeader } from "@/components/layout/WorkspaceHeader";
+import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import { prisma } from "@/infrastructure/database/prisma";
 import { getVerifiedAuthContext } from "@/server/auth/guard";
 import { saleRepository } from "@/server/repositories/sale.repository";
@@ -44,6 +42,7 @@ export default async function DashboardPage() {
     totalCustomers,
     totalStoreSales,
     todaySales,
+    activeShift,
   ] = await Promise.all([
     prisma.product.count({
       where: { tenantId: auth.tenant.id, isActive: true },
@@ -69,12 +68,26 @@ export default async function DashboardPage() {
       where: {
         tenantId: auth.tenant.id,
         storeId: auth.store.id,
-        status: "COMPLETED",
+        status: { in: ["COMPLETED", "PARTIAL_RETURN"] },
       },
     }),
     saleRepository.getDailySummary({
       tenantId: auth.tenant.id,
       storeId: auth.store.id,
+    }),
+    prisma.cashierShift.findFirst({
+      where: {
+        tenantId: auth.tenant.id,
+        storeId: auth.store.id,
+        status: "OPEN",
+      },
+      orderBy: { openedAt: "desc" },
+      select: {
+        id: true,
+        shiftNumber: true,
+        openingCash: true,
+        openedByUser: { select: { fullName: true } },
+      },
     }),
   ]);
 
@@ -83,34 +96,34 @@ export default async function DashboardPage() {
       ? "Izinkan Stok Minus (Dengan Peringatan)"
       : "Ketat (Tolak Jual Jika Stok Habis)";
 
-  // Panduan Langkah Awal (otomatis tersembunyi setelah seluruh langkah dasar selesai)
+  // Daftar persiapan toko baru (otomatis hilang saat seluruh prasyarat operasional selesai)
   const setupSteps = [
     {
       done: Boolean(auth.device),
-      title: "1. Ikat Perangkat Kasir di Browser Ini",
+      title: "Ikat Perangkat Kasir di Browser Ini",
       desc: auth.device
         ? `Terhubung ke ${auth.device.deviceCode} (${auth.device.deviceName})`
-        : "Wajib dilakukan agar transaksi POS bisa mencetak nomor struk resmi.",
+        : "Wajib dilakukan agar transaksi POS mencetak nomor struk resmi.",
       href: "/devices",
-      cta: auth.device ? "Atur Perangkat" : "Ikat Sekarang",
+      cta: auth.device ? "Atur Perangkat" : "Ikat Perangkat",
     },
     {
       done: totalProducts > 0,
-      title: "2. Tambahkan Produk & Harga Satuan",
+      title: "Tambahkan Produk & Harga Satuan",
       desc:
         totalProducts > 0
-          ? `${totalProducts} produk aktif sudah siap dijual di kasir.`
-          : "Masukkan barang eceran/grosir beserta stok awalnya.",
+          ? `${totalProducts} produk aktif siap dijual di kasir.`
+          : "Masukkan barang eceran atau grosir beserta stok awalnya.",
       href: "/products",
       cta: totalProducts > 0 ? "Kelola Produk" : "Tambah Produk",
     },
     {
       done: totalStoreSales > 0,
-      title: "3. Lakukan Transaksi Pertama di Kasir",
+      title: "Catat Transaksi Pertama di Kasir",
       desc:
         totalStoreSales > 0
-          ? `${totalStoreSales} transaksi selesai tercatat di cabang ini.`
-          : "Coba jual barang, cetak struk thermal, atau uji mode offline.",
+          ? `${totalStoreSales} transaksi tercatat di cabang ini.`
+          : "Uji penjualan, cetak struk thermal, atau simpan transaksi offline.",
       href: "/pos",
       cta: "Buka Kasir (POS)",
     },
@@ -119,69 +132,263 @@ export default async function DashboardPage() {
   const showSetupGuide = completedSteps < setupSteps.length;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <WorkspaceHeader auth={auth} />
+    <WorkspaceShell auth={auth}>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-7xl space-y-6 px-4 py-6"
+      >
+        {/* Bagian 1: Ringkasan Konteks & Aksi Utama Kasir */}
+        <section className="flex flex-col justify-between gap-4 rounded-2xl border border-canvas-border bg-white p-5 shadow-2xs sm:flex-row sm:items-center sm:p-6">
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+              Halo, {auth.user.fullName}
+            </h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Cabang aktif:{" "}
+              <strong className="text-slate-900">
+                [{auth.store.code}] {auth.store.name}
+              </strong>{" "}
+              ({auth.tenant.businessType}, {policyLabel})
+            </p>
+          </div>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-7">
-        {/* Hero Banner Ringkas & Fokus */}
-        <section className="relative overflow-hidden rounded-2xl bg-linear-to-r from-slate-900 via-emerald-950 to-slate-900 p-6 text-white shadow-sm sm:p-7">
-          <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/pos"
+              className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-extrabold text-white shadow-xs transition hover:bg-emerald-800"
+            >
+              <ShoppingCart className="h-4 w-4" aria-hidden="true" />
+              <span>Buka Kasir (POS)</span>
+            </Link>
+            <Link
+              href="/products"
+              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-slate-300 bg-surface-muted px-4 text-sm font-bold text-slate-800 transition hover:bg-emerald-50"
+            >
+              <Package className="h-4 w-4 text-emerald-800" aria-hidden="true" />
+              <span>Produk &amp; Stok</span>
+            </Link>
+          </div>
+        </section>
+
+        {/* Bagian 2: Fokus Operasional Harian Asimetris (Omzet & Shift | Status Stok & Terminal) */}
+        <section className="grid gap-5 lg:grid-cols-12">
+          {/* Kolom Kiri (7/12): Fokus Utama Omzet Hari Ini + Status Shift Aktif */}
+          <div className="flex flex-col justify-between rounded-2xl border border-canvas-border border-t-4 border-t-emerald-700 bg-white p-6 shadow-2xs lg:col-span-7">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-300">
-                <span>{auth.tenant.name}</span>
-                <span>•</span>
-                <span>Mode {auth.tenant.businessType}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-slate-700">
+                  Omzet Bersih Hari Ini ({auth.store.code})
+                </h2>
+                <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900">
+                  {todaySales.completedTransactions} struk selesai
+                  {todaySales.voidedTransactions > 0
+                    ? ` • ${todaySales.voidedTransactions} void`
+                    : ""}
+                </span>
               </div>
-              <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
-                Halo, {auth.user.fullName}
-              </h1>
-              <p className="mt-1.5 max-w-2xl text-sm text-slate-300">
-                Outlet aktif:{" "}
-                <strong className="text-white">
-                  [{auth.store.code}] {auth.store.name}
-                </strong>
-                . Pilih menu di atas atau langsung mulai melayani pembeli di
-                kasir.
-              </p>
+
+              <div className="mt-3 text-3xl font-extrabold tabular-nums tracking-tight text-emerald-800 sm:text-4xl">
+                {formatRupiah(todaySales.grossRevenue)}
+              </div>
+
+              <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
+                <div>
+                  <div className="text-xs font-semibold text-slate-600">
+                    Tunai Masuk (Bersih)
+                  </div>
+                  <div className="mt-1 text-lg font-extrabold tabular-nums text-slate-900">
+                    {formatRupiah(todaySales.cashReceived)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-slate-600">
+                    QRIS &amp; Transfer
+                  </div>
+                  <div className="mt-1 text-lg font-extrabold tabular-nums text-slate-900">
+                    {formatRupiah(todaySales.nonCashReceived)}
+                  </div>
+                </div>
+              </div>
             </div>
 
-            <div className="flex flex-wrap gap-3">
+            {/* Strip Status Shift Kasir */}
+            <div
+              className={`mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
+                activeShift
+                  ? "border-emerald-200 bg-emerald-50"
+                  : "border-amber-300 bg-amber-50"
+              }`}
+            >
+              <div className="flex items-center gap-2.5 text-xs">
+                <Wallet
+                  aria-hidden="true"
+                  className={`h-4 w-4 shrink-0 ${
+                    activeShift ? "text-emerald-800" : "text-amber-800"
+                  }`}
+                />
+                {activeShift ? (
+                  <div className="text-emerald-950">
+                    <strong>Shift Aktif: {activeShift.shiftNumber}</strong>{" "}
+                    (Kasir: {activeShift.openedByUser.fullName}, modal awal{" "}
+                    {formatRupiah(activeShift.openingCash.toFixed(2))})
+                  </div>
+                ) : (
+                  <div className="text-amber-950">
+                    <strong>Shift kasir belum dibuka.</strong> Buka shift dulu
+                    agar setoran laci harian cocok.
+                  </div>
+                )}
+              </div>
               <Link
-                href="/pos"
-                className="flex min-h-12 items-center gap-2 rounded-xl bg-emerald-500 px-6 text-sm font-extrabold text-slate-950 shadow-sm transition hover:bg-emerald-400"
+                href="/shifts"
+                className={`inline-flex min-h-11 items-center rounded-xl px-4 text-xs font-bold transition ${
+                  activeShift
+                    ? "border border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100"
+                    : "bg-amber-700 text-white hover:bg-amber-800"
+                }`}
               >
-                <ShoppingCart className="h-4 w-4" />
-                <span>Buka Kasir (POS)</span>
-                <ArrowRight className="h-4 w-4" />
+                {activeShift ? "Kelola Shift" : "Buka Shift"}
               </Link>
+            </div>
+          </div>
+
+          {/* Kolom Kanan (5/12): Status Tindakan Operasional (Daftar Terstruktur, Bukan Kartu Seragam) */}
+          <div className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white lg:col-span-5">
+            {/* Baris 1: Kondisi Stok */}
+            <div className="flex items-center justify-between gap-3 p-5">
+              <div className="flex items-start gap-3">
+                <div
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                    shortageCount > 0
+                      ? "bg-red-50 text-red-700"
+                      : "bg-slate-100 text-slate-700"
+                  }`}
+                >
+                  <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-600">
+                    Kondisi Stok ({auth.store.code})
+                  </div>
+                  <div
+                    className={`mt-0.5 text-base font-extrabold tabular-nums ${
+                      shortageCount > 0 ? "text-red-700" : "text-slate-900"
+                    }`}
+                  >
+                    {shortageCount > 0
+                      ? `${shortageCount} produk stok minus`
+                      : `${totalProducts} produk aktif aman`}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    {shortageCount > 0
+                      ? "Segera lakukan penyesuaian atau input kulakan."
+                      : "Tidak ada saldo stok negatif pada cabang ini."}
+                  </p>
+                </div>
+              </div>
               <Link
                 href="/products"
-                className="flex min-h-12 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-5 text-sm font-bold text-white transition hover:bg-white/20"
+                className={`inline-flex min-h-11 shrink-0 items-center rounded-xl px-3.5 text-xs font-bold transition ${
+                  shortageCount > 0
+                    ? "bg-red-600 text-white hover:bg-red-700"
+                    : "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                }`}
               >
-                <Package className="h-4 w-4" />
-                <span>Produk &amp; Stok</span>
+                {shortageCount > 0 ? "Perbaiki" : "Lihat Stok"}
+              </Link>
+            </div>
+
+            {/* Baris 2: Terminal Kasir Browser Ini */}
+            <div
+              className={`flex items-center justify-between gap-3 p-5 ${
+                auth.device ? "bg-white" : "bg-amber-50/60"
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                <div
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                    auth.device
+                      ? "bg-emerald-50 text-emerald-800"
+                      : "bg-amber-100 text-amber-900"
+                  }`}
+                >
+                  <MonitorSmartphone className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-600">
+                    Terminal Browser Ini
+                  </div>
+                  <div className="mt-0.5 truncate text-base font-extrabold text-slate-900">
+                    {auth.device ? auth.device.deviceCode : "Belum Terhubung"}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    {auth.device
+                      ? `${auth.device.deviceName} (${activeDevicesCount} aktif di cabang)`
+                      : "Ikat terminal agar struk kasir tercatat resmi."}
+                  </p>
+                </div>
+              </div>
+              <Link
+                href="/devices"
+                className={`inline-flex min-h-11 shrink-0 items-center rounded-xl px-3.5 text-xs font-bold transition ${
+                  auth.device
+                    ? "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                    : "bg-amber-700 text-white hover:bg-amber-800"
+                }`}
+              >
+                {auth.device ? "Atur" : "Ikat"}
+              </Link>
+            </div>
+
+            {/* Baris 3: Pelanggan Terdaftar */}
+            <div className="flex items-center justify-between gap-3 p-5">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                  <Users className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-600">
+                    Direktori Pelanggan
+                  </div>
+                  <div className="mt-0.5 text-base font-extrabold tabular-nums text-slate-900">
+                    {totalCustomers} pelanggan terdaftar
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Data warung &amp; member untuk cetak struk dan kontak WA.
+                  </p>
+                </div>
+              </div>
+              <Link
+                href="/customers"
+                className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
+              >
+                Buka
               </Link>
             </div>
           </div>
         </section>
 
-        {/* Panduan Langkah Awal (muncul otomatis jika toko baru belum siap penuh) */}
+        {/* Bagian 3: Daftar Persiapan Awal (Hanya tampil jika toko baru belum siap penuh) */}
         {showSetupGuide && (
-          <section className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
+          <section className="overflow-hidden rounded-2xl border border-emerald-200 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-emerald-50/50 px-5 py-4">
               <div>
                 <h2 className="text-sm font-extrabold text-slate-900">
-                  Panduan Cepat Persiapan Kasir ({completedSteps}/
-                  {setupSteps.length} selesai)
+                  Persiapan Awal Kasir ({completedSteps} dari {setupSteps.length}{" "}
+                  selesai)
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Ikuti 3 langkah singkat ini agar terminal kasir siap dipakai
-                  melayani pembeli.
+                <p className="text-xs text-slate-600">
+                  Selesaikan prasyarat di bawah agar terminal siap melayani
+                  transaksi harian.
                 </p>
               </div>
-              <div className="h-2 w-36 overflow-hidden rounded-full bg-slate-100">
+              <div
+                aria-label={`Progres persiapan ${completedSteps} dari ${setupSteps.length}`}
+                className="h-2.5 w-36 overflow-hidden rounded-full bg-slate-200"
+              >
                 <div
-                  className="h-full rounded-full bg-emerald-500 transition-all"
+                  className="h-full rounded-full bg-emerald-700 transition-all"
                   style={{
                     width: `${Math.round((completedSteps / setupSteps.length) * 100)}%`,
                   }}
@@ -189,255 +396,125 @@ export default async function DashboardPage() {
               </div>
             </div>
 
-            <div className="mt-4 grid gap-3 md:grid-cols-3">
-              {setupSteps.map((step) => (
-                <div
+            <ol className="divide-y divide-slate-200">
+              {setupSteps.map((step, index) => (
+                <li
                   key={step.title}
-                  className={`flex flex-col justify-between rounded-xl border p-4 ${
-                    step.done
-                      ? "border-emerald-200 bg-emerald-50/40"
-                      : "border-slate-200 bg-slate-50/60"
-                  }`}
+                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
                 >
-                  <div>
-                    <div className="flex items-start gap-2">
-                      {step.done ? (
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                      ) : (
-                        <Circle className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-                      )}
-                      <div className="text-xs font-extrabold text-slate-900">
-                        {step.title}
+                  <div className="flex items-start gap-3">
+                    {step.done ? (
+                      <CheckCircle2
+                        className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Circle
+                        className="mt-0.5 h-5 w-5 shrink-0 text-slate-500"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">
+                        {index + 1}. {step.title}
                       </div>
+                      <p className="text-xs text-slate-600">{step.desc}</p>
                     </div>
-                    <p className="mt-1.5 pl-6 text-xs leading-relaxed text-slate-600">
-                      {step.desc}
-                    </p>
                   </div>
-
-                  <div className="mt-3 pl-6">
-                    <Link
-                      href={step.href}
-                      className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-3 text-xs font-bold transition ${
-                        step.done
-                          ? "border border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50"
-                          : "bg-slate-900 text-white hover:bg-slate-800"
-                      }`}
-                    >
-                      <span>{step.cta}</span>
-                      <ArrowRight className="h-3 w-3" />
-                    </Link>
-                  </div>
-                </div>
+                  <Link
+                    href={step.href}
+                    className={`inline-flex min-h-11 items-center rounded-xl px-4 text-xs font-bold transition ${
+                      step.done
+                        ? "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                        : "bg-slate-900 text-white hover:bg-slate-800"
+                    }`}
+                  >
+                    {step.cta}
+                  </Link>
+                </li>
               ))}
-            </div>
+            </ol>
           </section>
         )}
 
-        {/* Baris 1: 4 Statistik Operasional Cabang */}
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Omzet Hari Ini
-              </span>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                <Banknote className="h-5 w-5" />
-              </div>
-            </div>
-            <div className="mt-3 text-2xl font-extrabold text-emerald-700">
-              {formatRupiah(todaySales.grossRevenue)}
-            </div>
-            <p className="mt-1 text-xs text-slate-500">
-              {todaySales.completedTransactions} transaksi selesai hari ini di{" "}
-              {auth.store.code}
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Katalog &amp; Pelanggan
-              </span>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
-                <Package className="h-5 w-5" />
-              </div>
-            </div>
-            <div className="mt-3 text-2xl font-extrabold text-slate-900">
-              {totalProducts}{" "}
-              <span className="text-sm font-bold text-slate-500">produk</span>
-            </div>
-            <p className="mt-1 text-xs text-slate-500">
-              {totalCustomers} pelanggan terdaftar di {auth.tenant.name}
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Stok Minus / Selisih
-              </span>
-              <div
-                className={`flex h-10 w-10 items-center justify-center rounded-xl ${
-                  shortageCount > 0
-                    ? "bg-red-50 text-red-600"
-                    : "bg-slate-100 text-slate-600"
-                }`}
-              >
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-            </div>
-            <div
-              className={`mt-3 text-2xl font-extrabold ${
-                shortageCount > 0 ? "text-red-600" : "text-slate-900"
-              }`}
-            >
-              {shortageCount}
-            </div>
-            <p className="mt-1 text-xs text-slate-500">
-              {shortageCount > 0
-                ? `Perlu penyesuaian stok di ${auth.store.code}`
-                : "Semua saldo stok cabang aman"}
-            </p>
-          </div>
-
-          <div
-            className={`rounded-2xl border p-5 shadow-2xs ${
-              auth.device
-                ? "border-slate-200 bg-white"
-                : "border-amber-300 bg-amber-50/50"
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Terminal Browser Ini
-              </span>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                <MonitorSmartphone className="h-5 w-5" />
-              </div>
-            </div>
-            <div className="mt-3 truncate text-lg font-extrabold text-slate-900">
-              {auth.device ? auth.device.deviceCode : "Belum Terhubung"}
-            </div>
-            <p className="mt-1 text-xs text-slate-500">
-              {auth.device
-                ? `${auth.device.deviceName} (${activeDevicesCount} aktif di cabang)`
-                : "Klik Perangkat untuk mengikat terminal ini"}
-            </p>
-          </div>
-        </section>
-
-        {/* Baris 2: Akses Cepat Modul Manajemen & Info Konteks */}
-        <section className="grid gap-4 md:grid-cols-3">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-              <Store className="h-4 w-4 text-blue-600" />
-              <span>Outlet &amp; Kebijakan Stok</span>
-            </div>
-            <div className="mt-2.5 text-base font-extrabold text-slate-900">
-              [{auth.store.code}] {auth.store.name}
-            </div>
-            <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              {policyLabel}
-            </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Link
-                href="/customers"
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
-              >
-                <Users className="h-3.5 w-3.5" />
-                Pelanggan
-              </Link>
-              <Link
-                href="/devices"
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
-              >
-                <MonitorSmartphone className="h-3.5 w-3.5" />
-                Perangkat
-              </Link>
-            </div>
-          </div>
-
-          {auth.canSwitchStore ? (
-            <>
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-                  <BarChart3 className="h-4 w-4 text-emerald-600" />
-                  <span>Laporan &amp; Audit</span>
-                </div>
-                <div className="mt-2.5 text-base font-extrabold text-slate-900">
-                  Analitik Omzet, Laba &amp; Aktivitas
-                </div>
+        {/* Bagian 4: Kontrol Manajemen (Khusus OWNER/ADMIN) atau Info Peran Staf */}
+        {auth.canSwitchStore ? (
+          <section className="grid gap-4 md:grid-cols-2">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  Laporan Omzet, Laba &amp; Audit
+                </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
                   Pantau estimasi laba kotor, unduh laporan Excel (.xlsx), dan
-                  periksa riwayat aktivitas tim.
+                  tinjau aktivitas tim.
                 </p>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <Link
-                    href="/reports"
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700"
-                  >
-                    <BarChart3 className="h-3.5 w-3.5" />
-                    Buka Laporan
-                  </Link>
-                  <Link
-                    href="/audit-logs"
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
-                  >
-                    <ClipboardList className="h-3.5 w-3.5" />
-                    Audit Log
-                  </Link>
-                </div>
               </div>
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  href="/reports"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white transition hover:bg-emerald-800"
+                >
+                  <BarChart3 className="h-4 w-4" aria-hidden="true" />
+                  Buka Laporan
+                </Link>
+                <Link
+                  href="/audit-logs"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
+                >
+                  <ClipboardList className="h-4 w-4" aria-hidden="true" />
+                  Audit Log
+                </Link>
+              </div>
+            </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-                  <Settings className="h-4 w-4 text-slate-700" />
-                  <span>Toko, Cabang &amp; Tim</span>
-                </div>
-                <div className="mt-2.5 text-base font-extrabold text-slate-900">
-                  Peran Anda: {auth.role}
-                </div>
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  Cabang &amp; Akses Tim ({auth.role})
+                </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Kelola profil toko, tambah cabang baru, serta atur akun kasir
-                  dan staf gudang.
+                  Tambah outlet cabang baru, atur kebijakan stok, dan kelola
+                  akun kasir atau gudang.
                 </p>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <Link
-                    href="/settings?tab=stores"
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
-                  >
-                    <Store className="h-3.5 w-3.5" />
-                    Cabang
-                  </Link>
-                  <Link
-                    href="/settings?tab=staff"
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-bold text-white hover:bg-slate-800"
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    Staf &amp; Peran
-                  </Link>
-                </div>
               </div>
-            </>
-          ) : (
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs md:col-span-2">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-                <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                <span>Hak Akses Akun ({auth.role})</span>
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  href="/settings?tab=stores"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
+                >
+                  <Store className="h-4 w-4" aria-hidden="true" />
+                  Cabang
+                </Link>
+                <Link
+                  href="/settings?tab=staff"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white transition hover:bg-slate-800"
+                >
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                  Staf &amp; Peran
+                </Link>
               </div>
-              <div className="mt-2.5 text-base font-extrabold text-slate-900">
-                Terkunci pada Cabang [{auth.store.code}] {auth.store.name}
-              </div>
+            </div>
+          </section>
+        ) : (
+          <section className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-5">
+            <ShieldCheck
+              className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700"
+              aria-hidden="true"
+            />
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Hak Akses Akun ({auth.role})
+              </h2>
               <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                Anda dapat fokus melayani operasional cabang sesuai peran Anda.
-                Hubungi OWNER atau ADMIN apabila membutuhkan perubahan cabang
-                atau pengaturan toko.
+                Akun Anda bertugas pada cabang [{auth.store.code}]{" "}
+                {auth.store.name}. Hubungi OWNER atau ADMIN apabila memerlukan
+                perubahan cabang atau pengaturan toko.
               </p>
             </div>
-          )}
-        </section>
+          </section>
+        )}
       </main>
-    </div>
+    </WorkspaceShell>
   );
 }

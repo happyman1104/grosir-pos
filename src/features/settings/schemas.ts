@@ -21,6 +21,13 @@ export const updateTenantSettingsSchema = z.object({
     .max(500, "Alamat maksimal 500 karakter.")
     .nullable()
     .optional(),
+  receiptFooter: z
+    .string()
+    .trim()
+    .max(255, "Pesan bawah struk maksimal 255 karakter.")
+    .nullable()
+    .optional(),
+  showStoreContactOnReceipt: z.boolean().optional(),
 });
 
 export const createStoreSchema = z.object({

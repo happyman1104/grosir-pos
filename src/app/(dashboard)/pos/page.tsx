@@ -38,7 +38,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { WorkspaceHeader } from "@/components/layout/WorkspaceHeader";
+import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import { HeldCartsModal } from "@/components/pos/HeldCartsModal";
 import { OfflineOutboxModal } from "@/components/pos/OfflineOutboxModal";
 import { ReceiptModal } from "@/components/pos/ReceiptModal";
@@ -135,6 +135,7 @@ export default function PosPage() {
     null,
   );
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Modal Tambah Cepat Pelanggan di Layar Kasir
   const [showQuickCustomerModal, setShowQuickCustomerModal] = useState(false);
@@ -186,6 +187,7 @@ export default function PosPage() {
 
   const loadWorkspaceData = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const meRes = await fetch("/api/auth/me");
       if (meRes.status === 401 || meRes.status === 403) {
@@ -243,6 +245,10 @@ export default function PosPage() {
           type: "error",
           text: "Mode Offline aktif: menggunakan katalog & pelanggan tersimpan lokal.",
         });
+      } else {
+        setLoadError(
+          "Gagal terhubung ke server dan belum ada data katalog tersimpan lokal di perangkat ini. Periksa koneksi lalu coba muat ulang.",
+        );
       }
     } finally {
       setLoading(false);
@@ -1198,7 +1204,7 @@ export default function PosPage() {
     }
   };
 
-  // Shortcut F8 (Parkir Keranjang) & F9 (Langsung Proses Bayar)
+  // Shortcut F8 (Parkir Keranjang), F9 (Langsung Proses Bayar) & Escape (Tutup modal/input cepat)
   useEffect(() => {
     function onFunctionKeys(e: KeyboardEvent) {
       if (e.key === "F9") {
@@ -1207,41 +1213,104 @@ export default function PosPage() {
       } else if (e.key === "F8") {
         e.preventDefault();
         openParkInputRef.current();
+      } else if (e.key === "Escape") {
+        if (showQuickCustomerModal) {
+          e.preventDefault();
+          setShowQuickCustomerModal(false);
+        } else if (showParkInput) {
+          e.preventDefault();
+          setShowParkInput(false);
+        }
       }
     }
     window.addEventListener("keydown", onFunctionKeys);
     return () => window.removeEventListener("keydown", onFunctionKeys);
-  }, []);
+  }, [showQuickCustomerModal, showParkInput]);
 
-  if (loading || !auth) {
+  if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-semibold text-slate-600">
-        Memuat layar kasir POS...
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-screen items-center justify-center bg-canvas px-4"
+      >
+        <div className="flex items-center gap-3 rounded-2xl border border-canvas-border bg-white px-5 py-4 shadow-2xs">
+          <span
+            aria-hidden="true"
+            className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-emerald-700"
+          />
+          <span className="text-sm font-bold text-slate-800">
+            Memuat layar kasir POS...
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!auth) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+        <div
+          role="alert"
+          className="w-full max-w-md rounded-2xl border border-red-200 bg-white p-6 shadow-sm"
+        >
+          <div className="flex items-start gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-700">
+              <AlertTriangle aria-hidden="true" className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-extrabold text-slate-900">
+                Gagal Memuat Layar Kasir
+              </h1>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                {loadError ??
+                  "Sesi kasir tidak dapat dimuat. Pastikan server aktif atau coba muat ulang."}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={() => void loadWorkspaceData()}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-xs font-extrabold text-white transition hover:bg-emerald-800"
+            >
+              <RefreshCw aria-hidden="true" className="h-4 w-4" />
+              Coba Muat Ulang
+            </button>
+            <Link
+              href="/dashboard"
+              className="inline-flex min-h-11 items-center rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
+            >
+              Kembali ke Dashboard
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <div className="print:hidden">
-        <WorkspaceHeader auth={auth} />
-      </div>
-
-      <main className="mx-auto max-w-7xl space-y-4 px-4 py-5 print:hidden">
+    <WorkspaceShell auth={auth}>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-7xl space-y-4 px-4 py-5 print:hidden"
+      >
         {/* Baris Status Kasir & Ringkasan Harian */}
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3.5 shadow-2xs">
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-canvas-border bg-white px-5 py-3.5 shadow-2xs">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
-              <ShoppingCart className="h-5 w-5" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-xs">
+              <ShoppingCart aria-hidden="true" className="h-5 w-5" />
             </div>
             <div>
               <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
                 Kasir Penjualan (POS)
               </h1>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600">
                 Outlet <strong>[{auth.store.code}] {auth.store.name}</strong> •
                 Kebijakan:{" "}
-                <span className="font-semibold text-slate-700">
+                <span className="font-semibold text-slate-800">
                   {auth.tenant.stockPolicy === "STRICT_STOCK"
                     ? "Ketat (Tolak Minus)"
                     : "Izinkan Minus + Flag"}
@@ -1253,7 +1322,7 @@ export default function PosPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Status Online/Offline & Tombol Sinkron */}
             <div
-              className={`flex min-h-10 items-center gap-2 rounded-xl border px-3 text-xs font-bold ${
+              className={`flex min-h-11 items-center gap-2 rounded-xl border px-3 text-xs font-bold ${
                 isOnline
                   ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                   : "border-amber-300 bg-amber-50 text-amber-900"
@@ -1265,9 +1334,9 @@ export default function PosPage() {
               }
             >
               {isOnline ? (
-                <Wifi className="h-3.5 w-3.5 text-emerald-600" />
+                <Wifi aria-hidden="true" className="h-3.5 w-3.5 text-emerald-700" />
               ) : (
-                <WifiOff className="h-3.5 w-3.5 text-amber-700" />
+                <WifiOff aria-hidden="true" className="h-3.5 w-3.5 text-amber-800" />
               )}
               <span>{isOnline ? "Online" : "Mode Offline"}</span>
               {isOnline && (
@@ -1275,10 +1344,12 @@ export default function PosPage() {
                   type="button"
                   disabled={syncing}
                   onClick={() => handleSyncNow(false)}
+                  aria-label="Sinkronkan katalog dan antrean sekarang"
                   title="Sinkronkan katalog & antrean sekarang"
-                  className="ml-1 rounded-lg bg-white/80 p-1 text-emerald-700 transition hover:bg-white disabled:opacity-50"
+                  className="-mr-2 ml-1 flex h-11 w-11 items-center justify-center rounded-lg bg-white text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
                 >
                   <RefreshCw
+                    aria-hidden="true"
                     className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
                   />
                 </button>
@@ -1290,28 +1361,30 @@ export default function PosPage() {
               <button
                 type="button"
                 onClick={() => setShowOutboxModal(true)}
-                className={`flex min-h-10 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
+                className={`flex min-h-11 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
                   outboxItems.some((i) => i.status === "FAILED")
                     ? "border-red-300 bg-red-50 text-red-700 hover:bg-red-100"
-                    : "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                    : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
                 }`}
               >
-                <CloudOff className="h-4 w-4" />
+                <CloudOff aria-hidden="true" className="h-4 w-4" />
                 <span>Antrean ({outboxItems.length})</span>
               </button>
             )}
 
             {todaySummary && (
-              <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
+              <div className="flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs">
                 <div>
-                  <span className="text-slate-500">Hari Ini: </span>
+                  <span className="text-slate-600">Hari Ini: </span>
                   <strong className="text-slate-900">
                     {todaySummary.completedTransactions} struk
                   </strong>
                 </div>
-                <span className="text-slate-300">|</span>
+                <span aria-hidden="true" className="text-slate-300">
+                  |
+                </span>
                 <div>
-                  <span className="text-slate-500">Omzet: </span>
+                  <span className="text-slate-600">Omzet: </span>
                   <strong className="text-emerald-700">
                     {formatRupiah(todaySummary.grossRevenue)}
                   </strong>
@@ -1324,18 +1397,18 @@ export default function PosPage() {
               type="button"
               disabled={!isOnline}
               onClick={() => setShowShiftModal(true)}
-              className={`flex min-h-10 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition disabled:opacity-50 ${
+              className={`flex min-h-11 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition disabled:opacity-50 ${
                 activeShift
                   ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
                   : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
               }`}
               title={
                 activeShift
-                  ? `Shift ${activeShift.shiftNumber} aktif — klik untuk kas masuk/keluar atau tutup shift`
+                  ? `Shift ${activeShift.shiftNumber} aktif, klik untuk kas masuk/keluar atau tutup shift`
                   : "Buka shift kasir & catat modal awal laci"
               }
             >
-              <Wallet className="h-4 w-4" />
+              <Wallet aria-hidden="true" className="h-4 w-4" />
               <span>
                 {activeShift
                   ? `Shift Aktif (${activeShift.shiftNumber.slice(-3)})`
@@ -1347,13 +1420,13 @@ export default function PosPage() {
             <button
               type="button"
               onClick={() => setShowHeldCartsModal(true)}
-              className={`flex min-h-10 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
+              className={`flex min-h-11 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
                 heldCarts.length > 0
                   ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
                   : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
               }`}
             >
-              <PauseCircle className="h-4 w-4" />
+              <PauseCircle aria-hidden="true" className="h-4 w-4" />
               <span>Diparkir ({heldCarts.length})</span>
             </button>
 
@@ -1361,9 +1434,9 @@ export default function PosPage() {
               type="button"
               disabled={!isOnline}
               onClick={() => setShowHistoryModal(true)}
-              className="flex min-h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-800 transition hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50"
+              className="flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-800 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50"
             >
-              <History className="h-4 w-4" />
+              <History aria-hidden="true" className="h-4 w-4" />
               Riwayat Transaksi
             </button>
           </div>
@@ -1373,7 +1446,10 @@ export default function PosPage() {
         {!auth.device && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3.5 text-amber-900">
             <div className="flex items-center gap-3">
-              <MonitorSmartphone className="h-5 w-5 shrink-0 text-amber-700" />
+              <MonitorSmartphone
+                aria-hidden="true"
+                className="h-5 w-5 shrink-0 text-amber-800"
+              />
               <div className="text-xs">
                 <div className="font-extrabold">
                   Terminal Kasir Belum Terhubung
@@ -1386,7 +1462,7 @@ export default function PosPage() {
             </div>
             <Link
               href="/devices"
-              className="inline-flex min-h-10 items-center rounded-xl bg-amber-600 px-4 text-xs font-bold text-white transition hover:bg-amber-700"
+              className="inline-flex min-h-11 items-center rounded-xl bg-amber-700 px-4 text-xs font-bold text-white transition hover:bg-amber-800"
             >
               Ikat Perangkat Sekarang
             </Link>
@@ -1396,7 +1472,7 @@ export default function PosPage() {
         {/* Peringatan Role Non-Kasir */}
         {!canCheckoutRole && (
           <div className="flex items-center gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-5 py-3 text-xs font-semibold text-red-800">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />
             <span>
               Akun Anda berperan sebagai <strong>{auth.role}</strong>. Hanya
               OWNER, ADMIN, atau CASHIER yang dapat memproses pembayaran kasir.
@@ -1406,32 +1482,44 @@ export default function PosPage() {
 
         {/* Notifikasi Error (inline tetap terlihat sampai ditutup) */}
         {feedback && feedback.type === "error" && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-bold text-red-800">
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs font-bold text-red-800"
+          >
             <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />
               <span>{feedback.text}</span>
             </div>
             <button
               type="button"
               onClick={() => setFeedback(null)}
-              className="rounded p-0.5 hover:bg-black/5"
+              aria-label="Tutup notifikasi error"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-red-800 hover:bg-red-100"
             >
-              <X className="h-3.5 w-3.5" />
+              <X aria-hidden="true" className="h-4 w-4" />
             </button>
           </div>
         )}
 
         {/* Toast Sukses Mengambang (tidak menggeser layout kasir saat tambah item) */}
         {feedback && feedback.type === "success" && (
-          <div className="fixed right-5 bottom-5 z-40 flex max-w-sm items-center gap-2.5 rounded-xl border border-emerald-300 bg-slate-900 px-4 py-3 text-xs font-bold text-white shadow-xl print:hidden">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed right-5 bottom-5 z-40 flex max-w-sm items-center gap-2.5 rounded-xl border border-emerald-400 bg-slate-900 py-2 pr-2 pl-4 text-xs font-bold text-white shadow-xl print:hidden"
+          >
+            <CheckCircle2
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-emerald-400"
+            />
             <span>{feedback.text}</span>
             <button
               type="button"
               onClick={() => setFeedback(null)}
-              className="ml-1 rounded p-0.5 text-slate-400 hover:text-white"
+              aria-label="Tutup notifikasi sukses"
+              className="ml-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-200 hover:bg-slate-800 hover:text-white"
             >
-              <X className="h-3.5 w-3.5" />
+              <X aria-hidden="true" className="h-4 w-4" />
             </button>
           </div>
         )}
@@ -1443,22 +1531,27 @@ export default function PosPage() {
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
               <form onSubmit={handleSearchSubmit} className="flex gap-2">
                 <div className="relative flex-1">
-                  <Barcode className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-emerald-600" />
+                  <Barcode
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-emerald-700"
+                  />
                   <input
                     ref={searchInputRef}
                     type="text"
+                    aria-label="Scan barcode produk atau cari nama dan SKU"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Scan barcode produk/dus atau ketik nama/SKU... (F2)"
-                    className="min-h-12 w-full rounded-xl border border-slate-300 bg-slate-50 pr-10 pl-10 text-sm font-medium text-slate-900 transition focus:border-emerald-600 focus:bg-white focus:outline-none"
+                    className="min-h-12 w-full rounded-xl border border-slate-300 bg-slate-50 pr-12 pl-10 text-sm font-medium text-slate-900 transition focus:border-emerald-700 focus:bg-white"
                   />
                   {search && (
                     <button
                       type="button"
                       onClick={() => setSearch("")}
-                      className="absolute top-1/2 right-3 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700"
+                      aria-label="Hapus pencarian"
+                      className="absolute top-1/2 right-1 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                     >
-                      <X className="h-4 w-4" />
+                      <X aria-hidden="true" className="h-4 w-4" />
                     </button>
                   )}
                 </div>
@@ -1466,7 +1559,7 @@ export default function PosPage() {
                   type="submit"
                   className="flex min-h-12 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white transition hover:bg-slate-800"
                 >
-                  <Search className="h-4 w-4" />
+                  <Search aria-hidden="true" className="h-4 w-4" />
                   <span className="hidden sm:inline">Cari / Scan</span>
                 </button>
               </form>
@@ -1479,10 +1572,11 @@ export default function PosPage() {
                       key={cat}
                       type="button"
                       onClick={() => setSelectedCategory(cat)}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                      aria-pressed={selectedCategory === cat}
+                      className={`min-h-11 rounded-lg px-3.5 text-xs font-bold transition ${
                         selectedCategory === cat
-                          ? "bg-emerald-600 text-white shadow-2xs"
-                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                          ? "bg-emerald-700 text-white shadow-2xs"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                       }`}
                     >
                       {cat === "ALL" ? "Semua Kategori" : cat}
@@ -1495,23 +1589,26 @@ export default function PosPage() {
             {/* Grid Produk */}
             {products.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
-                <Package className="mx-auto h-10 w-10 text-slate-400" />
+                <Package
+                  aria-hidden="true"
+                  className="mx-auto h-10 w-10 text-slate-500"
+                />
                 <div className="mt-3 text-sm font-extrabold text-slate-800">
                   Belum Ada Produk di Katalog
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-slate-600">
                   Tambahkan barang terlebih dahulu di menu Produk &amp; Stok agar
                   dapat dijual di layar kasir.
                 </p>
                 <Link
                   href="/products"
-                  className="mt-4 inline-flex min-h-10 items-center rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700"
+                  className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white hover:bg-emerald-800"
                 >
                   Buka Produk &amp; Stok
                 </Link>
               </div>
             ) : filteredProducts.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm font-semibold text-slate-500">
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm font-semibold text-slate-600">
                 Tidak ada produk yang cocok dengan &ldquo;{search}&rdquo;.
               </div>
             ) : (
@@ -1532,25 +1629,26 @@ export default function PosPage() {
                       key={product.id}
                       type="button"
                       onClick={() => addToCart(product)}
-                      className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-2xs transition hover:border-emerald-500 hover:shadow-md active:scale-[0.99]"
+                      className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-2xs transition hover:border-emerald-700 hover:shadow-md active:scale-[0.99]"
                     >
                       <div>
                         <div className="flex flex-wrap items-center justify-between gap-1">
-                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
                             {product.category}
                           </span>
                           <div className="flex items-center gap-1">
                             {product.isWeighable && (
                               <span
                                 title="Barang timbangan (desimal)"
-                                className="inline-flex items-center rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700"
+                                aria-label="Barang timbangan"
+                                className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700"
                               >
-                                <Scale className="h-3 w-3" />
+                                <Scale aria-hidden="true" className="h-3 w-3" />
                               </span>
                             )}
                             {hasTiers && (
-                              <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                                <Tag className="h-2.5 w-2.5" />
+                              <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                                <Tag aria-hidden="true" className="h-2.5 w-2.5" />
                                 Grosir
                               </span>
                             )}
@@ -1560,7 +1658,7 @@ export default function PosPage() {
                         <div className="mt-2 line-clamp-2 text-sm font-extrabold text-slate-900 group-hover:text-emerald-700">
                           {product.name}
                         </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-slate-500">
+                        <div className="mt-0.5 font-mono text-[11px] text-slate-600">
                           {product.sku}
                         </div>
                       </div>
@@ -1572,7 +1670,7 @@ export default function PosPage() {
                               ? formatRupiah(defaultUnit.sellPrice)
                               : formatRupiah(product.baseSellPrice)}
                           </div>
-                          <span className="text-[11px] font-semibold text-slate-500">
+                          <span className="text-[11px] font-semibold text-slate-600">
                             /{defaultUnit?.unitName ?? product.baseUnit}
                           </span>
                         </div>
@@ -1583,7 +1681,7 @@ export default function PosPage() {
                               isNegative
                                 ? "text-red-600"
                                 : isLow
-                                  ? "text-amber-600"
+                                  ? "text-amber-700"
                                   : "text-slate-600"
                             }`}
                           >
@@ -1594,7 +1692,7 @@ export default function PosPage() {
                             {product.baseUnit}
                           </span>
                           {product.units.length > 1 && (
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
                               {product.units.length} satuan
                             </span>
                           )}
@@ -1609,11 +1707,14 @@ export default function PosPage() {
 
           {/* PANEL KANAN: KERANJANG & PEMBAYARAN */}
           <section className="lg:col-span-5">
-            <div className="sticky top-28 flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="sticky top-20 flex flex-col overflow-hidden rounded-2xl border border-canvas-border border-t-4 border-t-emerald-700 bg-white shadow-sm">
               {/* Header Keranjang */}
-              <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
                 <div className="flex items-center gap-2">
-                  <ShoppingCart className="h-4 w-4 text-emerald-600" />
+                  <ShoppingCart
+                    aria-hidden="true"
+                    className="h-4 w-4 text-emerald-700"
+                  />
                   <h2 className="text-sm font-extrabold text-slate-900">
                     Keranjang Belanja
                   </h2>
@@ -1622,7 +1723,7 @@ export default function PosPage() {
                   </span>
                 </div>
                 {enrichedCart.length > 0 && (
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -1634,15 +1735,15 @@ export default function PosPage() {
                         );
                         setShowParkInput((prev) => !prev);
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 transition hover:bg-amber-100"
+                      className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-3 text-xs font-bold text-amber-800 transition hover:bg-amber-100"
                     >
-                      <PauseCircle className="h-3.5 w-3.5" />
+                      <PauseCircle aria-hidden="true" className="h-3.5 w-3.5" />
                       Parkir (F8)
                     </button>
                     <button
                       type="button"
                       onClick={resetCart}
-                      className="text-xs font-bold text-red-600 hover:text-red-700"
+                      className="inline-flex min-h-11 items-center rounded-lg px-2.5 text-xs font-bold text-red-600 transition hover:bg-red-50 hover:text-red-700"
                     >
                       Kosongkan
                     </button>
@@ -1662,23 +1763,25 @@ export default function PosPage() {
                   <input
                     type="text"
                     autoFocus
+                    aria-label="Label antrean parkir keranjang"
                     value={parkLabel}
                     onChange={(e) => setParkLabel(e.target.value)}
                     placeholder="Label antrean (mis. Warung Pak Budi)"
-                    className="min-h-9 flex-1 rounded-lg border border-amber-300 bg-white px-2.5 text-xs font-bold text-slate-900 focus:border-amber-600 focus:outline-none"
+                    className="min-h-11 flex-1 rounded-lg border border-amber-300 bg-white px-3 text-xs font-bold text-slate-900 focus:border-amber-700"
                   />
                   <button
                     type="submit"
-                    className="min-h-9 rounded-lg bg-amber-600 px-3 text-xs font-bold text-white hover:bg-amber-700"
+                    className="min-h-11 rounded-lg bg-amber-700 px-3.5 text-xs font-bold text-white hover:bg-amber-800"
                   >
                     Simpan
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowParkInput(false)}
-                    className="rounded-lg p-1.5 text-amber-800 hover:bg-amber-100"
+                    aria-label="Batal parkir keranjang"
+                    className="flex h-11 w-11 items-center justify-center rounded-lg text-amber-900 hover:bg-amber-100"
                   >
-                    <X className="h-4 w-4" />
+                    <X aria-hidden="true" className="h-4 w-4" />
                   </button>
                 </form>
               )}
@@ -1686,18 +1789,21 @@ export default function PosPage() {
               {/* Pemilih Pelanggan (Opsional) */}
               <div className="border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
                 <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4 shrink-0 text-slate-500" />
+                  <Users
+                    aria-hidden="true"
+                    className="h-4 w-4 shrink-0 text-slate-600"
+                  />
                   <select
                     aria-label="Pilih Pelanggan"
                     value={selectedCustomerId}
                     onChange={(e) => setSelectedCustomerId(e.target.value)}
-                    className="min-h-9 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-800 focus:border-emerald-600 focus:outline-none"
+                    className="min-h-11 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-800 focus:border-emerald-700"
                   >
                     <option value="">Pelanggan Umum (Tanpa Member)</option>
                     {customers.map((c) => (
                       <option key={c.id} value={c.id}>
                         [{c.code}] {c.name}
-                        {c.phoneWhatsapp ? ` — ${c.phoneWhatsapp}` : ""}
+                        {c.phoneWhatsapp ? ` (${c.phoneWhatsapp})` : ""}
                       </option>
                     ))}
                   </select>
@@ -1709,9 +1815,9 @@ export default function PosPage() {
                         setShowQuickCustomerModal(true);
                       }}
                       title="Tambah pelanggan baru"
-                      className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
+                      className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
                     >
-                      <UserPlus className="h-3.5 w-3.5" />
+                      <UserPlus aria-hidden="true" className="h-3.5 w-3.5" />
                       Baru
                     </button>
                   )}
@@ -1722,8 +1828,11 @@ export default function PosPage() {
               <div className="max-h-[42vh] divide-y divide-slate-100 overflow-y-auto px-4">
                 {enrichedCart.length === 0 ? (
                   <div className="py-12 text-center">
-                    <ShoppingCart className="mx-auto h-9 w-9 text-slate-300" />
-                    <p className="mt-2 text-xs font-semibold text-slate-500">
+                    <ShoppingCart
+                      aria-hidden="true"
+                      className="mx-auto h-9 w-9 text-slate-500"
+                    />
+                    <p className="mt-2 text-xs font-semibold text-slate-600">
                       Keranjang masih kosong. Klik produk di sebelah kiri atau
                       scan barcode.
                     </p>
@@ -1743,7 +1852,7 @@ export default function PosPage() {
                                   <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-extrabold text-emerald-800">
                                     {calc.appliedTierLabel}
                                   </span>
-                                  <span className="text-slate-400 line-through">
+                                  <span className="text-slate-600 line-through">
                                     {formatRupiah(calc.normalUnitPrice)}
                                   </span>
                                   <span className="font-bold text-emerald-700">
@@ -1762,23 +1871,25 @@ export default function PosPage() {
                           <button
                             type="button"
                             onClick={() => removeCartItem(item.lineKey)}
-                            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                            aria-label={`Hapus ${product.name} dari keranjang`}
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-600 transition hover:bg-red-50 hover:text-red-600"
                             title="Hapus baris"
                           >
-                            <Trash2 className="h-4 w-4" />
+                            <Trash2 aria-hidden="true" className="h-4 w-4" />
                           </button>
                         </div>
 
                         {/* Baris Kontrol Satuan, Qty & Subtotal */}
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <select
+                            aria-label={`Satuan untuk ${product.name}`}
                             value={unit.id}
                             onChange={(e) =>
                               updateCartItem(item.lineKey, {
                                 productUnitId: e.target.value,
                               })
                             }
-                            className="min-h-9 rounded-lg border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-slate-800 focus:border-emerald-600 focus:outline-none"
+                            className="min-h-11 rounded-lg border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-slate-800 focus:border-emerald-700"
                           >
                             {product.units.map((u) => (
                               <option key={u.id} value={u.id}>
@@ -1790,18 +1901,20 @@ export default function PosPage() {
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
+                              aria-label={`Kurangi jumlah ${product.name}`}
                               onClick={() =>
                                 stepCartQty(
                                   item.lineKey,
                                   product.isWeighable ? -0.5 : -1,
                                 )
                               }
-                              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                              className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
                             >
-                              <Minus className="h-3.5 w-3.5" />
+                              <Minus aria-hidden="true" className="h-3.5 w-3.5" />
                             </button>
                             <input
                               type="number"
+                              aria-label={`Jumlah ${product.name}`}
                               step={product.isWeighable ? "0.001" : "1"}
                               min="0.001"
                               value={item.qty}
@@ -1810,19 +1923,20 @@ export default function PosPage() {
                                   qty: e.target.value,
                                 })
                               }
-                              className="h-9 w-16 rounded-lg border border-slate-300 bg-white text-center text-xs font-extrabold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                              className="h-11 w-16 rounded-lg border border-slate-300 bg-white text-center text-xs font-extrabold text-slate-900 focus:border-emerald-700"
                             />
                             <button
                               type="button"
+                              aria-label={`Tambah jumlah ${product.name}`}
                               onClick={() =>
                                 stepCartQty(
                                   item.lineKey,
                                   product.isWeighable ? 0.5 : 1,
                                 )
                               }
-                              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                              className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
                             >
-                              <Plus className="h-3.5 w-3.5" />
+                              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
                             </button>
                           </div>
 
@@ -1831,7 +1945,7 @@ export default function PosPage() {
                               {formatRupiah(calc.lineTotal)}
                             </div>
                             {Number(unit.factorToBase) !== 1 && (
-                              <div className="text-[10px] text-slate-500">
+                              <div className="text-[11px] text-slate-600">
                                 = {formatStock(calc.qtyBase.toFixed(3))}{" "}
                                 {product.baseUnit}
                               </div>
@@ -1848,11 +1962,14 @@ export default function PosPage() {
                                 : "bg-amber-50 text-amber-800"
                             }`}
                           >
-                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            <AlertTriangle
+                              aria-hidden="true"
+                              className="h-3.5 w-3.5 shrink-0"
+                            />
                             <span>
                               {auth.tenant.stockPolicy === "STRICT_STOCK"
                                 ? `Stok kurang! Sisa ${formatStock(stockOnHand.toFixed(3))} ${product.baseUnit}`
-                                : `Melebihi stok tercatat (${formatStock(stockOnHand.toFixed(3))} ${product.baseUnit}) — akan tercatat minus`}
+                                : `Melebihi stok tercatat (${formatStock(stockOnHand.toFixed(3))} ${product.baseUnit}), akan tercatat minus`}
                             </span>
                           </div>
                         )}
@@ -1894,7 +2011,7 @@ export default function PosPage() {
                       min="0"
                       value={orderDiscount}
                       onChange={(e) => setOrderDiscount(e.target.value)}
-                      className="w-32 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-right text-xs font-bold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="min-h-11 w-32 rounded-lg border border-slate-300 bg-white px-2.5 text-right text-xs font-bold text-slate-900 focus:border-emerald-700"
                     />
                   </div>
 
@@ -1911,13 +2028,13 @@ export default function PosPage() {
                 {/* Metode Pembayaran Cepat (Utama) */}
                 <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                    <span className="text-xs font-extrabold text-slate-700">
                       Pembayaran
                     </span>
                     <button
                       type="button"
                       onClick={addSplitPayment}
-                      className="text-[11px] font-bold text-emerald-700 hover:underline"
+                      className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50"
                     >
                       + Split Payment
                     </button>
@@ -1939,13 +2056,14 @@ export default function PosPage() {
                           key={m.id}
                           type="button"
                           onClick={() => setPrimaryPaymentMethod(m.id)}
-                          className={`flex min-h-10 items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition ${
+                          aria-pressed={active}
+                          className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition ${
                             active
-                              ? "border-emerald-600 bg-emerald-50 text-emerald-800"
-                              : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                              ? "border-emerald-700 bg-emerald-50 text-emerald-800"
+                              : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
                           }`}
                         >
-                          <Icon className="h-3.5 w-3.5" />
+                          <Icon aria-hidden="true" className="h-3.5 w-3.5" />
                           {m.label}
                         </button>
                       );
@@ -1959,13 +2077,14 @@ export default function PosPage() {
                         <div className="flex items-center gap-2">
                           {idx > 0 && (
                             <select
+                              aria-label={`Metode pembayaran baris ${idx + 1}`}
                               value={entry.method}
                               onChange={(e) =>
                                 updatePaymentEntry(entry.id, {
                                   method: e.target.value as PaymentMethod,
                                 })
                               }
-                              className="min-h-10 rounded-xl border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-slate-800"
+                              className="min-h-11 rounded-xl border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-slate-800 focus:border-emerald-700"
                             >
                               <option value="CASH">Tunai</option>
                               <option value="QRIS">QRIS</option>
@@ -1975,6 +2094,7 @@ export default function PosPage() {
                           <input
                             type="number"
                             min="0"
+                            aria-label={`Nominal pembayaran ${entry.method} baris ${idx + 1}`}
                             placeholder={`Nominal ${entry.method}`}
                             value={entry.amount}
                             onChange={(e) =>
@@ -1982,13 +2102,13 @@ export default function PosPage() {
                                 amount: e.target.value,
                               })
                             }
-                            className="min-h-10 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-extrabold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                            className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-extrabold text-slate-900 focus:border-emerald-700"
                           />
                           {idx === 0 ? (
                             <button
                               type="button"
                               onClick={setExactPayment}
-                              className="min-h-10 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white hover:bg-slate-800"
+                              className="min-h-11 rounded-xl bg-slate-900 px-3.5 text-xs font-bold text-white hover:bg-slate-800"
                             >
                               Uang Pas
                             </button>
@@ -1996,9 +2116,10 @@ export default function PosPage() {
                             <button
                               type="button"
                               onClick={() => removePaymentEntry(entry.id)}
-                              className="rounded-lg p-2 text-red-500 hover:bg-red-50"
+                              aria-label={`Hapus metode pembayaran baris ${idx + 1}`}
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50"
                             >
-                              <X className="h-4 w-4" />
+                              <X aria-hidden="true" className="h-4 w-4" />
                             </button>
                           )}
                         </div>
@@ -2006,6 +2127,7 @@ export default function PosPage() {
                         {entry.method !== "CASH" && (
                           <input
                             type="text"
+                            aria-label={`Nomor referensi pembayaran ${entry.method} baris ${idx + 1}`}
                             value={entry.referenceNo}
                             onChange={(e) =>
                               updatePaymentEntry(entry.id, {
@@ -2013,7 +2135,7 @@ export default function PosPage() {
                               })
                             }
                             placeholder="No. Referensi / Bukti Transfer (opsional)"
-                            className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-800 focus:border-emerald-600 focus:bg-white focus:outline-none"
+                            className="min-h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-800 focus:border-emerald-700 focus:bg-white"
                           />
                         )}
                       </div>
@@ -2032,7 +2154,7 @@ export default function PosPage() {
                               amount: String(nom),
                             })
                           }
-                          className="rounded-lg border border-slate-200 bg-slate-50 py-1.5 text-[11px] font-bold text-slate-700 transition hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800"
+                          className="min-h-11 rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
                         >
                           {nom / 1000}rb
                         </button>
@@ -2067,10 +2189,11 @@ export default function PosPage() {
                 {/* Catatan Opsional */}
                 <input
                   type="text"
+                  aria-label="Catatan struk (opsional)"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Catatan struk (opsional, misal: titip ambil sore)"
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 focus:border-emerald-600 focus:outline-none"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-800 focus:border-emerald-700"
                 />
 
                 {/* Tombol Proses Pembayaran */}
@@ -2079,9 +2202,9 @@ export default function PosPage() {
                     type="button"
                     disabled={submitting || Boolean(checkoutDisabledReason)}
                     onClick={handleCheckout}
-                    className="flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+                    className="flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
                   >
-                    <CheckCircle2 className="h-5 w-5" />
+                    <CheckCircle2 aria-hidden="true" className="h-5 w-5" />
                     <span>
                       {submitting
                         ? "Menyimpan Transaksi..."
@@ -2090,7 +2213,7 @@ export default function PosPage() {
                   </button>
 
                   {checkoutDisabledReason && (
-                    <p className="text-center text-[11px] font-semibold text-amber-700">
+                    <p className="text-center text-[11px] font-semibold text-amber-800">
                       {checkoutDisabledReason}
                     </p>
                   )}
@@ -2106,6 +2229,10 @@ export default function PosPage() {
         <ReceiptModal
           sale={activeReceipt}
           tenantName={auth.tenant.name}
+          receiptAddress={auth.store.address || auth.tenant.address}
+          receiptPhone={auth.store.phone || auth.tenant.phone}
+          receiptFooter={auth.tenant.receiptFooter}
+          showStoreContact={auth.tenant.showStoreContactOnReceipt ?? true}
           canVoid={
             canVoidRole && !activeReceipt.receiptNumber.startsWith("OFFLINE-")
           }
@@ -2197,21 +2324,33 @@ export default function PosPage() {
 
       {/* Modal Tambah Cepat Pelanggan di Layar Kasir */}
       {showQuickCustomerModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="quick-customer-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+        >
           <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
               <div className="flex items-center gap-2">
-                <UserPlus className="h-4 w-4 text-emerald-600" />
-                <h2 className="text-sm font-extrabold text-slate-900">
+                <UserPlus
+                  aria-hidden="true"
+                  className="h-4 w-4 text-emerald-700"
+                />
+                <h2
+                  id="quick-customer-title"
+                  className="text-sm font-extrabold text-slate-900"
+                >
                   Tambah Pelanggan Cepat
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setShowQuickCustomerModal(false)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+                aria-label="Tutup modal tambah pelanggan cepat"
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               >
-                <X className="h-4 w-4" />
+                <X aria-hidden="true" className="h-4 w-4" />
               </button>
             </div>
 
@@ -2220,49 +2359,64 @@ export default function PosPage() {
               className="space-y-3.5 p-5"
             >
               {quickCustError && (
-                <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700"
+                >
                   {quickCustError}
                 </div>
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
+                <label
+                  htmlFor="quick-cust-name"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
                   Nama Pelanggan / Warung *
                 </label>
                 <input
+                  id="quick-cust-name"
                   type="text"
                   required
                   minLength={2}
                   value={quickCustName}
                   onChange={(e) => setQuickCustName(e.target.value)}
                   placeholder="Contoh: Warung Pak Joko"
-                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900 focus:border-emerald-700"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
+                <label
+                  htmlFor="quick-cust-phone"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
                   Nomor WhatsApp (opsional)
                 </label>
                 <input
+                  id="quick-cust-phone"
                   type="text"
                   value={quickCustPhone}
                   onChange={(e) => setQuickCustPhone(e.target.value)}
                   placeholder="081234567890"
-                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900 focus:border-emerald-700"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
+                <label
+                  htmlFor="quick-cust-address"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
                   Alamat (opsional)
                 </label>
                 <input
+                  id="quick-cust-address"
                   type="text"
                   value={quickCustAddress}
                   onChange={(e) => setQuickCustAddress(e.target.value)}
                   placeholder="Jl. Merdeka No. 12"
-                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900 focus:border-emerald-700"
                 />
               </div>
 
@@ -2270,14 +2424,14 @@ export default function PosPage() {
                 <button
                   type="button"
                   onClick={() => setShowQuickCustomerModal(false)}
-                  className="min-h-10 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingQuickCust}
-                  className="min-h-10 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  className="min-h-11 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
                 >
                   {savingQuickCust ? "Menyimpan..." : "Simpan & Pilih"}
                 </button>
@@ -2286,6 +2440,6 @@ export default function PosPage() {
           </div>
         </div>
       )}
-    </div>
+    </WorkspaceShell>
   );
 }

@@ -20,7 +20,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { WorkspaceHeader } from "@/components/layout/WorkspaceHeader";
+import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import { calculateMovingAverageCost } from "@/features/inventory/costing";
 import type { VerifiedAuthContext } from "@/types/auth";
 import type {
@@ -490,7 +490,7 @@ export default function ProductsPage() {
 
   if (loading && !auth) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-semibold text-slate-600">
+      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm font-semibold text-slate-700">
         Memuat katalog produk dan persediaan...
       </div>
     );
@@ -509,10 +509,12 @@ export default function ProductsPage() {
     "min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none disabled:bg-slate-100 disabled:text-slate-700";
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <WorkspaceHeader auth={auth} />
-
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-8">
+    <WorkspaceShell auth={auth}>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-7xl space-y-6 px-4 py-6"
+      >
         {/* Header Halaman */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -1773,6 +1775,6 @@ export default function ProductsPage() {
           </div>
         </div>
       )}
-    </div>
+    </WorkspaceShell>
   );
 }

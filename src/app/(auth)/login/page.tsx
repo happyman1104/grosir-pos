@@ -69,7 +69,7 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-100 p-4 sm:p-6">
+    <main className="flex min-h-screen items-center justify-center bg-canvas p-4 sm:p-6">
       <div className="grid w-full max-w-4xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-lg lg:grid-cols-12">
         {/* Panel Kiri: Identitas & Keunggulan Sistem */}
         <div className="flex flex-col justify-between bg-linear-to-br from-slate-900 via-emerald-950 to-slate-900 p-8 text-white lg:col-span-5 lg:p-10">

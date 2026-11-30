@@ -8,6 +8,8 @@ export interface TenantProfileDTO {
   stockPolicy: StockPolicy;
   phone: string | null;
   address: string | null;
+  receiptFooter: string | null;
+  showStoreContactOnReceipt: boolean;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

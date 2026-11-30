@@ -15,6 +15,8 @@ function serializeTenant(tenant: {
   stockPolicy: string;
   phone: string | null;
   address: string | null;
+  receiptFooter: string | null;
+  showStoreContactOnReceipt: boolean;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -27,6 +29,8 @@ function serializeTenant(tenant: {
     stockPolicy: tenant.stockPolicy as StockPolicy,
     phone: tenant.phone,
     address: tenant.address,
+    receiptFooter: tenant.receiptFooter,
+    showStoreContactOnReceipt: tenant.showStoreContactOnReceipt,
     isActive: tenant.isActive,
     createdAt: tenant.createdAt.toISOString(),
     updatedAt: tenant.updatedAt.toISOString(),
@@ -120,6 +124,8 @@ export const settingsRepository = {
     stockPolicy: StockPolicy;
     phone: string | null;
     address: string | null;
+    receiptFooter: string | null;
+    showStoreContactOnReceipt: boolean;
     ipAddress?: string | null;
   }): Promise<TenantProfileDTO> {
     return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -131,6 +137,8 @@ export const settingsRepository = {
           stockPolicy: input.stockPolicy,
           phone: input.phone,
           address: input.address,
+          receiptFooter: input.receiptFooter,
+          showStoreContactOnReceipt: input.showStoreContactOnReceipt,
         },
       });
 
@@ -147,6 +155,8 @@ export const settingsRepository = {
             name: updated.name,
             businessType: updated.businessType,
             stockPolicy: updated.stockPolicy,
+            showStoreContactOnReceipt: updated.showStoreContactOnReceipt,
+            hasReceiptFooter: Boolean(updated.receiptFooter),
           }),
           ipAddress: input.ipAddress ?? null,
         },

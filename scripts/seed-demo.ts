@@ -98,6 +98,9 @@ async function main() {
       businessType: "HYBRID",
       phone: "081234560000",
       address: "Jl. Raya Pasar Induk No. 88, Bekasi",
+      receiptFooter:
+        "Terima kasih sudah berbelanja di Agen Berkah Jaya. Komplain barang maks 1x24 jam dengan membawa struk.",
+      showStoreContactOnReceipt: true,
       stockPolicy: "ALLOW_NEGATIVE_WITH_FLAG",
       isActive: true,
     },

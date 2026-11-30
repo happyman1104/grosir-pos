@@ -9,6 +9,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { useEffect } from "react";
 import type { HeldCartRecord } from "@/features/pos/held-carts";
 
 interface HeldCartsModalProps {
@@ -36,20 +37,36 @@ export function HeldCartsModal({
   onResume,
   onDelete,
 }: HeldCartsModalProps) {
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="held-carts-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+    >
       <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-              <PauseCircle className="h-5 w-5" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-800">
+              <PauseCircle className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-slate-900">
+              <h2
+                id="held-carts-title"
+                className="text-base font-extrabold text-slate-900"
+              >
                 Keranjang Diparkir ({heldCarts.length})
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600">
                 Panggil kembali keranjang grosir yang ditunda dalam 1 klik.
               </p>
             </div>
@@ -58,9 +75,9 @@ export function HeldCartsModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup daftar keranjang diparkir"
-            className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -76,7 +93,10 @@ export function HeldCartsModal({
         <div className="flex-1 overflow-y-auto px-6 py-4">
           {heldCarts.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 py-12 text-center">
-              <ShoppingCart className="mx-auto h-8 w-8 text-slate-400" />
+              <ShoppingCart
+                aria-hidden="true"
+                className="mx-auto h-8 w-8 text-slate-500"
+              />
               <div className="mt-2 text-sm font-bold text-slate-700">
                 Belum ada keranjang yang diparkir
               </div>
@@ -122,10 +142,10 @@ export function HeldCartsModal({
 
                   <div className="flex items-center gap-2.5">
                     <div className="text-right">
-                      <div className="text-sm font-extrabold text-emerald-700">
+                      <div className="text-sm font-extrabold tabular-nums text-emerald-800">
                         {formatRupiah(record.estimatedTotal)}
                       </div>
-                      <div className="text-[10px] text-slate-400">
+                      <div className="text-xs text-slate-600">
                         Estimasi total
                       </div>
                     </div>
@@ -133,18 +153,19 @@ export function HeldCartsModal({
                     <button
                       type="button"
                       onClick={() => onResume(record)}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-bold text-white transition hover:bg-emerald-700"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 text-xs font-bold text-white transition hover:bg-emerald-800"
                     >
-                      <Play className="h-3.5 w-3.5" />
+                      <Play className="h-3.5 w-3.5" aria-hidden="true" />
                       Lanjutkan
                     </button>
                     <button
                       type="button"
                       onClick={() => onDelete(record.id)}
+                      aria-label={`Hapus keranjang diparkir ${record.label}`}
                       title="Hapus keranjang diparkir"
-                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                      className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-700"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
                 </div>

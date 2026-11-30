@@ -11,7 +11,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { CashierShiftDTO, ShiftCashMovementType } from "@/types/shift";
 
 interface ShiftDrawerModalProps {
@@ -78,6 +78,17 @@ export function ShiftDrawerModal({
       .minus(new Decimal(activeShift.expectedCash))
       .toDecimalPlaces(2);
   }, [activeShift, closingCashActual]);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   async function handleOpenShift(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -185,7 +196,12 @@ export function ShiftDrawerModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="shift-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+    >
       <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 print:hidden">
@@ -193,29 +209,32 @@ export function ShiftDrawerModal({
             <div
               className={`flex h-10 w-10 items-center justify-center rounded-xl ${
                 !activeShift
-                  ? "bg-amber-50 text-amber-700"
+                  ? "bg-amber-50 text-amber-800"
                   : activeShift.status === "OPEN"
                     ? "bg-emerald-50 text-emerald-700"
                     : "bg-slate-100 text-slate-700"
               }`}
             >
               {!activeShift ? (
-                <Unlock className="h-5 w-5" />
+                <Unlock aria-hidden="true" className="h-5 w-5" />
               ) : activeShift.status === "OPEN" ? (
-                <Wallet className="h-5 w-5" />
+                <Wallet aria-hidden="true" className="h-5 w-5" />
               ) : (
-                <Lock className="h-5 w-5" />
+                <Lock aria-hidden="true" className="h-5 w-5" />
               )}
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-slate-900">
+              <h2
+                id="shift-modal-title"
+                className="text-base font-extrabold text-slate-900"
+              >
                 {!activeShift
                   ? "Buka Shift Kasir Baru"
                   : activeShift.status === "OPEN"
-                    ? `Shift Aktif — ${activeShift.shiftNumber}`
-                    : `Ringkasan Tutup Shift — ${activeShift.shiftNumber}`}
+                    ? `Shift Aktif: ${activeShift.shiftNumber}`
+                    : `Ringkasan Tutup Shift: ${activeShift.shiftNumber}`}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600">
                 Outlet [{storeCode}] {storeName}
                 {deviceCode ? ` • Terminal ${deviceCode}` : ""}
               </p>
@@ -225,23 +244,32 @@ export function ShiftDrawerModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup modal shift kasir"
-            className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
           >
-            <X className="h-5 w-5" />
+            <X aria-hidden="true" className="h-5 w-5" />
           </button>
         </div>
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-6 py-5">
           {error && (
-            <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-bold text-red-700 print:hidden">
+            <div
+              role="alert"
+              className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-bold text-red-700 print:hidden"
+            >
               {error}
             </div>
           )}
 
           {successMsg && (
-            <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 print:hidden">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <div
+              role="status"
+              className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 print:hidden"
+            >
+              <CheckCircle2
+                aria-hidden="true"
+                className="h-4 w-4 shrink-0 text-emerald-700"
+              />
               <span>{successMsg}</span>
             </div>
           )}
@@ -261,16 +289,20 @@ export function ShiftDrawerModal({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                <label
+                  htmlFor="shift-opening-cash"
+                  className="mb-1.5 block text-xs font-bold text-slate-700"
+                >
                   Modal Awal Laci Tunai (Rp) *
                 </label>
                 <input
+                  id="shift-opening-cash"
                   type="number"
                   min="0"
                   required
                   value={openingCash}
                   onChange={(e) => setOpeningCash(e.target.value)}
-                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3.5 text-base font-extrabold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3.5 text-base font-extrabold text-slate-900 focus:border-emerald-700"
                 />
                 <div className="mt-2 grid grid-cols-4 gap-2">
                   {OPENING_CASH_PRESETS.map((nom) => (
@@ -278,7 +310,7 @@ export function ShiftDrawerModal({
                       key={nom}
                       type="button"
                       onClick={() => setOpeningCash(String(nom))}
-                      className="rounded-lg border border-slate-200 bg-slate-50 py-1.5 text-xs font-bold text-slate-700 transition hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800"
+                      className="min-h-11 rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
                     >
                       {nom >= 1000000
                         ? `${nom / 1000000} Jt`
@@ -289,15 +321,19 @@ export function ShiftDrawerModal({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                <label
+                  htmlFor="shift-opening-notes"
+                  className="mb-1.5 block text-xs font-bold text-slate-700"
+                >
                   Catatan Pembukaan (Opsional)
                 </label>
                 <input
+                  id="shift-opening-notes"
                   type="text"
                   value={openingNotes}
                   onChange={(e) => setOpeningNotes(e.target.value)}
-                  placeholder="Contoh: Shift Pagi — uang receh Rp 50.000 + Rp 150.000"
-                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3.5 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                  placeholder="Contoh: Shift Pagi, uang receh Rp 50.000 + Rp 150.000"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3.5 text-xs text-slate-900 focus:border-emerald-700"
                 />
               </div>
 
@@ -305,14 +341,14 @@ export function ShiftDrawerModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-10 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50"
                 >
                   Nanti Saja
                 </button>
                 <button
                   type="submit"
                   disabled={submitting || !canOperate}
-                  className="min-h-10 rounded-xl bg-emerald-600 px-5 text-xs font-extrabold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  className="min-h-11 rounded-xl bg-emerald-700 px-5 text-xs font-extrabold text-white hover:bg-emerald-800 disabled:opacity-50"
                 >
                   {submitting ? "Membuka Shift..." : "Buka Shift Sekarang"}
                 </button>
@@ -326,7 +362,7 @@ export function ShiftDrawerModal({
               {/* Ringkasan Laci Live */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <div className="text-[10px] font-bold uppercase text-slate-500">
+                  <div className="text-[11px] font-bold text-slate-600">
                     Modal Awal
                   </div>
                   <div className="mt-1 text-sm font-extrabold text-slate-900">
@@ -334,20 +370,20 @@ export function ShiftDrawerModal({
                   </div>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <div className="text-[10px] font-bold uppercase text-slate-500">
+                  <div className="text-[11px] font-bold text-slate-600">
                     Tunai Penjualan
                   </div>
                   <div className="mt-1 text-sm font-extrabold text-emerald-700">
                     +{formatRupiah(activeShift.cashSalesAmount)}
                   </div>
                   {Number(activeShift.cashRefundsAmount) > 0 && (
-                    <div className="text-[10px] font-bold text-amber-700">
+                    <div className="text-[11px] font-bold text-amber-800">
                       Retur: -{formatRupiah(activeShift.cashRefundsAmount)}
                     </div>
                   )}
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <div className="text-[10px] font-bold uppercase text-slate-500">
+                  <div className="text-[11px] font-bold text-slate-600">
                     Kas Masuk / Keluar
                   </div>
                   <div className="mt-1 text-xs font-extrabold text-emerald-700">
@@ -358,7 +394,7 @@ export function ShiftDrawerModal({
                   </div>
                 </div>
                 <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3">
-                  <div className="text-[10px] font-extrabold uppercase text-emerald-800">
+                  <div className="text-[11px] font-extrabold text-emerald-800">
                     Estimasi di Laci
                   </div>
                   <div className="mt-1 text-base font-extrabold text-emerald-900">
@@ -377,7 +413,7 @@ export function ShiftDrawerModal({
                   <span className="text-slate-800">
                     {activeShift.totalSalesCount} struk
                   </span>
-                  <span className="text-blue-700">
+                  <span className="text-emerald-700">
                     Non-Tunai: {formatRupiah(activeShift.nonCashSalesAmount)}
                   </span>
                 </div>
@@ -391,7 +427,8 @@ export function ShiftDrawerModal({
                     setError(null);
                     setTab("MOVEMENTS");
                   }}
-                  className={`min-h-10 rounded-lg text-xs font-extrabold transition ${
+                  aria-pressed={tab === "MOVEMENTS"}
+                  className={`min-h-11 rounded-lg text-xs font-extrabold transition ${
                     tab === "MOVEMENTS"
                       ? "bg-white text-slate-900 shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
@@ -408,7 +445,8 @@ export function ShiftDrawerModal({
                     );
                     setTab("CLOSE");
                   }}
-                  className={`min-h-10 rounded-lg text-xs font-extrabold transition ${
+                  aria-pressed={tab === "CLOSE"}
+                  className={`min-h-11 rounded-lg text-xs font-extrabold transition ${
                     tab === "CLOSE"
                       ? "bg-slate-900 text-white shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
@@ -433,25 +471,33 @@ export function ShiftDrawerModal({
                         <button
                           type="button"
                           onClick={() => setMovementType("CASH_OUT")}
-                          className={`flex min-h-10 items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition ${
+                          aria-pressed={movementType === "CASH_OUT"}
+                          className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition ${
                             movementType === "CASH_OUT"
-                              ? "border-red-500 bg-red-50 text-red-700"
+                              ? "border-red-600 bg-red-50 text-red-700"
                               : "border-slate-200 bg-white text-slate-600"
                           }`}
                         >
-                          <ArrowUpCircle className="h-4 w-4" />
+                          <ArrowUpCircle
+                            aria-hidden="true"
+                            className="h-4 w-4"
+                          />
                           Kas Keluar (Biaya)
                         </button>
                         <button
                           type="button"
                           onClick={() => setMovementType("CASH_IN")}
-                          className={`flex min-h-10 items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition ${
+                          aria-pressed={movementType === "CASH_IN"}
+                          className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition ${
                             movementType === "CASH_IN"
-                              ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                              ? "border-emerald-700 bg-emerald-50 text-emerald-800"
                               : "border-slate-200 bg-white text-slate-600"
                           }`}
                         >
-                          <ArrowDownCircle className="h-4 w-4" />
+                          <ArrowDownCircle
+                            aria-hidden="true"
+                            className="h-4 w-4"
+                          />
                           Kas Masuk (Tambah)
                         </button>
                       </div>
@@ -461,15 +507,17 @@ export function ShiftDrawerModal({
                           type="number"
                           min="1"
                           required
+                          aria-label="Nominal mutasi kas (Rp)"
                           placeholder="Nominal (Rp)"
                           value={movementAmount}
                           onChange={(e) => setMovementAmount(e.target.value)}
-                          className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-extrabold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                          className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-xs font-extrabold text-slate-900 focus:border-emerald-700"
                         />
                         <input
                           type="text"
                           required
                           minLength={3}
+                          aria-label="Keterangan mutasi kas"
                           placeholder={
                             movementType === "CASH_OUT"
                               ? "Keterangan: mis. Beli plastik/es batu"
@@ -477,7 +525,7 @@ export function ShiftDrawerModal({
                           }
                           value={movementReason}
                           onChange={(e) => setMovementReason(e.target.value)}
-                          className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none sm:col-span-2"
+                          className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-emerald-700 sm:col-span-2"
                         />
                       </div>
 
@@ -485,7 +533,7 @@ export function ShiftDrawerModal({
                         <button
                           type="submit"
                           disabled={submitting}
-                          className="min-h-9 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                          className="min-h-11 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
                         >
                           {submitting ? "Menyimpan..." : "Simpan Mutasi Kas"}
                         </button>
@@ -499,7 +547,7 @@ export function ShiftDrawerModal({
                       Riwayat Kas Masuk / Keluar Shift Ini
                     </div>
                     {activeShift.cashMovements.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-500">
+                      <div className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-600">
                         Belum ada kas masuk atau kas keluar operasional.
                       </div>
                     ) : (
@@ -513,7 +561,7 @@ export function ShiftDrawerModal({
                               <div className="font-bold text-slate-900">
                                 {m.reason}
                               </div>
-                              <div className="text-[11px] text-slate-500">
+                              <div className="text-[11px] text-slate-600">
                                 {m.occurredAtJakarta} • {m.actorName}
                               </div>
                             </div>
@@ -553,16 +601,20 @@ export function ShiftDrawerModal({
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                    <label
+                      htmlFor="shift-closing-cash"
+                      className="mb-1.5 block text-xs font-bold text-slate-700"
+                    >
                       Total Uang Fisik di Laci (Rp) *
                     </label>
                     <input
+                      id="shift-closing-cash"
                       type="number"
                       min="0"
                       required
                       value={closingCashActual}
                       onChange={(e) => setClosingCashActual(e.target.value)}
-                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-extrabold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-extrabold text-slate-900 focus:border-emerald-700"
                     />
                   </div>
 
@@ -572,7 +624,7 @@ export function ShiftDrawerModal({
                         liveDiff.isZero()
                           ? "border-emerald-300 bg-emerald-50 text-emerald-800"
                           : liveDiff.gt(0)
-                            ? "border-blue-300 bg-blue-50 text-blue-800"
+                            ? "border-amber-300 bg-amber-50 text-amber-900"
                             : "border-red-300 bg-red-50 text-red-800"
                       }`}
                     >
@@ -591,15 +643,19 @@ export function ShiftDrawerModal({
                   )}
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                    <label
+                      htmlFor="shift-closing-notes"
+                      className="mb-1.5 block text-xs font-bold text-slate-700"
+                    >
                       Catatan Tutup Shift (Opsional)
                     </label>
                     <input
+                      id="shift-closing-notes"
                       type="text"
                       value={closingNotes}
                       onChange={(e) => setClosingNotes(e.target.value)}
                       placeholder="Contoh: Setor ke brankas owner / selisih uang receh"
-                      className="min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-xs text-slate-900 focus:border-emerald-700"
                     />
                   </div>
 
@@ -607,14 +663,14 @@ export function ShiftDrawerModal({
                     <button
                       type="button"
                       onClick={() => setTab("MOVEMENTS")}
-                      className="min-h-10 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                      className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50"
                     >
                       Kembali
                     </button>
                     <button
                       type="submit"
                       disabled={submitting || !canOperate}
-                      className="min-h-10 rounded-xl bg-red-600 px-5 text-xs font-extrabold text-white hover:bg-red-700 disabled:opacity-50"
+                      className="min-h-11 rounded-xl bg-red-600 px-5 text-xs font-extrabold text-white hover:bg-red-700 disabled:opacity-50"
                     >
                       {submitting
                         ? "Menutup Shift..."
@@ -647,23 +703,23 @@ export function ShiftDrawerModal({
 
                 <div className="space-y-1 border-b border-dashed border-slate-300 py-2.5 text-[11px]">
                   <div className="flex justify-between">
-                    <span className="text-slate-500">No. Shift</span>
+                    <span className="text-slate-600">No. Shift</span>
                     <span className="font-bold">{activeShift.shiftNumber}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Dibuka</span>
+                    <span className="text-slate-600">Dibuka</span>
                     <span>{activeShift.openedAtJakarta}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Ditutup</span>
+                    <span className="text-slate-600">Ditutup</span>
                     <span>{activeShift.closedAtJakarta}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Kasir Buka</span>
+                    <span className="text-slate-600">Kasir Buka</span>
                     <span>{activeShift.openedByName}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Kasir Tutup</span>
+                    <span className="text-slate-600">Kasir Tutup</span>
                     <span>{activeShift.closedByName ?? "-"}</span>
                   </div>
                 </div>
@@ -681,7 +737,7 @@ export function ShiftDrawerModal({
                     <span>+{formatRupiah(activeShift.cashSalesAmount)}</span>
                   </div>
                   {Number(activeShift.cashRefundsAmount) > 0 && (
-                    <div className="flex justify-between text-amber-700">
+                    <div className="flex justify-between text-amber-800">
                       <span>Retur Tunai</span>
                       <span>-{formatRupiah(activeShift.cashRefundsAmount)}</span>
                     </div>
@@ -709,7 +765,7 @@ export function ShiftDrawerModal({
                       Number(activeShift.cashDifference ?? 0) === 0
                         ? "text-emerald-700"
                         : Number(activeShift.cashDifference ?? 0) > 0
-                          ? "text-blue-700"
+                          ? "text-amber-800"
                           : "text-red-700"
                     }`}
                   >
@@ -757,15 +813,15 @@ export function ShiftDrawerModal({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="flex min-h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-800 hover:bg-slate-100"
+                  className="flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-800 hover:bg-slate-100"
                 >
-                  <Printer className="h-4 w-4" />
+                  <Printer aria-hidden="true" className="h-4 w-4" />
                   Cetak Ringkasan (80mm)
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-10 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700"
+                  className="min-h-11 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white hover:bg-emerald-800"
                 >
                   Selesai
                 </button>

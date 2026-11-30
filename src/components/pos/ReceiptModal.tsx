@@ -11,13 +11,17 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { PaymentMethod } from "@/types/enums";
 import type { SaleDTO } from "@/types/pos";
 
 interface ReceiptModalProps {
   sale: SaleDTO;
   tenantName: string;
+  receiptAddress?: string | null;
+  receiptPhone?: string | null;
+  receiptFooter?: string | null;
+  showStoreContact?: boolean;
   canVoid: boolean;
   onClose: () => void;
   onVoided?: (updated: SaleDTO) => void;
@@ -50,6 +54,10 @@ const PAYMENT_LABELS: Record<string, string> = {
 export function ReceiptModal({
   sale,
   tenantName,
+  receiptAddress,
+  receiptPhone,
+  receiptFooter,
+  showStoreContact = true,
   canVoid,
   onClose,
   onVoided,
@@ -67,6 +75,14 @@ export function ReceiptModal({
   const [returning, setReturning] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   const returnableItems = useMemo(
     () => sale.items.filter((item) => Number(item.remainingQty) > 0),
@@ -214,19 +230,30 @@ export function ReceiptModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="receipt-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+    >
       <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header Modal */}
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 print:hidden">
           <div className="flex items-center gap-2">
             {sale.status === "VOIDED" ? (
-              <Ban className="h-5 w-5 text-red-600" />
+              <Ban className="h-5 w-5 text-red-600" aria-hidden="true" />
             ) : sale.status === "PARTIAL_RETURN" ? (
-              <Undo2 className="h-5 w-5 text-amber-600" />
+              <Undo2 className="h-5 w-5 text-amber-700" aria-hidden="true" />
             ) : (
-              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+              <CheckCircle2
+                className="h-5 w-5 text-emerald-700"
+                aria-hidden="true"
+              />
             )}
-            <h2 className="text-base font-extrabold text-slate-900">
+            <h2
+              id="receipt-modal-title"
+              className="text-base font-extrabold text-slate-900"
+            >
               {sale.status === "VOIDED"
                 ? "Struk Dibatalkan (VOID)"
                 : sale.status === "PARTIAL_RETURN"
@@ -238,9 +265,9 @@ export function ReceiptModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup modal struk"
-            className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -265,9 +292,19 @@ export function ReceiptModal({
               <div className="text-sm font-extrabold uppercase tracking-wide">
                 {tenantName}
               </div>
-              <div className="mt-0.5 text-[11px] text-slate-600">
+              <div className="mt-0.5 text-[11px] font-semibold text-slate-700">
                 [{sale.storeCode}] {sale.storeName}
               </div>
+              {showStoreContact && receiptAddress && (
+                <div className="mt-0.5 text-[10px] leading-snug text-slate-600">
+                  {receiptAddress}
+                </div>
+              )}
+              {showStoreContact && receiptPhone && (
+                <div className="mt-0.5 text-[10px] text-slate-600">
+                  Telp/WA: {receiptPhone}
+                </div>
+              )}
               {sale.status === "VOIDED" && (
                 <div className="mt-1.5 inline-block rounded bg-red-100 px-2 py-0.5 text-[11px] font-extrabold text-red-700">
                   *** DIBATALKAN / VOID ***
@@ -398,8 +435,8 @@ export function ReceiptModal({
               </div>
             )}
 
-            <div className="mt-3 border-t border-dashed border-slate-300 pt-2.5 text-center text-[10px] text-slate-500">
-              Terima kasih telah berbelanja!
+            <div className="mt-3 border-t border-dashed border-slate-300 pt-2.5 text-center text-[10px] leading-relaxed text-slate-600">
+              {receiptFooter?.trim() || "Terima kasih telah berbelanja!"}
             </div>
           </div>
 
@@ -484,33 +521,34 @@ export function ReceiptModal({
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <input
-                        type="number"
-                        min="0"
-                        max={item.remainingQty}
-                        step="any"
-                        placeholder="0"
-                        value={returnQtys[item.id] ?? ""}
-                        onChange={(e) =>
-                          setReturnQtys((prev) => ({
-                            ...prev,
-                            [item.id]: e.target.value,
-                          }))
-                        }
-                        className="h-9 w-20 rounded-lg border border-slate-300 bg-white px-2 text-center text-xs font-extrabold text-slate-900 focus:border-amber-600 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setReturnQtys((prev) => ({
-                            ...prev,
-                            [item.id]: formatQty(item.remainingQty),
-                          }))
-                        }
-                        className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[10px] font-bold text-amber-800 hover:bg-amber-100"
-                      >
-                        Semua
-                      </button>
+                        <input
+                          type="number"
+                          aria-label={`Jumlah retur ${item.productNameSnapshot}`}
+                          min="0"
+                          max={item.remainingQty}
+                          step="any"
+                          placeholder="0"
+                          value={returnQtys[item.id] ?? ""}
+                          onChange={(e) =>
+                            setReturnQtys((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value,
+                            }))
+                          }
+                          className="h-11 w-20 rounded-xl border border-slate-300 bg-white px-2 text-center text-xs font-extrabold text-slate-900 focus:border-amber-700"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReturnQtys((prev) => ({
+                              ...prev,
+                              [item.id]: formatQty(item.remainingQty),
+                            }))
+                          }
+                          className="min-h-11 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                        >
+                          Semua
+                        </button>
                     </div>
                   </div>
                 ))}
@@ -518,46 +556,54 @@ export function ReceiptModal({
 
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-[11px] font-bold text-slate-700">
+                  <label
+                    htmlFor="return-refund-method"
+                    className="mb-1 block text-xs font-bold text-slate-700"
+                  >
                     Metode Pengembalian Dana
                   </label>
                   <select
+                    id="return-refund-method"
                     value={refundMethod}
                     onChange={(e) =>
                       setRefundMethod(e.target.value as PaymentMethod)
                     }
-                    className="min-h-9 w-full rounded-lg border border-amber-300 bg-white px-2.5 text-xs font-bold text-slate-800 focus:border-amber-600 focus:outline-none"
+                    className="min-h-11 w-full rounded-xl border border-amber-300 bg-white px-2.5 text-xs font-bold text-slate-800 focus:border-amber-700"
                   >
                     <option value="CASH">Tunai (Kurangi Laci Shift)</option>
                     <option value="TRANSFER">Transfer Bank</option>
                     <option value="QRIS">QRIS / E-Wallet</option>
                   </select>
                 </div>
-                <div className="flex flex-col justify-center rounded-lg border border-amber-200 bg-white px-3 py-2">
-                  <span className="text-[10px] font-bold uppercase text-slate-500">
+                <div className="flex flex-col justify-center rounded-xl border border-amber-200 bg-white px-3 py-2">
+                  <span className="text-xs font-bold text-slate-600">
                     Estimasi Pengembalian
                   </span>
-                  <span className="text-sm font-extrabold text-amber-800">
+                  <span className="text-sm font-extrabold tabular-nums text-amber-900">
                     {formatRupiah(estimatedRefundPreview.amount.toFixed(2))}
                   </span>
                 </div>
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-700">
+                <label
+                  htmlFor="return-reason-input"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
                   Alasan Retur *
                 </label>
                 <input
+                  id="return-reason-input"
                   type="text"
                   value={returnReason}
                   onChange={(e) => setReturnReason(e.target.value)}
-                  placeholder="Contoh: 2 dus kemasan penyok / salah kirim varian"
-                  className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-amber-600 focus:outline-none"
+                  placeholder="Contoh: 2 dus kemasan penyok atau salah kirim varian"
+                  className="min-h-11 w-full rounded-xl border border-amber-300 bg-white px-3 text-xs text-slate-900 focus:border-amber-700"
                 />
               </div>
 
               {error && (
-                <div className="text-xs font-semibold text-red-700">
+                <div role="alert" className="text-xs font-semibold text-red-700">
                   {error}
                 </div>
               )}
@@ -569,7 +615,7 @@ export function ReceiptModal({
                     setActiveAction("NONE");
                     setError(null);
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-800 hover:bg-slate-50"
                 >
                   Batal
                 </button>
@@ -577,7 +623,7 @@ export function ReceiptModal({
                   type="button"
                   disabled={returning || estimatedRefundPreview.selectedCount === 0}
                   onClick={handlePartialReturn}
-                  className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50"
+                  className="min-h-11 rounded-xl bg-amber-700 px-4 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-50"
                 >
                   {returning ? "Memproses Retur..." : "Simpan Retur Barang"}
                 </button>
@@ -591,19 +637,23 @@ export function ReceiptModal({
               <div className="text-xs font-bold text-red-800">
                 Konfirmasi Pembatalan Transaksi (Void Penuh)
               </div>
-              <p className="text-[11px] text-red-700">
+              <p className="text-xs text-red-700">
                 Seluruh stok barang yang terjual akan dikembalikan secara
                 otomatis ke outlet {sale.storeCode}.
               </p>
+              <label htmlFor="void-reason-input" className="sr-only">
+                Alasan pembatalan transaksi
+              </label>
               <input
+                id="void-reason-input"
                 type="text"
                 value={voidReason}
                 onChange={(e) => setVoidReason(e.target.value)}
-                placeholder="Contoh: Salah input jumlah / pembeli batal"
-                className="w-full rounded-lg border border-red-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-red-500 focus:outline-none"
+                placeholder="Contoh: Salah input jumlah atau pembeli batal"
+                className="min-h-11 w-full rounded-xl border border-red-300 bg-white px-3 text-xs text-slate-900 focus:border-red-600"
               />
               {error && (
-                <div className="text-xs font-semibold text-red-700">
+                <div role="alert" className="text-xs font-semibold text-red-700">
                   {error}
                 </div>
               )}
@@ -614,7 +664,7 @@ export function ReceiptModal({
                     setActiveAction("NONE");
                     setError(null);
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-800 hover:bg-slate-50"
                 >
                   Batal
                 </button>
@@ -622,7 +672,7 @@ export function ReceiptModal({
                   type="button"
                   disabled={voiding}
                   onClick={handleVoid}
-                  className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                  className="min-h-11 rounded-xl bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
                 >
                   {voiding ? "Memproses..." : "Ya, Batalkan Transaksi"}
                 </button>
@@ -641,9 +691,9 @@ export function ReceiptModal({
                   setError(null);
                   setActiveAction("RETURN");
                 }}
-                className="flex min-h-10 items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-800 transition hover:bg-amber-100"
+                className="flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 text-xs font-bold text-amber-900 transition hover:bg-amber-100"
               >
-                <Undo2 className="h-3.5 w-3.5" />
+                <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
                 Retur Barang
               </button>
             )}
@@ -654,9 +704,9 @@ export function ReceiptModal({
                   setError(null);
                   setActiveAction("VOID");
                 }}
-                className="flex min-h-10 items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3 text-xs font-bold text-red-700 transition hover:bg-red-50"
+                className="flex min-h-11 items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3.5 text-xs font-bold text-red-700 transition hover:bg-red-50"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 Void
               </button>
             )}
@@ -665,15 +715,15 @@ export function ReceiptModal({
             <button
               type="button"
               onClick={() => window.print()}
-              className="flex min-h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-800 transition hover:bg-slate-100"
+              className="flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-800 transition hover:bg-slate-100"
             >
-              <Printer className="h-4 w-4" />
+              <Printer className="h-4 w-4" aria-hidden="true" />
               Cetak Struk
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="min-h-10 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white transition hover:bg-emerald-700"
+              className="min-h-11 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white transition hover:bg-emerald-800"
             >
               Selesai
             </button>

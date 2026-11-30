@@ -74,30 +74,48 @@ export function SalesHistoryModal({
     loadHistory(date, search);
   }, [date, loadHistory]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="sales-history-title"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-4"
+    >
       <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-              <Receipt className="h-5 w-5" />
+              <Receipt className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-slate-900">
+              <h2
+                id="sales-history-title"
+                className="text-base font-extrabold text-slate-900"
+              >
                 Riwayat Transaksi Outlet [{storeCode}]
               </h2>
-              <p className="text-xs text-slate-500">
-                Lihat detail struk, cetak ulang, atau lakukan pembatalan (void).
+              <p className="text-xs text-slate-600">
+                Lihat detail struk, cetak ulang, retur barang, atau batalkan
+                (void).
               </p>
             </div>
           </div>
           <button
             type="button"
+            aria-label="Tutup riwayat transaksi"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -144,13 +162,14 @@ export function SalesHistoryModal({
 
         {/* Filter Bar */}
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-6 py-3">
-          <div className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2">
-            <Calendar className="h-4 w-4 text-slate-500" />
+          <div className="flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3">
+            <Calendar className="h-4 w-4 text-slate-600" aria-hidden="true" />
             <input
               type="date"
+              aria-label="Filter tanggal transaksi"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="text-xs font-bold text-slate-800 focus:outline-none"
+              className="text-xs font-bold text-slate-800"
             />
           </div>
           <form
@@ -161,18 +180,22 @@ export function SalesHistoryModal({
             }}
           >
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500"
+              />
               <input
                 type="text"
+                aria-label="Cari nomor struk, kasir, atau catatan"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Cari nomor struk, kasir, atau catatan..."
-                className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pr-3 pl-9 text-xs text-slate-900 focus:border-emerald-700"
               />
             </div>
             <button
               type="submit"
-              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+              className="min-h-11 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800"
             >
               Cari
             </button>
@@ -187,7 +210,10 @@ export function SalesHistoryModal({
             </div>
           ) : sales.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 py-12 text-center">
-              <FileText className="mx-auto h-8 w-8 text-slate-400" />
+              <FileText
+                aria-hidden="true"
+                className="mx-auto h-8 w-8 text-slate-500"
+              />
               <div className="mt-2 text-sm font-bold text-slate-700">
                 Belum ada transaksi pada tanggal ini
               </div>
@@ -226,7 +252,10 @@ export function SalesHistoryModal({
                       </span>
                       {sale.hasStockShortage && sale.status !== "VOIDED" && (
                         <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                          <AlertTriangle className="h-3 w-3" />
+                          <AlertTriangle
+                            aria-hidden="true"
+                            className="h-3 w-3"
+                          />
                           Stok Minus
                         </span>
                       )}
@@ -243,7 +272,7 @@ export function SalesHistoryModal({
                       <div
                         className={`text-sm font-extrabold ${
                           sale.status === "VOIDED"
-                            ? "text-slate-400 line-through"
+                            ? "text-slate-600 line-through"
                             : "text-slate-900"
                         }`}
                       >
@@ -254,18 +283,18 @@ export function SalesHistoryModal({
                         )}
                       </div>
                       {sale.status === "PARTIAL_RETURN" && (
-                        <div className="text-[10px] font-semibold text-amber-700">
+                        <div className="text-[10px] font-semibold text-amber-800">
                           Retur -{formatRupiah(sale.returnedTotal)}
                         </div>
                       )}
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-[11px] text-slate-600">
                         Terminal {sale.deviceCode}
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => onSelectSale(sale)}
-                      className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 transition hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800"
+                      className="min-h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
                     >
                       Lihat Struk
                     </button>

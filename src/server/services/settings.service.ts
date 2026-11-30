@@ -48,6 +48,8 @@ export const settingsService = {
       stockPolicy: input.stockPolicy,
       phone: input.phone?.trim() || null,
       address: input.address?.trim() || null,
+      receiptFooter: input.receiptFooter?.trim() || null,
+      showStoreContactOnReceipt: input.showStoreContactOnReceipt ?? true,
       ipAddress,
     });
   },

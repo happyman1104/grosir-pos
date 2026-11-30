@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { WorkspaceHeader } from "@/components/layout/WorkspaceHeader";
+import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import { ShiftDrawerModal } from "@/components/pos/ShiftDrawerModal";
 import type { VerifiedAuthContext } from "@/types/auth";
 import type { CashierShiftDTO, ShiftStatus } from "@/types/shift";
@@ -109,19 +109,19 @@ export default function ShiftsPage() {
 
   if (loading || !auth) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-semibold text-slate-600">
+      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm font-semibold text-slate-700">
         Memuat data shift kasir...
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <div className="print:hidden">
-        <WorkspaceHeader auth={auth} />
-      </div>
-
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 print:hidden">
+    <WorkspaceShell auth={auth}>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-7xl space-y-6 px-4 py-6 print:hidden"
+      >
         {/* Header Halaman */}
         <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center gap-3">
@@ -466,6 +466,6 @@ export default function ShiftsPage() {
           }}
         />
       )}
-    </div>
+    </WorkspaceShell>
   );
 }

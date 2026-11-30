@@ -12,6 +12,8 @@ export interface SafeStoreInfo {
   id: string;
   code: string;
   name: string;
+  phone?: string | null;
+  address?: string | null;
   isMain: boolean;
 }
 
@@ -45,6 +47,10 @@ export interface VerifiedAuthContext {
     slug: string;
     businessType: string;
     stockPolicy: string;
+    phone?: string | null;
+    address?: string | null;
+    receiptFooter?: string | null;
+    showStoreContactOnReceipt?: boolean;
   };
   store: SafeStoreInfo;
   device: SafeDeviceInfo | null;
