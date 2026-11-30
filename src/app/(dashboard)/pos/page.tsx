@@ -6,6 +6,7 @@ import {
   Banknote,
   Barcode,
   CheckCircle2,
+  CloudOff,
   CreditCard,
   History,
   Minus,
@@ -13,6 +14,7 @@ import {
   Package,
   Plus,
   QrCode,
+  RefreshCw,
   Scale,
   Search,
   ShoppingCart,
@@ -20,6 +22,8 @@ import {
   Trash2,
   UserPlus,
   Users,
+  Wifi,
+  WifiOff,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -33,12 +37,21 @@ import {
   type FormEvent,
 } from "react";
 import { WorkspaceHeader } from "@/components/layout/WorkspaceHeader";
+import { OfflineOutboxModal } from "@/components/pos/OfflineOutboxModal";
 import { ReceiptModal } from "@/components/pos/ReceiptModal";
 import { SalesHistoryModal } from "@/components/pos/SalesHistoryModal";
 import {
   calculateCartLine,
   calculateCartTotals,
 } from "@/features/pos/calculations";
+import {
+  applyOptimisticStockDeduction,
+  buildScopeKey,
+  offlineDb,
+  type OfflineSaleQueueItem,
+} from "@/features/sync/offline-db";
+import { syncCatalogPull, syncOutboxPush } from "@/features/sync/sync-client";
+import { formatJakartaDateTime } from "@/lib/date";
 import type { VerifiedAuthContext } from "@/types/auth";
 import type { CustomerDTO } from "@/types/customer";
 import type { PaymentMethod } from "@/types/enums";
@@ -139,42 +152,180 @@ export default function PosPage() {
     text: string;
   } | null>(null);
 
-  // Modal Struk & Riwayat
+  // Modal Struk, Riwayat & Antrean Offline
   const [activeReceipt, setActiveReceipt] = useState<SaleDTO | null>(null);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [showOutboxModal, setShowOutboxModal] = useState(false);
+
+  // State Offline-First & Sinkronisasi
+  const [isOnline, setIsOnline] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [outboxItems, setOutboxItems] = useState<OfflineSaleQueueItem[]>([]);
+
+  const refreshOutbox = useCallback(async (scopeKey: string) => {
+    const items = await offlineDb.listOutbox(scopeKey);
+    setOutboxItems(items);
+  }, []);
 
   const loadWorkspaceData = useCallback(async () => {
     setLoading(true);
     try {
-      const [meRes, prodRes, custRes, salesRes] = await Promise.all([
-        fetch("/api/auth/me"),
-        fetch("/api/products"),
-        fetch("/api/customers"),
-        fetch("/api/sales?limit=1"),
-      ]);
-
-      if (!meRes.ok) {
+      const meRes = await fetch("/api/auth/me");
+      if (meRes.status === 401 || meRes.status === 403) {
         router.push("/login");
         return;
       }
+      if (!meRes.ok) {
+        throw new Error("Server auth error");
+      }
 
       const meJson = await meRes.json();
-      const prodJson = await prodRes.json();
-      const custJson = custRes.ok ? await custRes.json() : null;
-      const salesJson = salesRes.ok ? await salesRes.json() : null;
+      const verifiedAuth = meJson.data as VerifiedAuthContext;
+      setAuth(verifiedAuth);
+      setIsOnline(true);
 
-      setAuth(meJson.data);
-      setProducts(prodJson.data ?? []);
-      setCustomers(custJson?.data ?? []);
+      const scopeKey = buildScopeKey(
+        verifiedAuth.tenant.id,
+        verifiedAuth.store.id,
+      );
+
+      const [pullResult, salesRes, queued] = await Promise.all([
+        syncCatalogPull(verifiedAuth),
+        fetch("/api/sales?limit=1").catch(() => null),
+        offlineDb.listOutbox(scopeKey),
+      ]);
+
+      const salesJson =
+        salesRes && salesRes.ok ? await salesRes.json().catch(() => null) : null;
+
+      setProducts(pullResult.products);
+      setCustomers(pullResult.customers);
+      setLastSyncedAt(pullResult.lastSyncedAt);
       setTodaySummary(salesJson?.data?.summary ?? null);
+      setOutboxItems(queued);
+    } catch {
+      // Fallback mulus ke cache IndexedDB lokal saat internet/server terputus
+      setIsOnline(false);
+      const cached = await offlineDb.loadLastActiveCatalogCache();
+      if (cached) {
+        setAuth(cached.auth);
+        setProducts(cached.products);
+        setCustomers(cached.customers);
+        setLastSyncedAt(cached.lastSyncedAt);
+        const queued = await offlineDb.listOutbox(cached.scopeKey);
+        setOutboxItems(queued);
+        setFeedback({
+          type: "error",
+          text: "Mode Offline aktif: menggunakan katalog & pelanggan tersimpan lokal.",
+        });
+      }
     } finally {
       setLoading(false);
     }
   }, [router]);
 
+  const handleSyncNow = useCallback(
+    async (silent = false) => {
+      if (!auth || syncing) return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setIsOnline(false);
+        if (!silent) {
+          setFeedback({
+            type: "error",
+            text: "Perangkat masih offline. Sinkronisasi akan berjalan otomatis saat koneksi kembali.",
+          });
+        }
+        return;
+      }
+
+      const scopeKey = buildScopeKey(auth.tenant.id, auth.store.id);
+      setSyncing(true);
+      try {
+        const pushSummary = await syncOutboxPush(scopeKey);
+        const pullResult = await syncCatalogPull(auth);
+        const salesRes = await fetch("/api/sales?limit=1").catch(() => null);
+        const salesJson =
+          salesRes && salesRes.ok
+            ? await salesRes.json().catch(() => null)
+            : null;
+
+        setIsOnline(true);
+        setProducts(pullResult.products);
+        setCustomers(pullResult.customers);
+        setLastSyncedAt(pullResult.lastSyncedAt);
+        if (salesJson?.data?.summary) {
+          setTodaySummary(salesJson.data.summary);
+        }
+        await refreshOutbox(scopeKey);
+
+        if (pushSummary.attempted > 0) {
+          setFeedback({
+            type: pushSummary.rejected > 0 ? "error" : "success",
+            text:
+              pushSummary.rejected > 0
+                ? `Sinkronisasi selesai: ${pushSummary.accepted} terkirim, ${pushSummary.rejected} ditolak (cek Antrean Offline).`
+                : `${pushSummary.accepted} transaksi offline berhasil disinkronkan ke server.`,
+          });
+        } else if (!silent) {
+          setFeedback({
+            type: "success",
+            text: "Katalog produk, stok, dan pelanggan sudah tersinkron dengan server.",
+          });
+        }
+      } catch (err) {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          setIsOnline(false);
+        }
+        if (!silent) {
+          setFeedback({
+            type: "error",
+            text:
+              err instanceof Error
+                ? err.message
+                : "Sinkronisasi gagal. Periksa koneksi internet.",
+          });
+        }
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [auth, syncing, refreshOutbox],
+  );
+
   useEffect(() => {
+    if (typeof navigator !== "undefined") {
+      setIsOnline(navigator.onLine);
+    }
     loadWorkspaceData();
   }, [loadWorkspaceData]);
+
+  // Pantau status koneksi browser & auto-sync saat online kembali
+  useEffect(() => {
+    function onOnline() {
+      setIsOnline(true);
+      handleSyncNow(true);
+    }
+    function onOffline() {
+      setIsOnline(false);
+    }
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [handleSyncNow]);
+
+  // Background auto-sync tiap 60 detik bila ada antrean PENDING dan sedang online
+  useEffect(() => {
+    const hasPending = outboxItems.some((i) => i.status === "PENDING");
+    if (!isOnline || !hasPending) return;
+    const timer = window.setInterval(() => {
+      handleSyncNow(true);
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [isOnline, outboxItems, handleSyncNow]);
 
   // Shortcut Keyboard: F2 fokus ke input scan/cari
   useEffect(() => {
@@ -692,29 +843,135 @@ export default function PosPage() {
       return;
     }
 
+    const salePayload = {
+      operationId,
+      customerId: selectedCustomerId || null,
+      items: enrichedCart.map((r) => ({
+        productId: r.product.id,
+        productUnitId: r.unit.id,
+        qty: r.calc.qty.toFixed(3),
+        discountAmount: r.calc.discountAmount.toFixed(2),
+      })),
+      discountTotal: totals.discountTotal.toFixed(2),
+      taxTotal: totals.taxTotal.toFixed(2),
+      payments: payments.map((p) => ({
+        paymentMethod: p.method,
+        amount: new Decimal(p.amount).toFixed(2),
+        referenceNo: p.referenceNo.trim() || null,
+      })),
+      notes: notes.trim() || null,
+    };
+
+    const saveOfflineFallback = async () => {
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const nowJakarta = formatJakartaDateTime(now);
+      const timeTag = `${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
+      const localReceiptNumber = `OFFLINE-${auth.device!.deviceCode}-${timeTag}`;
+      const selectedCustomer = customers.find((c) => c.id === selectedCustomerId);
+
+      const previewSale: SaleDTO = {
+        id: operationId,
+        storeId: auth.store.id,
+        storeCode: auth.store.code,
+        storeName: auth.store.name,
+        deviceId: auth.device!.id,
+        deviceCode: auth.device!.deviceCode,
+        deviceName: auth.device!.deviceName,
+        cashierUserId: auth.user.id,
+        cashierName: auth.user.fullName,
+        customerId: selectedCustomer?.id ?? null,
+        customerName: selectedCustomer?.name ?? null,
+        receiptNumber: localReceiptNumber,
+        status: "COMPLETED",
+        paymentStatus: "PAID",
+        subtotal: totals.subtotal.toFixed(2),
+        discountTotal: totals.discountTotal.toFixed(2),
+        taxTotal: totals.taxTotal.toFixed(2),
+        grandTotal: totals.grandTotal.toFixed(2),
+        paidTotal: paymentSummary.totalPaid.toFixed(2),
+        changeTotal: paymentSummary.change.toFixed(2),
+        hasStockShortage: enrichedCart.some((r) => r.exceedsStock),
+        notes: notes.trim() || null,
+        soldAt: nowIso,
+        soldAtJakarta: nowJakarta,
+        items: enrichedCart.map((r, idx) => ({
+          id: `${operationId}-item-${idx}`,
+          productId: r.product.id,
+          productUnitId: r.unit.id,
+          productNameSnapshot: r.product.name,
+          skuSnapshot: r.product.sku,
+          unitNameSnapshot: r.unit.unitName,
+          factorToBaseSnapshot: r.unit.factorToBase,
+          qty: r.calc.qty.toFixed(3),
+          qtyBase: r.calc.qtyBase.toFixed(3),
+          unitPriceSnapshot: r.calc.effectiveUnitPrice.toFixed(2),
+          costPriceSnapshot: r.product.costPrice,
+          discountAmount: r.calc.discountAmount.toFixed(2),
+          lineTotal: r.calc.lineTotal.toFixed(2),
+        })),
+        payments: payments.map((p, idx) => ({
+          id: `${operationId}-pay-${idx}`,
+          paymentMethod: p.method,
+          amount: new Decimal(p.amount).toFixed(2),
+          referenceNo: p.referenceNo.trim() || null,
+          paidAt: nowIso,
+          paidAtJakarta: nowJakarta,
+        })),
+      };
+
+      const scopeKey = buildScopeKey(auth.tenant.id, auth.store.id);
+      await offlineDb.enqueueOfflineSale({
+        operationId,
+        scopeKey,
+        localReceiptNumber,
+        status: "PENDING",
+        attempts: 0,
+        lastError: null,
+        createdAt: nowIso,
+        createdAtJakarta: nowJakarta,
+        payload: salePayload,
+        previewSale,
+      });
+
+      // Kurangi stok katalog lokal secara optimistik
+      const nextProducts = applyOptimisticStockDeduction(
+        products,
+        enrichedCart.map((r) => ({
+          productId: r.product.id,
+          qtyBase: r.calc.qtyBase.toFixed(3),
+        })),
+      );
+      setProducts(nextProducts);
+      const existingCache = await offlineDb.loadCatalogCache(scopeKey);
+      if (existingCache) {
+        await offlineDb.saveCatalogCache({
+          ...existingCache,
+          products: nextProducts,
+        });
+      }
+
+      await refreshOutbox(scopeKey);
+      setActiveReceipt(previewSale);
+      resetCart();
+      setFeedback({
+        type: "success",
+        text: `Mode Offline: transaksi ${localReceiptNumber} disimpan di Antrean Offline dan akan otomatis tersinkron saat internet kembali.`,
+      });
+    };
+
     setSubmitting(true);
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setIsOnline(false);
+        await saveOfflineFallback();
+        return;
+      }
+
       const res = await fetch("/api/sales", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          operationId,
-          customerId: selectedCustomerId || null,
-          items: enrichedCart.map((r) => ({
-            productId: r.product.id,
-            productUnitId: r.unit.id,
-            qty: r.calc.qty.toFixed(3),
-            discountAmount: r.calc.discountAmount.toFixed(2),
-          })),
-          discountTotal: totals.discountTotal.toFixed(2),
-          taxTotal: totals.taxTotal.toFixed(2),
-          payments: payments.map((p) => ({
-            paymentMethod: p.method,
-            amount: new Decimal(p.amount).toFixed(2),
-            referenceNo: p.referenceNo.trim() || null,
-          })),
-          notes: notes.trim() || null,
-        }),
+        body: JSON.stringify(salePayload),
       });
 
       const json = await res.json();
@@ -727,6 +984,7 @@ export default function PosPage() {
       }
 
       const savedSale = json.data as SaleDTO;
+      setIsOnline(true);
       setActiveReceipt(savedSale);
       resetCart();
       setFeedback({
@@ -734,12 +992,18 @@ export default function PosPage() {
         text: json.message ?? `Transaksi ${savedSale.receiptNumber} berhasil.`,
       });
       // Segarkan stok katalog & ringkasan harian
-      loadWorkspaceData();
+      handleSyncNow(true);
     } catch {
-      setFeedback({
-        type: "error",
-        text: "Gagal terhubung ke server. Anda dapat mencoba kirim ulang tanpa risiko transaksi ganda.",
-      });
+      // Koneksi putus saat kirim -> simpan aman ke Antrean Offline IndexedDB
+      setIsOnline(false);
+      try {
+        await saveOfflineFallback();
+      } catch {
+        setFeedback({
+          type: "error",
+          text: "Gagal terhubung ke server dan gagal menyimpan ke penyimpanan lokal browser.",
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -783,6 +1047,56 @@ export default function PosPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {/* Status Online/Offline & Tombol Sinkron */}
+            <div
+              className={`flex min-h-10 items-center gap-2 rounded-xl border px-3 text-xs font-bold ${
+                isOnline
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : "border-amber-300 bg-amber-50 text-amber-900"
+              }`}
+              title={
+                lastSyncedAt
+                  ? `Terakhir sinkron: ${formatJakartaDateTime(lastSyncedAt)}`
+                  : "Belum tersinkron"
+              }
+            >
+              {isOnline ? (
+                <Wifi className="h-3.5 w-3.5 text-emerald-600" />
+              ) : (
+                <WifiOff className="h-3.5 w-3.5 text-amber-700" />
+              )}
+              <span>{isOnline ? "Online" : "Mode Offline"}</span>
+              {isOnline && (
+                <button
+                  type="button"
+                  disabled={syncing}
+                  onClick={() => handleSyncNow(false)}
+                  title="Sinkronkan katalog & antrean sekarang"
+                  className="ml-1 rounded-lg bg-white/80 p-1 text-emerald-700 transition hover:bg-white disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
+                  />
+                </button>
+              )}
+            </div>
+
+            {/* Tombol Antrean Offline */}
+            {outboxItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowOutboxModal(true)}
+                className={`flex min-h-10 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
+                  outboxItems.some((i) => i.status === "FAILED")
+                    ? "border-red-300 bg-red-50 text-red-700 hover:bg-red-100"
+                    : "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                }`}
+              >
+                <CloudOff className="h-4 w-4" />
+                <span>Antrean ({outboxItems.length})</span>
+              </button>
+            )}
+
             {todaySummary && (
               <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
                 <div>
@@ -803,8 +1117,9 @@ export default function PosPage() {
 
             <button
               type="button"
+              disabled={!isOnline}
               onClick={() => setShowHistoryModal(true)}
-              className="flex min-h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-800 transition hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800"
+              className="flex min-h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-800 transition hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50"
             >
               <History className="h-4 w-4" />
               Riwayat Transaksi
@@ -1492,11 +1807,40 @@ export default function PosPage() {
         <ReceiptModal
           sale={activeReceipt}
           tenantName={auth.tenant.name}
-          canVoid={canVoidRole}
+          canVoid={
+            canVoidRole && !activeReceipt.receiptNumber.startsWith("OFFLINE-")
+          }
           onClose={() => setActiveReceipt(null)}
           onVoided={(updated) => {
             setActiveReceipt(updated);
-            loadWorkspaceData();
+            handleSyncNow(true);
+          }}
+        />
+      )}
+
+      {/* Modal Antrean Transaksi Offline */}
+      {showOutboxModal && (
+        <OfflineOutboxModal
+          items={outboxItems}
+          isOnline={isOnline}
+          syncing={syncing}
+          onClose={() => setShowOutboxModal(false)}
+          onSyncNow={() => handleSyncNow(false)}
+          onRetryFailed={async (opId) => {
+            await offlineDb.updateOutboxItem(opId, {
+              status: "PENDING",
+              lastError: null,
+            });
+            await refreshOutbox(buildScopeKey(auth.tenant.id, auth.store.id));
+            await handleSyncNow(false);
+          }}
+          onRemoveItem={async (opId) => {
+            await offlineDb.removeOutboxItem(opId);
+            await refreshOutbox(buildScopeKey(auth.tenant.id, auth.store.id));
+          }}
+          onPreviewReceipt={(sale) => {
+            setShowOutboxModal(false);
+            setActiveReceipt(sale);
           }}
         />
       )}
