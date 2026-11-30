@@ -783,6 +783,10 @@ export default function ProductsPage() {
                 </div>
               )}
 
+              <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
+                1. Identitas &amp; Satuan Dasar Barang
+              </div>
+
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
@@ -876,6 +880,10 @@ export default function ProductsPage() {
                 </div>
               </div>
 
+              <div className="border-t border-slate-100 pt-3 text-xs font-extrabold uppercase tracking-wider text-emerald-700">
+                2. Harga Modal, Eceran &amp; Stok Awal
+              </div>
+
               <div className="grid items-end gap-4 sm:grid-cols-4">
                 <div>
                   <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
@@ -963,7 +971,7 @@ export default function ProductsPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">
-                      Konversi Multi-Satuan
+                      3. Konversi Multi-Satuan (Opsional)
                     </h3>
                     <p className="text-xs text-slate-600">
                       Contoh: 1 Renceng = 10 {baseUnit}, 1 Dus = 40 {baseUnit}.
@@ -1108,7 +1116,7 @@ export default function ProductsPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">
-                      Harga Grosir Bertingkat (Price Tiers)
+                      4. Harga Grosir Bertingkat (Opsional)
                     </h3>
                     <p className="text-xs text-slate-600">
                       Diskon otomatis saat pembeli membeli minimal jumlah

@@ -81,6 +81,9 @@ export default function ReportsPage() {
   const [auth, setAuth] = useState<VerifiedAuthContext | null>(null);
   const [startDate, setStartDate] = useState(() => getJakartaDateOffset(6));
   const [endDate, setEndDate] = useState(() => getJakartaDateOffset(0));
+  const [activePreset, setActivePreset] = useState<
+    "TODAY" | "7D" | "30D" | "MONTH" | "CUSTOM"
+  >("7D");
   const [scope, setScope] = useState<ReportScope>("CURRENT_STORE");
 
   const [report, setReport] = useState<SalesReportDTO | null>(null);
@@ -149,6 +152,7 @@ export default function ReportsPage() {
     if (preset === "30D") nextStart = getJakartaDateOffset(29);
     if (preset === "MONTH") nextStart = getJakartaFirstDayOfMonth();
 
+    setActivePreset(preset);
     setStartDate(nextStart);
     setEndDate(today);
     fetchReport(nextStart, today, scope);
@@ -303,7 +307,11 @@ export default function ReportsPage() {
                   key={preset.id}
                   type="button"
                   onClick={() => applyPreset(preset.id)}
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800"
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                    activePreset === preset.id
+                      ? "border-emerald-600 bg-emerald-600 text-white shadow-2xs"
+                      : "border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800"
+                  }`}
                 >
                   {preset.label}
                 </button>
@@ -326,7 +334,10 @@ export default function ReportsPage() {
                   <input
                     type="date"
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    onChange={(e) => {
+                      setStartDate(e.target.value);
+                      setActivePreset("CUSTOM");
+                    }}
                     className="text-xs font-bold text-slate-800 focus:outline-none"
                   />
                 </div>
@@ -341,7 +352,10 @@ export default function ReportsPage() {
                   <input
                     type="date"
                     value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
+                    onChange={(e) => {
+                      setEndDate(e.target.value);
+                      setActivePreset("CUSTOM");
+                    }}
                     className="text-xs font-bold text-slate-800 focus:outline-none"
                   />
                 </div>

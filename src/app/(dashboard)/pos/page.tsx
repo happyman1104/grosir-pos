@@ -1009,6 +1009,73 @@ export default function PosPage() {
     }
   }
 
+  // Auto-dismiss notifikasi sukses setelah 3.5 detik agar tidak mengganggu kasir
+  useEffect(() => {
+    if (!feedback || feedback.type !== "success") return;
+    const timer = window.setTimeout(() => {
+      setFeedback(null);
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+
+  // Auto-sync nominal pas untuk pembayaran tunggal non-tunai (QRIS / TRANSFER) saat total keranjang berubah
+  useEffect(() => {
+    setPayments((prev) => {
+      if (prev.length !== 1 || prev[0].method === "CASH") return prev;
+      const expected = totals.grandTotal.gt(0)
+        ? totals.grandTotal.toFixed(0)
+        : "";
+      if (prev[0].amount === expected) return prev;
+      return [{ ...prev[0], amount: expected }];
+    });
+  }, [totals.grandTotal]);
+
+  const checkoutDisabledReason = useMemo(() => {
+    if (!auth?.device) {
+      return "Ikat perangkat kasir di menu Perangkat terlebih dahulu.";
+    }
+    if (!canCheckoutRole) {
+      return `Peran ${auth.role} tidak memiliki akses transaksi kasir.`;
+    }
+    if (enrichedCart.length === 0) {
+      return "Klik produk di sebelah kiri atau tekan F2 untuk scan barcode.";
+    }
+    if (totals.hasStrictStockViolation) {
+      return "Ada produk melebihi stok pada mode Stok Ketat.";
+    }
+    if (!paymentSummary.isSufficient) {
+      return `Masukkan nominal bayar atau klik tombol "Uang Pas" (kurang ${formatRupiah(paymentSummary.shortfall)}).`;
+    }
+    return null;
+  }, [
+    auth?.device,
+    auth?.role,
+    canCheckoutRole,
+    enrichedCart.length,
+    totals.hasStrictStockViolation,
+    paymentSummary.isSufficient,
+    paymentSummary.shortfall,
+  ]);
+
+  const handleCheckoutRef = useRef<() => void>(() => {});
+  handleCheckoutRef.current = () => {
+    if (!submitting && !checkoutDisabledReason) {
+      void handleCheckout();
+    }
+  };
+
+  // Shortcut F9 untuk langsung proses bayar jika siap
+  useEffect(() => {
+    function onF9(e: KeyboardEvent) {
+      if (e.key === "F9") {
+        e.preventDefault();
+        handleCheckoutRef.current();
+      }
+    }
+    window.addEventListener("keydown", onF9);
+    return () => window.removeEventListener("keydown", onF9);
+  }, []);
+
   if (loading || !auth) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-semibold text-slate-600">
@@ -1162,27 +1229,32 @@ export default function PosPage() {
           </div>
         )}
 
-        {/* Notifikasi Feedback */}
-        {feedback && (
-          <div
-            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs font-bold ${
-              feedback.type === "success"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                : "border-red-200 bg-red-50 text-red-800"
-            }`}
-          >
+        {/* Notifikasi Error (inline tetap terlihat sampai ditutup) */}
+        {feedback && feedback.type === "error" && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-bold text-red-800">
             <div className="flex items-center gap-2">
-              {feedback.type === "success" ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-              ) : (
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-              )}
+              <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>{feedback.text}</span>
             </div>
             <button
               type="button"
               onClick={() => setFeedback(null)}
               className="rounded p-0.5 hover:bg-black/5"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Toast Sukses Mengambang (tidak menggeser layout kasir saat tambah item) */}
+        {feedback && feedback.type === "success" && (
+          <div className="fixed right-5 bottom-5 z-40 flex max-w-sm items-center gap-2.5 rounded-xl border border-emerald-300 bg-slate-900 px-4 py-3 text-xs font-bold text-white shadow-xl print:hidden">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            <span>{feedback.text}</span>
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              className="ml-1 rounded p-0.5 text-slate-400 hover:text-white"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -1362,7 +1434,7 @@ export default function PosPage() {
 
           {/* PANEL KANAN: KERANJANG & PEMBAYARAN */}
           <section className="lg:col-span-5">
-            <div className="sticky top-20 flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="sticky top-28 flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               {/* Header Keranjang */}
               <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
                 <div className="flex items-center gap-2">
@@ -1776,26 +1848,27 @@ export default function PosPage() {
                 />
 
                 {/* Tombol Proses Pembayaran */}
-                <button
-                  type="button"
-                  disabled={
-                    submitting ||
-                    !auth.device ||
-                    !canCheckoutRole ||
-                    enrichedCart.length === 0 ||
-                    totals.hasStrictStockViolation ||
-                    !paymentSummary.isSufficient
-                  }
-                  onClick={handleCheckout}
-                  className="flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
-                >
-                  <CheckCircle2 className="h-5 w-5" />
-                  <span>
-                    {submitting
-                      ? "Menyimpan Transaksi..."
-                      : `Bayar & Selesaikan (${formatRupiah(totals.grandTotal)})`}
-                  </span>
-                </button>
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    disabled={submitting || Boolean(checkoutDisabledReason)}
+                    onClick={handleCheckout}
+                    className="flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+                  >
+                    <CheckCircle2 className="h-5 w-5" />
+                    <span>
+                      {submitting
+                        ? "Menyimpan Transaksi..."
+                        : `Bayar & Selesaikan (${formatRupiah(totals.grandTotal)}) • F9`}
+                    </span>
+                  </button>
+
+                  {checkoutDisabledReason && (
+                    <p className="text-center text-[11px] font-semibold text-amber-700">
+                      {checkoutDisabledReason}
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
           </section>

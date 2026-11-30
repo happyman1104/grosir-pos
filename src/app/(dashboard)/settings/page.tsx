@@ -65,6 +65,24 @@ export default function SettingsPage() {
   const [auth, setAuth] = useState<VerifiedAuthContext | null>(null);
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   const [loading, setLoading] = useState(true);
+
+  function selectTab(tab: SettingsTab) {
+    setActiveTab(tab);
+    setFeedback(null);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", tab);
+      window.history.replaceState({}, "", url.toString());
+    }
+  }
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const param = new URLSearchParams(window.location.search).get("tab");
+    if (param === "profile" || param === "stores" || param === "staff") {
+      setActiveTab(param);
+    }
+  }, []);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -431,7 +449,7 @@ export default function SettingsPage() {
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6">
         {/* Header Halaman */}
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center gap-3.5">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-white shadow-xs">
               <Settings className="h-6 w-6" />
@@ -441,25 +459,33 @@ export default function SettingsPage() {
                 Pengaturan Toko, Cabang &amp; Staf
               </h1>
               <p className="mt-0.5 text-xs text-slate-500">
-                Kelola profil usaha, kebijakan stok, outlet cabang, serta hak
-                akses tim di <strong>{auth.tenant.name}</strong>.
+                Pilih salah satu tab di bawah untuk mengelola profil usaha,
+                outlet cabang, atau akun tim di{" "}
+                <strong>{auth.tenant.name}</strong>.
               </p>
             </div>
           </div>
 
-          {/* Tab Switcher */}
-          <div className="flex flex-wrap gap-1.5 rounded-xl bg-slate-100 p-1">
+          {/* Tab Switcher Utama — Lebar Penuh, Jelas & Mudah Dipindai */}
+          <div className="mt-5 grid gap-2.5 border-t border-slate-100 pt-4 sm:grid-cols-3">
             {(
               [
-                { id: "profile", label: "Profil & Kebijakan", icon: Building2 },
+                {
+                  id: "profile",
+                  label: "1. Profil & Kebijakan Toko",
+                  sub: "Nama usaha, tipe bisnis & kebijakan stok",
+                  icon: Building2,
+                },
                 {
                   id: "stores",
-                  label: `Cabang (${stores.length})`,
+                  label: `2. Cabang / Outlet (${stores.length})`,
+                  sub: "Tambah cabang, cabang utama & pindah outlet",
                   icon: Store,
                 },
                 {
                   id: "staff",
-                  label: `Staf & Peran (${staff.length})`,
+                  label: `3. Staf & Peran RBAC (${staff.length})`,
+                  sub: "Akun kasir, staf gudang, admin & reset sandi",
                   icon: ShieldCheck,
                 },
               ] as const
@@ -470,18 +496,34 @@ export default function SettingsPage() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => {
-                    setActiveTab(tab.id);
-                    setFeedback(null);
-                  }}
-                  className={`flex min-h-10 items-center gap-2 rounded-lg px-4 text-xs font-bold transition ${
+                  onClick={() => selectTab(tab.id)}
+                  className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
                     active
-                      ? "bg-white text-emerald-700 shadow-xs"
-                      : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
+                      ? "border-emerald-600 bg-emerald-50/70 shadow-2xs ring-1 ring-emerald-500/20"
+                      : "border-slate-200 bg-slate-50/60 hover:border-slate-300 hover:bg-white"
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
-                  {tab.label}
+                  <div
+                    className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                      active
+                        ? "bg-emerald-600 text-white"
+                        : "bg-white text-slate-500 shadow-2xs"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div
+                      className={`text-sm font-extrabold ${
+                        active ? "text-emerald-900" : "text-slate-900"
+                      }`}
+                    >
+                      {tab.label}
+                    </div>
+                    <div className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                      {tab.sub}
+                    </div>
+                  </div>
                 </button>
               );
             })}

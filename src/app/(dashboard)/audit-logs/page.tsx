@@ -75,6 +75,9 @@ export default function AuditLogsPage() {
   // Filter State
   const [startDate, setStartDate] = useState(() => getJakartaDateOffset(6));
   const [endDate, setEndDate] = useState(() => getJakartaDateOffset(0));
+  const [activePreset, setActivePreset] = useState<
+    "TODAY" | "7D" | "30D" | "ALL" | "CUSTOM"
+  >("7D");
   const [scope, setScope] = useState<ReportScope>("ALL_STORES");
   const [actionFilter, setActionFilter] = useState("");
   const [entityFilter, setEntityFilter] = useState("");
@@ -182,6 +185,7 @@ export default function AuditLogsPage() {
       nextEnd = today;
     }
 
+    setActivePreset(preset);
     setStartDate(nextStart);
     setEndDate(nextEnd);
     setPage(1);
@@ -318,7 +322,11 @@ export default function AuditLogsPage() {
                   key={preset.id}
                   type="button"
                   onClick={() => applyPreset(preset.id)}
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800"
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                    activePreset === preset.id
+                      ? "border-emerald-600 bg-emerald-600 text-white shadow-2xs"
+                      : "border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800"
+                  }`}
                 >
                   {preset.label}
                 </button>
@@ -363,7 +371,10 @@ export default function AuditLogsPage() {
                 type="date"
                 aria-label="Dari tanggal"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  setActivePreset("CUSTOM");
+                }}
                 className="w-full text-xs font-bold text-slate-800 focus:outline-none"
               />
             </div>
@@ -374,7 +385,10 @@ export default function AuditLogsPage() {
                 type="date"
                 aria-label="Sampai tanggal"
                 value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
+                onChange={(e) => {
+                  setEndDate(e.target.value);
+                  setActivePreset("CUSTOM");
+                }}
                 className="w-full text-xs font-bold text-slate-800 focus:outline-none"
               />
             </div>
