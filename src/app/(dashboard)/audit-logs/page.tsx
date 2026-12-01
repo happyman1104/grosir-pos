@@ -260,19 +260,19 @@ export default function AuditLogsPage() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto max-w-7xl space-y-5 px-4 py-6"
+        className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-5 sm:px-4 sm:py-6"
       >
         {/* Header */}
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-white shadow-xs">
-              <ClipboardList className="h-6 w-6" />
+        <section className="flex flex-col gap-3.5 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-900 text-white shadow-xs sm:h-12 sm:w-12">
+              <ClipboardList className="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
-            <div>
-              <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
+            <div className="min-w-0">
+              <h1 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
                 Audit Log &amp; Jejak Aktivitas
               </h1>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                 Pantau transaksi, pembatalan (void), mutasi stok, perubahan
                 staf/cabang, login, dan ekspor laporan pada{" "}
                 <strong>{auth.tenant.name}</strong>.
@@ -280,10 +280,10 @@ export default function AuditLogsPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             {data && (
-              <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700">
-                <ShieldCheck className="h-4 w-4 text-emerald-600" />
+              <div className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-surface-muted px-3.5 text-xs font-bold text-slate-800 sm:flex-none">
+                <ShieldCheck className="h-4 w-4 text-emerald-700" />
                 <span>{data.totalCount.toLocaleString("id-ID")} catatan</span>
               </div>
             )}
@@ -301,7 +301,7 @@ export default function AuditLogsPage() {
                   page,
                 })
               }
-              className="flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
+              className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50 sm:flex-none"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
@@ -312,9 +312,9 @@ export default function AuditLogsPage() {
         </section>
 
         {/* Filter Bar */}
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-1.5">
+        <section className="space-y-3 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
               {(
                 [
                   { id: "TODAY", label: "Hari Ini" },
@@ -327,10 +327,11 @@ export default function AuditLogsPage() {
                   key={preset.id}
                   type="button"
                   onClick={() => applyPreset(preset.id)}
-                  className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                  aria-pressed={activePreset === preset.id}
+                  className={`min-h-10 rounded-xl border px-3 text-xs font-bold transition ${
                     activePreset === preset.id
-                      ? "border-emerald-600 bg-emerald-600 text-white shadow-2xs"
-                      : "border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800"
+                      ? "border-emerald-700 bg-emerald-700 text-white shadow-2xs"
+                      : "border-slate-200 bg-surface-muted text-slate-700 hover:border-emerald-600 hover:bg-emerald-50 hover:text-emerald-900"
                   }`}
                 >
                   {preset.label}
@@ -338,7 +339,7 @@ export default function AuditLogsPage() {
               ))}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="w-full sm:w-auto">
               <select
                 aria-label="Cakupan cabang"
                 value={scope}
@@ -356,7 +357,7 @@ export default function AuditLogsPage() {
                     page: 1,
                   });
                 }}
-                className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 focus:border-emerald-600 focus:outline-none"
+                className="min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/20 sm:w-auto"
               >
                 <option value="ALL_STORES">Semua Cabang</option>
                 <option value="CURRENT_STORE">
@@ -368,10 +369,10 @@ export default function AuditLogsPage() {
 
           <form
             onSubmit={applyFilterSubmit}
-            className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-12"
+            className="grid grid-cols-2 gap-2.5 lg:grid-cols-12"
           >
-            <div className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 lg:col-span-2">
-              <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <div className="flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 focus-within:border-emerald-700 focus-within:ring-2 focus-within:ring-emerald-700/20 lg:col-span-2">
+              <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-500" />
               <input
                 type="date"
                 aria-label="Dari tanggal"
@@ -380,12 +381,12 @@ export default function AuditLogsPage() {
                   setStartDate(e.target.value);
                   setActivePreset("CUSTOM");
                 }}
-                className="w-full text-xs font-bold text-slate-800 focus:outline-none"
+                className="w-full min-w-0 bg-transparent text-xs font-bold text-slate-800 outline-none"
               />
             </div>
 
-            <div className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 lg:col-span-2">
-              <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <div className="flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 focus-within:border-emerald-700 focus-within:ring-2 focus-within:ring-emerald-700/20 lg:col-span-2">
+              <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-500" />
               <input
                 type="date"
                 aria-label="Sampai tanggal"
@@ -394,7 +395,7 @@ export default function AuditLogsPage() {
                   setEndDate(e.target.value);
                   setActivePreset("CUSTOM");
                 }}
-                className="w-full text-xs font-bold text-slate-800 focus:outline-none"
+                className="w-full min-w-0 bg-transparent text-xs font-bold text-slate-800 outline-none"
               />
             </div>
 
@@ -402,7 +403,7 @@ export default function AuditLogsPage() {
               aria-label="Filter aksi"
               value={actionFilter}
               onChange={(e) => setActionFilter(e.target.value)}
-              className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 focus:border-emerald-600 focus:outline-none lg:col-span-2"
+              className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/20 lg:col-span-2"
             >
               <option value="">Semua Aksi</option>
               {(data?.availableActions ?? []).map((act) => (
@@ -416,7 +417,7 @@ export default function AuditLogsPage() {
               aria-label="Filter entitas"
               value={entityFilter}
               onChange={(e) => setEntityFilter(e.target.value)}
-              className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 focus:border-emerald-600 focus:outline-none lg:col-span-2"
+              className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/20 lg:col-span-2"
             >
               <option value="">Semua Entitas</option>
               {(data?.availableEntityTypes ?? []).map((ent) => (
@@ -426,21 +427,22 @@ export default function AuditLogsPage() {
               ))}
             </select>
 
-            <div className="relative lg:col-span-3">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <div className="relative col-span-2 lg:col-span-3">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
               <input
                 type="text"
+                aria-label="Cari catatan audit"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Cari user, struk, metadata, IP..."
-                className="min-h-10 w-full rounded-xl border border-slate-300 bg-slate-50 pr-3 pl-9 text-xs text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none"
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-surface-muted/60 pr-3 pl-9 text-xs text-slate-900 placeholder:text-slate-500 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 lg:min-h-10"
               />
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="min-h-10 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-50 lg:col-span-1"
+              className="col-span-2 min-h-11 rounded-xl bg-emerald-900 px-4 text-xs font-bold text-white transition hover:bg-emerald-800 disabled:opacity-50 lg:col-span-1 lg:min-h-10"
             >
               Filter
             </button>
@@ -448,125 +450,198 @@ export default function AuditLogsPage() {
         </section>
 
         {error && (
-          <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700">
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800"
+          >
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        {/* Tabel Audit Log */}
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-          <div className="overflow-x-auto">
-            {loading && !data ? (
-              <div className="py-12 text-center text-sm text-slate-500">
-                Memuat catatan audit...
+        {/* Daftar Audit Log: Kartu Responsif (HP/Tablet) & Tabel (Desktop) */}
+        <section className="overflow-hidden rounded-2xl border border-canvas-border bg-white shadow-2xs">
+          {loading && !data ? (
+            <div className="py-12 text-center text-sm text-slate-600">
+              Memuat catatan audit...
+            </div>
+          ) : !data || data.items.length === 0 ? (
+            <div className="px-4 py-14 text-center">
+              <ClipboardList className="mx-auto h-9 w-9 text-slate-500" />
+              <div className="mt-2 text-sm font-extrabold text-slate-800">
+                Tidak Ada Catatan Audit
               </div>
-            ) : !data || data.items.length === 0 ? (
-              <div className="py-14 text-center">
-                <ClipboardList className="mx-auto h-9 w-9 text-slate-300" />
-                <div className="mt-2 text-sm font-extrabold text-slate-700">
-                  Tidak Ada Catatan Audit
-                </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  Ubah rentang tanggal atau kriteria filter untuk melihat
-                  aktivitas lainnya.
-                </p>
-              </div>
-            ) : (
-              <table className="w-full min-w-225 border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                    <th className="px-4 py-3">Waktu (WIB)</th>
-                    <th className="px-4 py-3">Aksi &amp; Entitas</th>
-                    <th className="px-4 py-3">Pelaku</th>
-                    <th className="px-4 py-3">Cabang / Terminal</th>
-                    <th className="px-4 py-3">Ringkasan Detail</th>
-                    <th className="px-4 py-3 text-right">Metadata</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {data.items.map((log) => (
-                    <tr
-                      key={log.id}
-                      className="transition hover:bg-slate-50/80"
-                    >
-                      <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] text-slate-700">
-                        {log.createdAtJakarta}
-                      </td>
-                      <td className="px-4 py-3">
+              <p className="mt-1 text-xs text-slate-600">
+                Ubah rentang tanggal atau kriteria filter untuk melihat aktivitas
+                lainnya.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Mode HP & Tablet (< lg): Kartu Jejak Aktivitas */}
+              <div className="grid gap-3 p-4 sm:grid-cols-2 lg:hidden">
+                {data.items.map((log) => (
+                  <article
+                    key={log.id}
+                    className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-surface-muted/50 p-3.5 text-xs"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <span
                           className={`inline-flex rounded-md px-2 py-0.5 font-mono text-[10px] font-extrabold ${getActionBadgeStyle(log.action)}`}
                         >
                           {log.action}
                         </span>
-                        <div className="mt-1 text-[11px] font-semibold text-slate-500">
-                          {log.entityType}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
+                        <span className="font-mono text-[10px] font-semibold text-slate-600">
+                          {log.createdAtJakarta}
+                        </span>
+                      </div>
+
+                      <div className="space-y-0.5">
                         <div className="font-bold text-slate-900">
-                          {log.actorName ?? "Sistem"}
+                          {log.actorName ?? "Sistem"}{" "}
+                          <span className="font-normal text-slate-600">
+                            ({log.entityType})
+                          </span>
                         </div>
                         {log.actorEmail && (
-                          <div className="text-[11px] text-slate-500">
+                          <div className="truncate text-[11px] text-slate-600">
                             {log.actorEmail}
                           </div>
                         )}
-                      </td>
-                      <td className="px-4 py-3 text-slate-700">
-                        {log.storeCode ? (
-                          <div className="font-bold">
-                            [{log.storeCode}] {log.storeName}
-                          </div>
-                        ) : (
-                          <div className="text-slate-400">Level Tenant</div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-600">
+                        <span className="font-semibold text-slate-800">
+                          {log.storeCode
+                            ? `[${log.storeCode}] ${log.storeName}`
+                            : "Level Tenant"}
+                        </span>
+                        {log.deviceCode && (
+                          <span className="inline-flex items-center gap-1">
+                            <MonitorSmartphone className="h-3 w-3" />
+                            {log.deviceCode}
+                          </span>
                         )}
-                        <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-500">
-                          {log.deviceCode && (
-                            <span className="inline-flex items-center gap-1">
-                              <MonitorSmartphone className="h-3 w-3" />
-                              {log.deviceCode}
-                            </span>
-                          )}
-                          {log.ipAddress && <span>IP: {log.ipAddress}</span>}
-                        </div>
-                      </td>
-                      <td className="max-w-xs px-4 py-3 text-slate-600">
-                        <div className="line-clamp-2 font-mono text-[11px]">
+                        {log.ipAddress && <span>IP: {log.ipAddress}</span>}
+                      </div>
+
+                      <div className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 font-mono text-[11px] text-slate-700">
+                        <div className="line-clamp-2 break-all">
                           {summarizeMetadata(log.metadata)}
                         </div>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedLog(log)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800"
-                        >
-                          <Code2 className="h-3.5 w-3.5" />
-                          Detail
-                        </button>
-                      </td>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLog(log)}
+                      className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-900"
+                    >
+                      <Code2 className="h-3.5 w-3.5" />
+                      Lihat Detail Metadata
+                    </button>
+                  </article>
+                ))}
+              </div>
+
+              {/* Mode Desktop (lg+): Tabel Penuh */}
+              <div className="hidden overflow-x-auto lg:block">
+                <table className="w-full min-w-225 border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-surface-muted text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                      <th className="px-4 py-3">Waktu (WIB)</th>
+                      <th className="px-4 py-3">Aksi &amp; Entitas</th>
+                      <th className="px-4 py-3">Pelaku</th>
+                      <th className="px-4 py-3">Cabang / Terminal</th>
+                      <th className="px-4 py-3">Ringkasan Detail</th>
+                      <th className="px-4 py-3 text-right">Metadata</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.items.map((log) => (
+                      <tr
+                        key={log.id}
+                        className="transition hover:bg-slate-50/80"
+                      >
+                        <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] text-slate-700">
+                          {log.createdAtJakarta}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-flex rounded-md px-2 py-0.5 font-mono text-[10px] font-extrabold ${getActionBadgeStyle(log.action)}`}
+                          >
+                            {log.action}
+                          </span>
+                          <div className="mt-1 text-[11px] font-semibold text-slate-600">
+                            {log.entityType}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-bold text-slate-900">
+                            {log.actorName ?? "Sistem"}
+                          </div>
+                          {log.actorEmail && (
+                            <div className="text-[11px] text-slate-600">
+                              {log.actorEmail}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-slate-700">
+                          {log.storeCode ? (
+                            <div className="font-bold">
+                              [{log.storeCode}] {log.storeName}
+                            </div>
+                          ) : (
+                            <div className="text-slate-500">Level Tenant</div>
+                          )}
+                          <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-600">
+                            {log.deviceCode && (
+                              <span className="inline-flex items-center gap-1">
+                                <MonitorSmartphone className="h-3 w-3" />
+                                {log.deviceCode}
+                              </span>
+                            )}
+                            {log.ipAddress && <span>IP: {log.ipAddress}</span>}
+                          </div>
+                        </td>
+                        <td className="max-w-xs px-4 py-3 text-slate-600">
+                          <div className="line-clamp-2 font-mono text-[11px]">
+                            {summarizeMetadata(log.metadata)}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedLog(log)}
+                            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-900"
+                          >
+                            <Code2 className="h-3.5 w-3.5" />
+                            Detail
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
 
           {/* Pagination Footer */}
           {data && data.totalCount > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs">
-              <span className="font-semibold text-slate-600">
+            <div className="flex flex-col gap-3 border-t border-slate-200 bg-surface-muted px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+              <span className="font-semibold text-slate-700">
                 Halaman <strong>{data.page}</strong> dari{" "}
                 <strong>{data.totalPages}</strong> ({data.totalCount} total
                 aktivitas)
               </span>
-              <div className="flex items-center gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
                 <button
                   type="button"
                   disabled={data.page <= 1 || loading}
                   onClick={() => goToPage(data.page - 1)}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                  className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-3 font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 sm:min-h-9 sm:rounded-lg"
                 >
                   <ChevronLeft className="h-4 w-4" />
                   Sebelumnya
@@ -575,7 +650,7 @@ export default function AuditLogsPage() {
                   type="button"
                   disabled={data.page >= data.totalPages || loading}
                   onClick={() => goToPage(data.page + 1)}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                  className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-3 font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 sm:min-h-9 sm:rounded-lg"
                 >
                   Berikutnya
                   <ChevronRight className="h-4 w-4" />
@@ -588,16 +663,22 @@ export default function AuditLogsPage() {
 
       {/* Modal Detail Audit Log */}
       {selectedLog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-              <div className="flex items-center gap-2">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="audit-detail-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 sm:items-center sm:p-4"
+        >
+          <div className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 sm:px-5">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <span
+                  id="audit-detail-title"
                   className={`rounded-md px-2 py-0.5 font-mono text-xs font-extrabold ${getActionBadgeStyle(selectedLog.action)}`}
                 >
                   {selectedLog.action}
                 </span>
-                <span className="text-xs font-bold text-slate-500">
+                <span className="text-xs font-bold text-slate-600">
                   {selectedLog.entityType}
                 </span>
               </div>
@@ -605,16 +686,16 @@ export default function AuditLogsPage() {
                 type="button"
                 aria-label="Tutup detail"
                 onClick={() => setSelectedLog(null)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                className="flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="space-y-3 overflow-y-auto p-5 text-xs">
-              <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+            <div className="space-y-3 overflow-y-auto p-4 text-xs sm:p-5">
+              <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-surface-muted p-3.5 sm:grid-cols-2">
                 <div>
-                  <div className="text-[10px] font-bold uppercase text-slate-500">
+                  <div className="text-[10px] font-bold uppercase text-slate-600">
                     Waktu (WIB)
                   </div>
                   <div className="mt-0.5 font-mono font-bold text-slate-900">
@@ -622,7 +703,7 @@ export default function AuditLogsPage() {
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] font-bold uppercase text-slate-500">
+                  <div className="text-[10px] font-bold uppercase text-slate-600">
                     Pelaku
                   </div>
                   <div className="mt-0.5 font-bold text-slate-900">
@@ -630,41 +711,44 @@ export default function AuditLogsPage() {
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] font-bold uppercase text-slate-500">
+                  <div className="text-[10px] font-bold uppercase text-slate-600">
                     Cabang &amp; Terminal
                   </div>
                   <div className="mt-0.5 font-semibold text-slate-800">
                     {selectedLog.storeCode
                       ? `[${selectedLog.storeCode}] ${selectedLog.storeName}`
                       : "Level Tenant"}
-                    {selectedLog.deviceCode ? ` • ${selectedLog.deviceCode}` : ""}
+                    {selectedLog.deviceCode
+                      ? ` • ${selectedLog.deviceCode}`
+                      : ""}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] font-bold uppercase text-slate-500">
+                  <div className="text-[10px] font-bold uppercase text-slate-600">
                     IP Address / Entity ID
                   </div>
                   <div className="mt-0.5 truncate font-mono text-[11px] text-slate-700">
-                    {selectedLog.ipAddress ?? "-"} / {selectedLog.entityId ?? "-"}
+                    {selectedLog.ipAddress ?? "-"} /{" "}
+                    {selectedLog.entityId ?? "-"}
                   </div>
                 </div>
               </div>
 
               <div>
-                <div className="mb-1.5 text-[11px] font-extrabold uppercase text-slate-500">
+                <div className="mb-1.5 text-[11px] font-extrabold uppercase text-slate-600">
                   Payload Metadata JSON
                 </div>
-                <pre className="max-h-72 overflow-auto rounded-xl bg-slate-900 p-4 font-mono text-xs text-emerald-300">
+                <pre className="max-h-72 overflow-auto rounded-xl bg-slate-900 p-3.5 font-mono text-xs text-emerald-300 sm:p-4">
                   {JSON.stringify(selectedLog.metadata ?? {}, null, 2)}
                 </pre>
               </div>
             </div>
 
-            <div className="flex justify-end border-t border-slate-200 bg-slate-50 px-5 py-3">
+            <div className="flex justify-end border-t border-slate-200 bg-surface-muted px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-5">
               <button
                 type="button"
                 onClick={() => setSelectedLog(null)}
-                className="min-h-9 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800"
+                className="min-h-11 w-full rounded-xl bg-emerald-900 px-4 text-xs font-bold text-white hover:bg-emerald-800 sm:min-h-9 sm:w-auto"
               >
                 Tutup
               </button>

@@ -1,0 +1,8 @@
+-- AlterTable
+ALTER TABLE `tenants`
+  ADD COLUMN `tagline` VARCHAR(150) NULL,
+  ADD COLUMN `ownerName` VARCHAR(150) NULL,
+  ADD COLUMN `taxId` VARCHAR(50) NULL,
+  ADD COLUMN `email` VARCHAR(150) NULL,
+  ADD COLUMN `city` VARCHAR(100) NULL,
+  ADD COLUMN `operatingHours` VARCHAR(120) NULL;

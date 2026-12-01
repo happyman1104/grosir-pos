@@ -243,19 +243,19 @@ export default function CustomersPage() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto max-w-7xl space-y-6 px-4 py-6"
+        className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
       >
         {/* Header Halaman */}
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-xs">
-              <Users className="h-6 w-6" />
+        <section className="flex flex-col gap-3.5 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-700 text-white shadow-xs sm:h-12 sm:w-12">
+              <Users className="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
-            <div>
-              <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
+            <div className="min-w-0">
+              <h1 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
                 Data Pelanggan &amp; Member
               </h1>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                 Kelola direktori pelanggan tetap, kontak WhatsApp, dan pantau
                 riwayat belanja di <strong>{auth.tenant.name}</strong>.
               </p>
@@ -266,7 +266,7 @@ export default function CustomersPage() {
             <button
               type="button"
               onClick={openCreateModal}
-              className="flex min-h-11 items-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700"
+              className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-800 sm:w-auto"
             >
               <UserPlus className="h-4 w-4" />
               Tambah Pelanggan
@@ -275,54 +275,54 @@ export default function CustomersPage() {
         </section>
 
         {/* Statistik Ringkas */}
-        <section className="grid gap-4 sm:grid-cols-3">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+        <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
+          <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
                 Pelanggan Aktif
               </span>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+              <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 sm:flex">
                 <Users className="h-5 w-5" />
               </div>
             </div>
-            <div className="mt-3 text-3xl font-extrabold text-slate-900">
+            <div className="mt-2 text-2xl font-extrabold tabular-nums text-slate-900 sm:mt-3 sm:text-3xl">
               {stats.activeCount}
             </div>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 truncate text-[11px] text-slate-600 sm:text-xs">
               Terdaftar pada {auth.tenant.name}
             </p>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
                 Kontak WhatsApp
               </span>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+              <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700 sm:flex">
                 <MessageCircle className="h-5 w-5" />
               </div>
             </div>
-            <div className="mt-3 text-3xl font-extrabold text-slate-900">
+            <div className="mt-2 text-2xl font-extrabold tabular-nums text-slate-900 sm:mt-3 sm:text-3xl">
               {stats.withWhatsapp}
             </div>
-            <p className="mt-1 text-xs text-slate-500">
-              Pelanggan memiliki nomor WhatsApp aktif
+            <p className="mt-1 text-[11px] text-slate-600 sm:text-xs">
+              Memiliki nomor WhatsApp aktif
             </p>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          <div className="col-span-2 min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:col-span-1 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
                 Akumulasi Belanja Member
               </span>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+              <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-800 sm:flex">
                 <ShoppingBag className="h-5 w-5" />
               </div>
             </div>
-            <div className="mt-3 text-2xl font-extrabold text-emerald-700">
+            <div className="mt-2 truncate text-xl font-extrabold tabular-nums text-emerald-800 sm:mt-3 sm:text-2xl">
               {formatRupiah(stats.totalMemberSpent)}
             </div>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-[11px] text-slate-600 sm:text-xs">
               Total transaksi selesai dari daftar pelanggan
             </p>
           </div>
@@ -331,9 +331,10 @@ export default function CustomersPage() {
         {/* Feedback Banner */}
         {feedback && (
           <div
+            role="status"
             className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-bold ${
               feedback.type === "success"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
                 : "border-red-200 bg-red-50 text-red-800"
             }`}
           >
@@ -348,7 +349,8 @@ export default function CustomersPage() {
             <button
               type="button"
               onClick={() => setFeedback(null)}
-              className="rounded p-0.5 hover:bg-black/5"
+              aria-label="Tutup notifikasi"
+              className="rounded p-1 hover:bg-black/5"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -356,25 +358,26 @@ export default function CustomersPage() {
         )}
 
         {/* Toolbar Pencarian & Filter */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <section className="rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <form
               onSubmit={handleSearchSubmit}
               className="flex flex-1 flex-wrap items-center gap-2"
             >
-              <div className="relative min-w-60 flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <div className="relative w-full min-w-0 sm:min-w-60 sm:flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
                 <input
                   type="text"
+                  aria-label="Cari pelanggan"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Cari nama pelanggan, kode, nomor WA, atau alamat..."
-                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-4 pl-10 text-sm text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-surface-muted/60 pr-4 pl-10 text-sm text-slate-900 placeholder:text-slate-500 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20"
                 />
               </div>
               <button
                 type="submit"
-                className="min-h-11 rounded-xl bg-slate-900 px-5 text-xs font-bold text-white transition hover:bg-slate-800"
+                className="min-h-11 flex-1 rounded-xl bg-emerald-900 px-5 text-xs font-bold text-white transition hover:bg-emerald-800 sm:flex-none"
               >
                 Cari
               </button>
@@ -385,37 +388,37 @@ export default function CustomersPage() {
                     setSearch("");
                     loadData("", includeInactive);
                   }}
-                  className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50 sm:flex-none"
                 >
                   Reset
                 </button>
               )}
             </form>
 
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
+            <label className="flex min-h-10 cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
               <input
                 type="checkbox"
                 checked={includeInactive}
                 onChange={(e) => setIncludeInactive(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                className="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-700"
               />
               Tampilkan nonaktif
             </label>
           </div>
 
-          {/* Daftar Pelanggan */}
+          {/* Daftar Pelanggan: Kartu Responsif (HP/Tablet) & Tabel (Desktop) */}
           <div className="mt-4">
             {loading ? (
-              <div className="py-12 text-center text-sm text-slate-500">
+              <div className="py-12 text-center text-sm text-slate-600">
                 Memuat daftar pelanggan...
               </div>
             ) : customers.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 py-14 text-center">
-                <Users className="mx-auto h-10 w-10 text-slate-300" />
+              <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-14 text-center">
+                <Users className="mx-auto h-10 w-10 text-slate-500" />
                 <div className="mt-3 text-sm font-extrabold text-slate-800">
                   Belum Ada Data Pelanggan
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-slate-600">
                   Tambahkan pelanggan warung, agen, atau pembeli tetap agar
                   riwayat belanjanya tercatat rapi di kasir POS.
                 </p>
@@ -423,7 +426,7 @@ export default function CustomersPage() {
                   <button
                     type="button"
                     onClick={openCreateModal}
-                    className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700"
+                    className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white hover:bg-emerald-800"
                   >
                     <UserPlus className="h-4 w-4" />
                     Tambah Pelanggan Pertama
@@ -431,47 +434,49 @@ export default function CustomersPage() {
                 )}
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-185 border-collapse text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                      <th className="px-3 py-3">Pelanggan</th>
-                      <th className="px-3 py-3">Kontak &amp; Alamat</th>
-                      <th className="px-3 py-3 text-right">Transaksi</th>
-                      <th className="px-3 py-3 text-right">Total Belanja</th>
-                      <th className="px-3 py-3">Status</th>
-                      <th className="px-3 py-3 text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {customers.map((customer) => {
-                      const waHref = customer.phoneWhatsapp
-                        ? buildWhatsappHref(customer.phoneWhatsapp)
-                        : null;
-                      return (
-                        <tr
-                          key={customer.id}
-                          className="transition hover:bg-slate-50/80"
-                        >
-                          <td className="px-3 py-3.5 align-top">
-                            <div className="font-extrabold text-slate-900">
-                              {customer.name}
+              <>
+                {/* Mode HP & Tablet (< lg): Kartu Pelanggan */}
+                <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
+                  {customers.map((customer) => {
+                    const waHref = customer.phoneWhatsapp
+                      ? buildWhatsappHref(customer.phoneWhatsapp)
+                      : null;
+                    return (
+                      <article
+                        key={customer.id}
+                        className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-surface-muted/50 p-3.5"
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h2 className="truncate text-sm font-extrabold text-slate-900">
+                                {customer.name}
+                              </h2>
+                              <div className="mt-0.5 font-mono text-[11px] font-semibold text-slate-600">
+                                {customer.code}
+                              </div>
                             </div>
-                            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-500">
-                              {customer.code}
-                            </div>
-                          </td>
+                            <span
+                              className={`inline-flex shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                                customer.isActive
+                                  ? "bg-emerald-100 text-emerald-900"
+                                  : "bg-slate-200 text-slate-700"
+                              }`}
+                            >
+                              {customer.isActive ? "Aktif" : "Nonaktif"}
+                            </span>
+                          </div>
 
-                          <td className="px-3 py-3.5 align-top text-xs text-slate-600">
+                          <div className="space-y-1 text-xs text-slate-700">
                             {customer.phoneWhatsapp ? (
                               <div className="flex items-center gap-1.5">
-                                <MessageCircle className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                                <MessageCircle className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
                                 {waHref ? (
                                   <a
                                     href={waHref}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="font-bold text-emerald-700 hover:underline"
+                                    className="font-bold text-emerald-800 underline decoration-emerald-700/40 underline-offset-2"
                                   >
                                     {customer.phoneWhatsapp}
                                   </a>
@@ -482,75 +487,195 @@ export default function CustomersPage() {
                                 )}
                               </div>
                             ) : (
-                              <span className="text-slate-400">
-                                Belum ada WhatsApp
-                              </span>
+                              <div className="text-[11px] text-slate-500">
+                                Belum ada nomor WhatsApp
+                              </div>
                             )}
+
                             {customer.address && (
-                              <div className="mt-1 flex items-start gap-1.5 text-slate-500">
-                                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-                                <span className="line-clamp-2 max-w-xs">
+                              <div className="flex items-start gap-1.5 text-[11px] text-slate-600">
+                                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
+                                <span className="line-clamp-2">
                                   {customer.address}
                                 </span>
                               </div>
                             )}
-                          </td>
+                          </div>
 
-                          <td className="px-3 py-3.5 text-right align-top">
-                            <div className="font-extrabold text-slate-900">
-                              {customer.totalTransactions}x
-                            </div>
-                            {customer.lastPurchaseAtJakarta && (
-                              <div className="mt-0.5 text-[10px] text-slate-500">
-                                Terakhir: {customer.lastPurchaseAtJakarta}
+                          <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
+                            <div>
+                              <div className="text-[10px] font-bold uppercase text-slate-600">
+                                Transaksi
                               </div>
-                            )}
-                          </td>
-
-                          <td className="px-3 py-3.5 text-right align-top font-extrabold text-emerald-700">
-                            {formatRupiah(customer.totalSpent)}
-                          </td>
-
-                          <td className="px-3 py-3.5 align-top">
-                            <span
-                              className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
-                                customer.isActive
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-slate-200 text-slate-600"
-                              }`}
-                            >
-                              {customer.isActive ? "Aktif" : "Nonaktif"}
-                            </span>
-                          </td>
-
-                          <td className="px-3 py-3.5 text-right align-top">
-                            <div className="flex justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => openHistoryModal(customer.id)}
-                                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 transition hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800"
-                              >
-                                <History className="h-3.5 w-3.5" />
-                                Riwayat
-                              </button>
-                              {canManage && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEditModal(customer)}
-                                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                  Edit
-                                </button>
+                              <div className="mt-0.5 font-extrabold tabular-nums text-slate-900">
+                                {customer.totalTransactions}x
+                              </div>
+                              {customer.lastPurchaseAtJakarta && (
+                                <div className="mt-0.5 truncate text-[10px] text-slate-600">
+                                  {customer.lastPurchaseAtJakarta}
+                                </div>
                               )}
                             </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                            <div>
+                              <div className="text-[10px] font-bold uppercase text-slate-600">
+                                Total Belanja
+                              </div>
+                              <div className="mt-0.5 font-extrabold tabular-nums text-emerald-800">
+                                {formatRupiah(customer.totalSpent)}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openHistoryModal(customer.id)}
+                            className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-900 ${
+                              !canManage ? "col-span-2" : ""
+                            }`}
+                          >
+                            <History className="h-3.5 w-3.5" />
+                            Riwayat
+                          </button>
+                          {canManage && (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(customer)}
+                              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white transition hover:bg-emerald-800"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              Edit
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {/* Mode Desktop (lg+): Tabel Penuh */}
+                <div className="hidden overflow-x-auto lg:block">
+                  <table className="w-full min-w-185 border-collapse text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                        <th className="px-3 py-3">Pelanggan</th>
+                        <th className="px-3 py-3">Kontak &amp; Alamat</th>
+                        <th className="px-3 py-3 text-right">Transaksi</th>
+                        <th className="px-3 py-3 text-right">Total Belanja</th>
+                        <th className="px-3 py-3">Status</th>
+                        <th className="px-3 py-3 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {customers.map((customer) => {
+                        const waHref = customer.phoneWhatsapp
+                          ? buildWhatsappHref(customer.phoneWhatsapp)
+                          : null;
+                        return (
+                          <tr
+                            key={customer.id}
+                            className="transition hover:bg-slate-50/80"
+                          >
+                            <td className="px-3 py-3.5 align-top">
+                              <div className="font-extrabold text-slate-900">
+                                {customer.name}
+                              </div>
+                              <div className="mt-0.5 font-mono text-xs font-semibold text-slate-600">
+                                {customer.code}
+                              </div>
+                            </td>
+
+                            <td className="px-3 py-3.5 align-top text-xs text-slate-600">
+                              {customer.phoneWhatsapp ? (
+                                <div className="flex items-center gap-1.5">
+                                  <MessageCircle className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                                  {waHref ? (
+                                    <a
+                                      href={waHref}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="font-bold text-emerald-800 hover:underline"
+                                    >
+                                      {customer.phoneWhatsapp}
+                                    </a>
+                                  ) : (
+                                    <span className="font-semibold">
+                                      {customer.phoneWhatsapp}
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-slate-500">
+                                  Belum ada WhatsApp
+                                </span>
+                              )}
+                              {customer.address && (
+                                <div className="mt-1 flex items-start gap-1.5 text-slate-600">
+                                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
+                                  <span className="line-clamp-2 max-w-xs">
+                                    {customer.address}
+                                  </span>
+                                </div>
+                              )}
+                            </td>
+
+                            <td className="px-3 py-3.5 text-right align-top">
+                              <div className="font-extrabold tabular-nums text-slate-900">
+                                {customer.totalTransactions}x
+                              </div>
+                              {customer.lastPurchaseAtJakarta && (
+                                <div className="mt-0.5 text-[10px] text-slate-600">
+                                  Terakhir: {customer.lastPurchaseAtJakarta}
+                                </div>
+                              )}
+                            </td>
+
+                            <td className="px-3 py-3.5 text-right align-top font-extrabold tabular-nums text-emerald-800">
+                              {formatRupiah(customer.totalSpent)}
+                            </td>
+
+                            <td className="px-3 py-3.5 align-top">
+                              <span
+                                className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                                  customer.isActive
+                                    ? "bg-emerald-100 text-emerald-900"
+                                    : "bg-slate-200 text-slate-700"
+                                }`}
+                              >
+                                {customer.isActive ? "Aktif" : "Nonaktif"}
+                              </span>
+                            </td>
+
+                            <td className="px-3 py-3.5 text-right align-top">
+                              <div className="flex justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openHistoryModal(customer.id)}
+                                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-900"
+                                >
+                                  <History className="h-3.5 w-3.5" />
+                                  Riwayat
+                                </button>
+                                {canManage && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditModal(customer)}
+                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                    Edit
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         </section>
@@ -558,101 +683,134 @@ export default function CustomersPage() {
 
       {/* MODAL TAMBAH / EDIT PELANGGAN */}
       {showFormModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-              <h2 className="text-base font-extrabold text-slate-900">
-                {editingCustomer ? "Edit Data Pelanggan" : "Tambah Pelanggan Baru"}
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="customer-form-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 sm:items-center sm:p-4"
+        >
+          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 sm:px-6">
+              <h2
+                id="customer-form-title"
+                className="text-base font-extrabold text-slate-900"
+              >
+                {editingCustomer
+                  ? "Edit Data Pelanggan"
+                  : "Tambah Pelanggan Baru"}
               </h2>
               <button
                 type="button"
                 onClick={() => setShowFormModal(false)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                aria-label="Tutup modal pelanggan"
+                className="flex min-h-10 min-w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveCustomer} className="space-y-4 p-6">
+            <form
+              onSubmit={handleSaveCustomer}
+              className="space-y-4 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-6"
+            >
               {formError && (
-                <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-bold text-red-700">
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-bold text-red-800"
+                >
                   {formError}
                 </div>
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
+                <label
+                  htmlFor="customer-code"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
                   Kode Pelanggan{" "}
                   {!editingCustomer && (
-                    <span className="font-normal text-slate-400">
+                    <span className="font-normal text-slate-500">
                       (opsional, otomatis CUST-0001 jika kosong)
                     </span>
                   )}
                 </label>
                 <input
+                  id="customer-code"
                   type="text"
                   value={code}
                   onChange={(e) => setCode(e.target.value.toUpperCase())}
                   required={Boolean(editingCustomer)}
                   placeholder="Contoh: CUST-0001 atau WRG-BUDI"
-                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/20"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
+                <label
+                  htmlFor="customer-name"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
                   Nama Pelanggan / Nama Warung *
                 </label>
                 <input
+                  id="customer-name"
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   required
                   minLength={2}
                   placeholder="Contoh: Warung Bu Siti / Pak Hendra"
-                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/20"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
+                <label
+                  htmlFor="customer-wa"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
                   Nomor WhatsApp (opsional)
                 </label>
                 <input
+                  id="customer-wa"
                   type="text"
                   value={phoneWhatsapp}
                   onChange={(e) => setPhoneWhatsapp(e.target.value)}
                   placeholder="Contoh: 081234567890"
-                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/20"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
+                <label
+                  htmlFor="customer-address"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
                   Alamat (opsional)
                 </label>
                 <textarea
+                  id="customer-address"
                   rows={3}
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   placeholder="Alamat pengiriman atau lokasi warung pelanggan..."
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/20"
                 />
               </div>
 
               {editingCustomer && (
-                <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs font-bold text-slate-800">
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-surface-muted px-3.5 py-3 text-xs font-bold text-slate-800">
                   <input
                     type="checkbox"
                     checked={isActive}
                     onChange={(e) => setIsActive(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+                    className="h-4 w-4 rounded border-slate-300 text-emerald-700"
                   />
                   Pelanggan aktif (muncul di pilihan kasir POS)
                 </label>
               )}
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
                 <button
                   type="button"
                   onClick={() => setShowFormModal(false)}
@@ -663,7 +821,7 @@ export default function CustomersPage() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-11 rounded-xl bg-emerald-600 px-5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+                  className="min-h-11 rounded-xl bg-emerald-700 px-5 text-xs font-bold text-white shadow-xs hover:bg-emerald-800 disabled:opacity-50"
                 >
                   {saving
                     ? "Menyimpan..."
@@ -679,19 +837,27 @@ export default function CustomersPage() {
 
       {/* MODAL RIWAYAT BELANJA PELANGGAN */}
       {showHistoryModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="customer-history-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 sm:items-center sm:p-4"
+        >
+          <div className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3.5 sm:px-6 sm:py-4">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800">
                   <Receipt className="h-5 w-5" />
                 </div>
-                <div>
-                  <h2 className="text-base font-extrabold text-slate-900">
+                <div className="min-w-0">
+                  <h2
+                    id="customer-history-title"
+                    className="text-base font-extrabold text-slate-900"
+                  >
                     Riwayat Belanja Pelanggan
                   </h2>
                   {historyDetail && (
-                    <p className="text-xs text-slate-500">
+                    <p className="truncate text-xs text-slate-600">
                       [{historyDetail.code}]{" "}
                       <strong>{historyDetail.name}</strong>
                       {historyDetail.phoneWhatsapp
@@ -704,44 +870,45 @@ export default function CustomersPage() {
               <button
                 type="button"
                 onClick={() => setShowHistoryModal(false)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                aria-label="Tutup riwayat belanja"
+                className="flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             {loadingHistory ? (
-              <div className="py-16 text-center text-sm text-slate-500">
+              <div className="py-16 text-center text-sm text-slate-600">
                 Memuat riwayat belanja...
               </div>
             ) : !historyDetail ? (
-              <div className="py-16 text-center text-sm text-red-600">
+              <div className="py-16 text-center text-sm text-red-700">
                 Gagal memuat detail pelanggan.
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-3 border-b border-slate-200 bg-slate-50 px-6 py-4">
+                <div className="grid grid-cols-2 gap-2.5 border-b border-slate-200 bg-surface-muted px-4 py-3.5 sm:gap-3 sm:px-6 sm:py-4">
                   <div className="rounded-xl border border-slate-200 bg-white p-3">
-                    <div className="text-[11px] font-bold uppercase text-slate-500">
-                      Total Transaksi Selesai
+                    <div className="text-[11px] font-bold uppercase text-slate-600">
+                      Total Transaksi
                     </div>
-                    <div className="mt-1 text-lg font-extrabold text-slate-900">
+                    <div className="mt-1 text-base font-extrabold tabular-nums text-slate-900 sm:text-lg">
                       {historyDetail.totalTransactions} transaksi
                     </div>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-white p-3">
-                    <div className="text-[11px] font-bold uppercase text-slate-500">
-                      Akumulasi Nilai Belanja
+                    <div className="text-[11px] font-bold uppercase text-slate-600">
+                      Akumulasi Belanja
                     </div>
-                    <div className="mt-1 text-lg font-extrabold text-emerald-700">
+                    <div className="mt-1 truncate text-base font-extrabold tabular-nums text-emerald-800 sm:text-lg">
                       {formatRupiah(historyDetail.totalSpent)}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto px-6 py-4">
+                <div className="flex-1 overflow-y-auto px-4 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6">
                   {historyDetail.recentSales.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-slate-300 py-12 text-center text-xs font-semibold text-slate-500">
+                    <div className="rounded-2xl border border-dashed border-slate-300 py-12 text-center text-xs font-semibold text-slate-600">
                       Pelanggan ini belum memiliki riwayat transaksi di kasir
                       POS.
                     </div>
@@ -750,27 +917,27 @@ export default function CustomersPage() {
                       {historyDetail.recentSales.map((sale) => (
                         <div
                           key={sale.id}
-                          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 ${
+                          className={`flex flex-col gap-2 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
                             sale.status === "VOIDED"
                               ? "border-red-200 bg-red-50/40"
                               : "border-slate-200 bg-white"
                           }`}
                         >
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-mono text-xs font-extrabold text-slate-900">
                                 {sale.receiptNumber}
                               </span>
                               <span
                                 className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
                                   sale.status === "VOIDED"
-                                    ? "bg-red-100 text-red-700"
-                                    : "bg-emerald-100 text-emerald-800"
+                                    ? "bg-red-100 text-red-800"
+                                    : "bg-emerald-100 text-emerald-900"
                                 }`}
                               >
                                 {sale.status}
                               </span>
-                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
                                 [{sale.storeCode}] {sale.storeName}
                               </span>
                             </div>
@@ -783,10 +950,10 @@ export default function CustomersPage() {
                           </div>
 
                           <div
-                            className={`text-sm font-extrabold ${
+                            className={`shrink-0 text-sm font-extrabold tabular-nums ${
                               sale.status === "VOIDED"
-                                ? "text-slate-400 line-through"
-                                : "text-emerald-700"
+                                ? "text-slate-500 line-through"
+                                : "text-emerald-800"
                             }`}
                           >
                             {formatRupiah(sale.grandTotal)}

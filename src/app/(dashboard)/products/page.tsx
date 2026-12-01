@@ -506,22 +506,25 @@ export default function ProductsPage() {
   const canTransferStock = auth.canSwitchStore && otherStores.length > 0;
 
   const inputClass =
-    "min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none disabled:bg-slate-100 disabled:text-slate-700";
+    "min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-900 placeholder:text-slate-500 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/20 disabled:bg-slate-100 disabled:text-slate-700";
 
   return (
     <WorkspaceShell auth={auth}>
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto max-w-7xl space-y-6 px-4 py-6"
+        className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-5 sm:px-4 sm:py-6"
       >
         {/* Header Halaman */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-              Katalog Produk &amp; Stok — [{auth.store.code}] {auth.store.name}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
+              Katalog Produk &amp; Stok{" "}
+              <span className="text-emerald-800">
+                [{auth.store.code}] {auth.store.name}
+              </span>
             </h1>
-            <p className="mt-1 text-sm text-slate-600">
+            <p className="mt-1 text-xs leading-relaxed text-slate-600 sm:text-sm">
               Kelola multi-satuan (Pcs/Renceng/Dus/Kg), harga grosir bertingkat,
               dan kartu stok cabang aktif.
             </p>
@@ -531,7 +534,7 @@ export default function ProductsPage() {
             <button
               type="button"
               onClick={openCreateModal}
-              className="flex min-h-12 items-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700"
+              className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-800 active:scale-[0.99] sm:min-h-12 sm:w-auto"
             >
               <Plus className="h-4 w-4" />
               <span>Tambah Produk Baru</span>
@@ -539,26 +542,27 @@ export default function ProductsPage() {
           )}
         </div>
 
-        {/* Kartu Ringkasan Katalog */}
-        <div className="grid gap-3 sm:grid-cols-3">
+        {/* Kartu Ringkasan Katalog (kompak 3 kolom di HP agar daftar produk langsung terlihat) */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
           <button
             type="button"
             onClick={() => setQuickFilter("ALL")}
-            className={`flex items-center justify-between rounded-2xl border p-4 text-left transition ${
+            aria-pressed={quickFilter === "ALL"}
+            className={`flex min-h-14 flex-col justify-between rounded-2xl border p-3 text-left transition active:scale-[0.99] sm:flex-row sm:items-center sm:p-4 ${
               quickFilter === "ALL"
-                ? "border-emerald-500 bg-emerald-50/60 shadow-2xs"
-                : "border-slate-200 bg-white hover:border-slate-300"
+                ? "border-emerald-700 bg-emerald-50 shadow-2xs"
+                : "border-canvas-border bg-white hover:border-slate-300"
             }`}
           >
-            <div>
-              <div className="text-xs font-bold uppercase text-slate-500">
-                Semua Produk
+            <div className="min-w-0">
+              <div className="truncate text-[11px] font-bold uppercase tracking-wide text-slate-600 sm:text-xs">
+                Semua
               </div>
-              <div className="mt-1 text-2xl font-extrabold text-slate-900">
+              <div className="mt-0.5 text-xl font-extrabold tabular-nums text-slate-900 sm:mt-1 sm:text-2xl">
                 {stats.total}
               </div>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+            <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800 sm:flex">
               <Package className="h-5 w-5" />
             </div>
           </button>
@@ -566,21 +570,22 @@ export default function ProductsPage() {
           <button
             type="button"
             onClick={() => setQuickFilter("LOW_STOCK")}
-            className={`flex items-center justify-between rounded-2xl border p-4 text-left transition ${
+            aria-pressed={quickFilter === "LOW_STOCK"}
+            className={`flex min-h-14 flex-col justify-between rounded-2xl border p-3 text-left transition active:scale-[0.99] sm:flex-row sm:items-center sm:p-4 ${
               quickFilter === "LOW_STOCK"
-                ? "border-amber-500 bg-amber-50/60 shadow-2xs"
-                : "border-slate-200 bg-white hover:border-slate-300"
+                ? "border-amber-600 bg-amber-50 shadow-2xs"
+                : "border-canvas-border bg-white hover:border-slate-300"
             }`}
           >
-            <div>
-              <div className="text-xs font-bold uppercase text-slate-500">
-                Stok Menipis / Minus
+            <div className="min-w-0">
+              <div className="truncate text-[11px] font-bold uppercase tracking-wide text-slate-600 sm:text-xs">
+                Stok Minim
               </div>
-              <div className="mt-1 text-2xl font-extrabold text-amber-700">
+              <div className="mt-0.5 text-xl font-extrabold tabular-nums text-amber-800 sm:mt-1 sm:text-2xl">
                 {stats.lowStock}
               </div>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+            <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800 sm:flex">
               <AlertTriangle className="h-5 w-5" />
             </div>
           </button>
@@ -588,21 +593,22 @@ export default function ProductsPage() {
           <button
             type="button"
             onClick={() => setQuickFilter("WEIGHABLE")}
-            className={`flex items-center justify-between rounded-2xl border p-4 text-left transition ${
+            aria-pressed={quickFilter === "WEIGHABLE"}
+            className={`flex min-h-14 flex-col justify-between rounded-2xl border p-3 text-left transition active:scale-[0.99] sm:flex-row sm:items-center sm:p-4 ${
               quickFilter === "WEIGHABLE"
-                ? "border-purple-500 bg-purple-50/60 shadow-2xs"
-                : "border-slate-200 bg-white hover:border-slate-300"
+                ? "border-purple-600 bg-purple-50 shadow-2xs"
+                : "border-canvas-border bg-white hover:border-slate-300"
             }`}
           >
-            <div>
-              <div className="text-xs font-bold uppercase text-slate-500">
-                Barang Timbangan
+            <div className="min-w-0">
+              <div className="truncate text-[11px] font-bold uppercase tracking-wide text-slate-600 sm:text-xs">
+                Timbangan
               </div>
-              <div className="mt-1 text-2xl font-extrabold text-purple-700">
+              <div className="mt-0.5 text-xl font-extrabold tabular-nums text-purple-800 sm:mt-1 sm:text-2xl">
                 {stats.weighable}
               </div>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-100 text-purple-700">
+            <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-100 text-purple-800 sm:flex">
               <Scale className="h-5 w-5" />
             </div>
           </button>
@@ -610,10 +616,11 @@ export default function ProductsPage() {
 
         {feedback && (
           <div
-            className={`rounded-xl border p-4 text-sm font-semibold ${
+            role="status"
+            className={`rounded-xl border p-3.5 text-sm font-semibold sm:p-4 ${
               feedback.type === "success"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                : "border-red-200 bg-red-50 text-red-700"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                : "border-red-200 bg-red-50 text-red-800"
             }`}
           >
             {feedback.text}
@@ -626,31 +633,35 @@ export default function ProductsPage() {
             e.preventDefault();
             fetchAll(search);
           }}
-          className="flex gap-3"
+          className="flex gap-2 sm:gap-3"
         >
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <label htmlFor="product-search-input" className="sr-only">
+              Cari produk berdasarkan nama, SKU, barcode, atau kategori
+            </label>
             <input
+              id="product-search-input"
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama barang, SKU, barcode produk/dus, atau kategori..."
-              className="min-h-12 w-full rounded-xl border border-slate-300 bg-white pr-4 pl-11 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none"
+              placeholder="Cari nama barang, SKU, barcode, atau kategori..."
+              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pr-3.5 pl-10 text-sm font-medium text-slate-900 placeholder:text-slate-500 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/20 sm:min-h-12"
             />
           </div>
           <button
             type="submit"
-            className="min-h-12 rounded-xl border border-slate-300 bg-white px-6 text-sm font-bold text-slate-800 transition hover:bg-slate-100"
+            className="min-h-11 shrink-0 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800 transition hover:bg-slate-100 active:scale-[0.99] sm:min-h-12 sm:px-6"
           >
             Cari
           </button>
         </form>
 
-        {/* Tabel Produk atau Empty State Visual */}
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-2xs">
-          {filteredProducts.length === 0 ? (
-            <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
+        {/* Daftar Produk: Kartu Responsif (HP 1 kolom, Tablet 2 kolom) & Tabel Penuh (Desktop lg+) */}
+        {filteredProducts.length === 0 ? (
+          <div className="rounded-2xl border border-canvas-border bg-white shadow-2xs">
+            <div className="flex flex-col items-center justify-center px-6 py-14 text-center sm:py-16">
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
                 <PackagePlus className="h-8 w-8" />
               </div>
               <h3 className="mt-4 text-base font-bold text-slate-900">
@@ -658,203 +669,399 @@ export default function ProductsPage() {
                   ? "Belum Ada Produk Terdaftar"
                   : "Tidak Ada Produk yang Cocok dengan Filter"}
               </h3>
-              <p className="mt-1 max-w-md text-sm text-slate-500">
+              <p className="mt-1 max-w-md text-sm text-slate-600">
                 {products.length === 0
                   ? "Mulai tambahkan barang dagangan pertama Anda lengkap dengan satuan eceran, renceng, atau dus beserta harga grosirnya."
-                  : "Coba ubah kata kunci pencarian atau pilih tab Semua Produk."}
+                  : "Coba ubah kata kunci pencarian atau pilih filter Semua."}
               </p>
               {canManageCatalog && products.length === 0 && (
                 <button
                   type="button"
                   onClick={openCreateModal}
-                  className="mt-5 flex min-h-11 items-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700"
+                  className="mt-5 flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-800"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Tambah Produk Pertama</span>
                 </button>
               )}
             </div>
-          ) : (
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-bold uppercase tracking-wider text-slate-600">
-                  <th className="px-4 py-3.5">SKU / Barcode</th>
-                  <th className="px-4 py-3.5">Nama Barang</th>
-                  <th className="px-4 py-3.5">Satuan &amp; Harga</th>
-                  <th className="px-4 py-3.5">Grosir Tier</th>
-                  <th className="px-4 py-3.5">Stok ({auth.store.code})</th>
-                  <th className="px-4 py-3.5 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {filteredProducts.map((p) => {
-                  const qtyOnHand = Number(p.stockBalance?.qtyOnHand ?? "0");
-                  const minAlert = Number(p.minStockAlert);
-                  const isLowStock = qtyOnHand <= minAlert;
-                  const isShortage =
-                    p.stockBalance?.hasShortage || qtyOnHand < 0;
+          </div>
+        ) : (
+          <>
+            {/* Mode HP & Tablet (< lg): Kartu Vertikal 1 Kolom di HP, 2 Kolom di Tablet (tanpa geser kanan-kiri) */}
+            <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
+              {filteredProducts.map((p) => {
+                const qtyOnHand = Number(p.stockBalance?.qtyOnHand ?? "0");
+                const minAlert = Number(p.minStockAlert);
+                const isLowStock = qtyOnHand <= minAlert;
+                const isShortage =
+                  p.stockBalance?.hasShortage || qtyOnHand < 0;
 
-                  return (
-                    <tr key={p.id} className="transition hover:bg-slate-50/80">
-                      <td className="px-4 py-4 align-top">
-                        <div className="font-mono text-xs font-bold text-slate-900">
-                          {p.sku}
+                return (
+                  <article
+                    key={p.id}
+                    className="flex min-w-0 flex-col justify-between rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs"
+                  >
+                    <div className="space-y-3">
+                      {/* Baris Atas: Nama, Kategori, SKU & Badge Stok */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <h2 className="text-sm font-extrabold leading-snug text-slate-900">
+                            {p.name}
+                          </h2>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+                              {p.category}
+                            </span>
+                            <span className="font-mono text-[11px] font-bold text-slate-600">
+                              {p.sku}
+                            </span>
+                            {p.isWeighable && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-purple-50 px-2 py-0.5 text-[11px] font-bold text-purple-800">
+                                <Scale className="h-3 w-3" />
+                                Timbangan
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+                            <span>Modal: {formatRupiah(p.costPrice)}</span>
+                            {p.barcode && (
+                              <span className="truncate font-mono">
+                                BC: {p.barcode}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <div className="mt-0.5 font-mono text-xs text-slate-500">
-                          {p.barcode || "-"}
-                        </div>
-                        {p.isWeighable && (
-                          <span className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-purple-50 px-2 py-0.5 text-[11px] font-bold text-purple-700">
-                            <Scale className="h-3 w-3" />
-                            Timbangan
-                          </span>
-                        )}
-                      </td>
 
-                      <td className="px-4 py-4 align-top">
-                        <div className="font-bold text-slate-900">{p.name}</div>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                          <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
-                            {p.category}
-                          </span>
-                          <span>Modal: {formatRupiah(p.costPrice)}</span>
+                        <div className="shrink-0 text-right">
+                          <div
+                            className={`rounded-xl px-2.5 py-1.5 text-xs font-extrabold tabular-nums ${
+                              isShortage
+                                ? "bg-red-50 text-red-700"
+                                : isLowStock
+                                  ? "bg-amber-50 text-amber-800"
+                                  : "bg-emerald-50 text-emerald-800"
+                            }`}
+                          >
+                            {qtyOnHand} {p.baseUnit}
+                          </div>
+                          {isShortage && (
+                            <div className="mt-1 text-[10px] font-extrabold text-red-700">
+                              SHORTAGE
+                            </div>
+                          )}
+                          {!isShortage && isLowStock && (
+                            <div className="mt-1 text-[10px] font-bold text-amber-800">
+                              Stok Minim
+                            </div>
+                          )}
                         </div>
-                      </td>
+                      </div>
 
-                      <td className="px-4 py-4 align-top">
-                        <div className="space-y-1.5">
+                      {/* Satuan & Harga Jual */}
+                      <div className="rounded-xl border border-slate-200/80 bg-surface-muted/70 p-2.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                          Satuan &amp; Harga Jual
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
                           {p.units.map((u) => (
                             <div
                               key={u.id}
-                              className="flex items-center gap-1.5 text-xs"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs"
                             >
-                              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-bold text-slate-800">
-                                {u.unitName} (x{Number(u.factorToBase)})
+                              <span className="font-bold text-slate-700">
+                                {u.unitName}
+                                {Number(u.factorToBase) > 1
+                                  ? ` (x${Number(u.factorToBase)})`
+                                  : ""}
                               </span>
-                              <span className="font-bold text-slate-900">
+                              <span className="font-extrabold tabular-nums text-emerald-800">
                                 {formatRupiah(u.sellPrice)}
                               </span>
                             </div>
                           ))}
                         </div>
-                      </td>
 
-                      <td className="px-4 py-4 align-top">
-                        {p.priceTiers.length === 0 ? (
-                          <span className="text-xs text-slate-400">-</span>
-                        ) : (
-                          <div className="space-y-1.5">
-                            {p.priceTiers.map((t) => {
-                              const uName =
-                                p.units.find((u) => u.id === t.productUnitId)
-                                  ?.unitName ?? p.baseUnit;
-                              return (
-                                <div
-                                  key={t.id}
-                                  className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs text-amber-900"
-                                >
-                                  &ge; {Number(t.minQty)} {uName}:{" "}
-                                  <strong>{formatRupiah(t.price)}</strong>
-                                </div>
-                              );
-                            })}
+                        {p.priceTiers.length > 0 && (
+                          <div className="mt-2 border-t border-slate-200/80 pt-2">
+                            <div className="text-[11px] font-bold uppercase tracking-wide text-amber-900">
+                              Harga Grosir
+                            </div>
+                            <div className="mt-1 flex flex-wrap gap-1.5">
+                              {p.priceTiers.map((t) => {
+                                const uName =
+                                  p.units.find(
+                                    (u) => u.id === t.productUnitId,
+                                  )?.unitName ?? p.baseUnit;
+                                return (
+                                  <span
+                                    key={t.id}
+                                    className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] text-amber-900"
+                                  >
+                                    &ge; {Number(t.minQty)} {uName}:{" "}
+                                    <strong className="tabular-nums">
+                                      {formatRupiah(t.price)}
+                                    </strong>
+                                  </span>
+                                );
+                              })}
+                            </div>
                           </div>
                         )}
-                      </td>
+                      </div>
+                    </div>
 
-                      <td className="px-4 py-4 align-top">
-                        <div
-                          className={`text-sm font-extrabold ${
-                            isShortage
-                              ? "text-red-600"
-                              : isLowStock
-                                ? "text-amber-600"
-                                : "text-emerald-700"
-                          }`}
+                    {/* Tombol Aksi Mobile (target sentuh min 44px & renggang) */}
+                    <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3">
+                      {canManageCatalog && (
+                        <button
+                          type="button"
+                          onClick={() => openAdjustModal(p)}
+                          className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white transition hover:bg-emerald-800 active:scale-[0.99]"
                         >
-                          {qtyOnHand} {p.baseUnit}
-                        </div>
-                        {isShortage && (
-                          <span className="mt-1 inline-block rounded-md bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700">
-                            STOCK SHORTAGE
-                          </span>
-                        )}
-                        {!isShortage && isLowStock && (
-                          <span className="mt-1 inline-block rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
-                            Stok Menipis
-                          </span>
-                        )}
-                      </td>
+                          <SlidersHorizontal className="h-3.5 w-3.5" />
+                          <span>Mutasi Stok</span>
+                        </button>
+                      )}
 
-                      <td className="px-4 py-4 text-right align-top">
-                        <div className="flex flex-wrap justify-end gap-2">
-                          {canManageCatalog && (
-                            <button
-                              type="button"
-                              onClick={() => openAdjustModal(p)}
-                              className="flex min-h-10 items-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white transition hover:bg-emerald-700"
-                            >
-                              <SlidersHorizontal className="h-3.5 w-3.5" />
-                              <span>Stok</span>
-                            </button>
+                      {canManageCatalog && (
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(p)}
+                          className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 transition hover:bg-slate-100 active:scale-[0.99]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span>Edit Produk</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => openLedgerModal(p)}
+                        className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-100 active:scale-[0.99] ${
+                          !canTransferStock && canManageCatalog
+                            ? "col-span-2"
+                            : !canManageCatalog && !canTransferStock
+                              ? "col-span-2"
+                              : ""
+                        }`}
+                      >
+                        <History className="h-3.5 w-3.5" />
+                        <span>Kartu Stok</span>
+                      </button>
+
+                      {canTransferStock && (
+                        <button
+                          type="button"
+                          onClick={() => openTransferModal(p)}
+                          className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-900 transition hover:bg-blue-100 active:scale-[0.99]"
+                        >
+                          <ArrowLeftRight className="h-3.5 w-3.5" />
+                          <span>Transfer</span>
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* Mode Desktop (lg+): Tabel Penuh */}
+            <div className="hidden overflow-x-auto rounded-2xl border border-canvas-border bg-white shadow-2xs lg:block">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-surface-muted text-xs font-bold uppercase tracking-wider text-slate-700">
+                    <th className="px-4 py-3.5">SKU / Barcode</th>
+                    <th className="px-4 py-3.5">Nama Barang</th>
+                    <th className="px-4 py-3.5">Satuan &amp; Harga</th>
+                    <th className="px-4 py-3.5">Grosir Tier</th>
+                    <th className="px-4 py-3.5">Stok ({auth.store.code})</th>
+                    <th className="px-4 py-3.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredProducts.map((p) => {
+                    const qtyOnHand = Number(p.stockBalance?.qtyOnHand ?? "0");
+                    const minAlert = Number(p.minStockAlert);
+                    const isLowStock = qtyOnHand <= minAlert;
+                    const isShortage =
+                      p.stockBalance?.hasShortage || qtyOnHand < 0;
+
+                    return (
+                      <tr key={p.id} className="transition hover:bg-slate-50/80">
+                        <td className="px-4 py-4 align-top">
+                          <div className="font-mono text-xs font-bold text-slate-900">
+                            {p.sku}
+                          </div>
+                          <div className="mt-0.5 font-mono text-xs text-slate-600">
+                            {p.barcode || "-"}
+                          </div>
+                          {p.isWeighable && (
+                            <span className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-purple-50 px-2 py-0.5 text-[11px] font-bold text-purple-800">
+                              <Scale className="h-3 w-3" />
+                              Timbangan
+                            </span>
                           )}
+                        </td>
 
-                          {canTransferStock && (
-                            <button
-                              type="button"
-                              onClick={() => openTransferModal(p)}
-                              title="Transfer stok ke cabang lain"
-                              className="flex min-h-10 items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-800 transition hover:bg-blue-100"
-                            >
-                              <ArrowLeftRight className="h-3.5 w-3.5" />
-                              <span>Transfer</span>
-                            </button>
+                        <td className="px-4 py-4 align-top">
+                          <div className="font-bold text-slate-900">
+                            {p.name}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+                              {p.category}
+                            </span>
+                            <span>Modal: {formatRupiah(p.costPrice)}</span>
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-4 align-top">
+                          <div className="space-y-1.5">
+                            {p.units.map((u) => (
+                              <div
+                                key={u.id}
+                                className="flex items-center gap-1.5 text-xs"
+                              >
+                                <span className="rounded-md bg-slate-100 px-2 py-0.5 font-bold text-slate-800">
+                                  {u.unitName} (x{Number(u.factorToBase)})
+                                </span>
+                                <span className="font-bold tabular-nums text-slate-900">
+                                  {formatRupiah(u.sellPrice)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-4 align-top">
+                          {p.priceTiers.length === 0 ? (
+                            <span className="text-xs text-slate-500">-</span>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {p.priceTiers.map((t) => {
+                                const uName =
+                                  p.units.find(
+                                    (u) => u.id === t.productUnitId,
+                                  )?.unitName ?? p.baseUnit;
+                                return (
+                                  <div
+                                    key={t.id}
+                                    className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs text-amber-900"
+                                  >
+                                    &ge; {Number(t.minQty)} {uName}:{" "}
+                                    <strong className="tabular-nums">
+                                      {formatRupiah(t.price)}
+                                    </strong>
+                                  </div>
+                                );
+                              })}
+                            </div>
                           )}
+                        </td>
 
-                          <button
-                            type="button"
-                            onClick={() => openLedgerModal(p)}
-                            className="flex min-h-10 items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+                        <td className="px-4 py-4 align-top">
+                          <div
+                            className={`text-sm font-extrabold tabular-nums ${
+                              isShortage
+                                ? "text-red-700"
+                                : isLowStock
+                                  ? "text-amber-800"
+                                  : "text-emerald-800"
+                            }`}
                           >
-                            <History className="h-3.5 w-3.5" />
-                            <span>Kartu</span>
-                          </button>
+                            {qtyOnHand} {p.baseUnit}
+                          </div>
+                          {isShortage && (
+                            <span className="mt-1 inline-block rounded-md bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-800">
+                              STOCK SHORTAGE
+                            </span>
+                          )}
+                          {!isShortage && isLowStock && (
+                            <span className="mt-1 inline-block rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                              Stok Menipis
+                            </span>
+                          )}
+                        </td>
 
-                          {canManageCatalog && (
+                        <td className="px-4 py-4 text-right align-top">
+                          <div className="flex flex-wrap justify-end gap-2">
+                            {canManageCatalog && (
+                              <button
+                                type="button"
+                                onClick={() => openAdjustModal(p)}
+                                className="flex min-h-10 items-center gap-1 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white transition hover:bg-emerald-800"
+                              >
+                                <SlidersHorizontal className="h-3.5 w-3.5" />
+                                <span>Stok</span>
+                              </button>
+                            )}
+
+                            {canTransferStock && (
+                              <button
+                                type="button"
+                                onClick={() => openTransferModal(p)}
+                                title="Transfer stok ke cabang lain"
+                                className="flex min-h-10 items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-900 transition hover:bg-blue-100"
+                              >
+                                <ArrowLeftRight className="h-3.5 w-3.5" />
+                                <span>Transfer</span>
+                              </button>
+                            )}
+
                             <button
                               type="button"
-                              onClick={() => openEditModal(p)}
-                              className="flex min-h-10 items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 transition hover:bg-slate-100"
+                              onClick={() => openLedgerModal(p)}
+                              className="flex min-h-10 items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
                             >
-                              <Pencil className="h-3.5 w-3.5" />
-                              <span>Edit</span>
+                              <History className="h-3.5 w-3.5" />
+                              <span>Kartu</span>
                             </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
+
+                            {canManageCatalog && (
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(p)}
+                                className="flex min-h-10 items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 transition hover:bg-slate-100"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                <span>Edit</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </main>
 
       {/* ===================================================================== */}
       {/* MODAL 1: TAMBAH / EDIT PRODUK MULTI-SATUAN & HARGA GROSIR             */}
       {/* ===================================================================== */}
       {showProductModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-2xs">
-          <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white text-slate-900 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
-              <h2 className="text-lg font-extrabold text-slate-900">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="product-modal-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-0 sm:items-center sm:p-4"
+        >
+          <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl bg-white text-slate-900 shadow-2xl sm:rounded-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6 sm:py-4">
+              <h2
+                id="product-modal-title"
+                className="text-base font-extrabold text-slate-900 sm:text-lg"
+              >
                 {editingProduct ? "Edit Produk" : "Tambah Produk Baru"}
               </h2>
               <button
                 type="button"
                 onClick={() => setShowProductModal(false)}
-                className="min-h-10 rounded-xl px-3 text-sm font-bold text-slate-600 hover:bg-slate-100"
+                className="min-h-11 rounded-xl px-3.5 text-sm font-bold text-slate-700 hover:bg-slate-100"
               >
                 Tutup
               </button>
@@ -863,22 +1070,22 @@ export default function ProductsPage() {
             <form
               id="product-form"
               onSubmit={handleSaveProduct}
-              className="flex-1 space-y-5 overflow-y-auto px-6 py-5"
+              className="flex-1 space-y-5 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5"
             >
               {productModalError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700"
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800"
                 >
                   {productModalError}
                 </div>
               )}
 
-              <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
                 1. Identitas &amp; Satuan Dasar Barang
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-3.5 sm:grid-cols-3 sm:gap-4">
                 <div>
                   <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
                     SKU *
@@ -920,7 +1127,7 @@ export default function ProductsPage() {
                 </div>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-3.5 sm:grid-cols-3 sm:gap-4">
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
                     Nama Barang *
@@ -971,11 +1178,11 @@ export default function ProductsPage() {
                 </div>
               </div>
 
-              <div className="border-t border-slate-100 pt-3 text-xs font-extrabold uppercase tracking-wider text-emerald-700">
+              <div className="border-t border-slate-100 pt-3 text-xs font-extrabold uppercase tracking-wider text-emerald-800">
                 2. Harga Modal, Eceran &amp; Stok Awal
               </div>
 
-              <div className="grid items-end gap-4 sm:grid-cols-4">
+              <div className="grid grid-cols-2 items-end gap-3.5 sm:grid-cols-4 sm:gap-4">
                 <div>
                   <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
                     Harga Modal (Rp)
@@ -1046,20 +1253,22 @@ export default function ProductsPage() {
                 )}
               </div>
 
-              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-semibold text-slate-800">
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm font-semibold text-slate-800">
                 <input
                   type="checkbox"
                   checked={isWeighable}
                   onChange={(e) => setIsWeighable(e.target.checked)}
-                  className="h-5 w-5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                  className="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300 text-emerald-700 focus:ring-emerald-700"
                 />
-                Barang Timbangan / Curah (mendukung kuantitas desimal &amp;
-                input nominal rupiah)
+                <span>
+                  Barang Timbangan / Curah (mendukung kuantitas desimal &amp;
+                  input nominal rupiah)
+                </span>
               </label>
 
               {/* Multi-Satuan */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <div className="flex items-center justify-between">
+              <div className="rounded-xl border border-slate-200 bg-surface-muted p-3.5 sm:p-4">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">
                       3. Konversi Multi-Satuan (Opsional)
@@ -1071,13 +1280,13 @@ export default function ProductsPage() {
                   <button
                     type="button"
                     onClick={addUnitRow}
-                    className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 hover:bg-slate-100"
+                    className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 hover:bg-slate-100 sm:min-h-10 sm:w-auto"
                   >
                     + Tambah Satuan
                   </button>
                 </div>
 
-                <div className="mt-3 hidden grid-cols-12 gap-2 px-2.5 text-[11px] font-bold uppercase text-slate-500 sm:grid">
+                <div className="mt-3 hidden grid-cols-12 gap-2 px-2.5 text-[11px] font-bold uppercase text-slate-600 sm:grid">
                   <div className="col-span-3">Nama Satuan</div>
                   <div className="col-span-3">Isi ({baseUnit})</div>
                   <div className="col-span-3">Harga Jual (Rp)</div>
@@ -1085,13 +1294,16 @@ export default function ProductsPage() {
                   <div className="col-span-1 text-right">Aksi</div>
                 </div>
 
-                <div className="mt-1.5 space-y-2.5">
+                <div className="mt-2 space-y-2.5 sm:mt-1.5">
                   {units.map((u, idx) => (
                     <div
                       key={idx}
-                      className="grid items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-12"
+                      className="grid grid-cols-2 items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-12 sm:p-2.5"
                     >
                       <div className="sm:col-span-3">
+                        <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
+                          Nama Satuan
+                        </span>
                         <input
                           type="text"
                           required
@@ -1117,11 +1329,14 @@ export default function ProductsPage() {
                             );
                           }}
                           placeholder="Dus"
-                          className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900 placeholder:text-slate-400 disabled:bg-slate-100 disabled:text-slate-700"
+                          className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900 placeholder:text-slate-500 disabled:bg-slate-100 disabled:text-slate-700"
                         />
                       </div>
 
                       <div className="sm:col-span-3">
+                        <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
+                          Isi ({baseUnit})
+                        </span>
                         <input
                           type="number"
                           step="0.001"
@@ -1139,11 +1354,14 @@ export default function ProductsPage() {
                             )
                           }
                           placeholder={`Isi (${baseUnit})`}
-                          className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 placeholder:text-slate-400 disabled:bg-slate-100 disabled:text-slate-700"
+                          className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 placeholder:text-slate-500 disabled:bg-slate-100 disabled:text-slate-700"
                         />
                       </div>
 
                       <div className="sm:col-span-3">
+                        <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
+                          Harga Jual (Rp)
+                        </span>
                         <input
                           type="number"
                           step="0.01"
@@ -1164,11 +1382,14 @@ export default function ProductsPage() {
                             }
                           }}
                           placeholder="Harga Jual"
-                          className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900 placeholder:text-slate-400"
+                          className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900 placeholder:text-slate-500"
                         />
                       </div>
 
                       <div className="sm:col-span-2">
+                        <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
+                          Barcode Satuan
+                        </span>
                         <input
                           type="text"
                           value={u.barcode}
@@ -1182,16 +1403,16 @@ export default function ProductsPage() {
                             )
                           }
                           placeholder="Barcode"
-                          className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400"
+                          className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-500"
                         />
                       </div>
 
-                      <div className="text-right sm:col-span-1">
+                      <div className="col-span-2 text-right sm:col-span-1">
                         {!u.isBaseUnit && (
                           <button
                             type="button"
                             onClick={() => removeUnitRow(idx)}
-                            className="min-h-10 rounded-lg px-2 text-xs font-bold text-red-600 hover:bg-red-50"
+                            className="min-h-10 rounded-lg px-2.5 text-xs font-bold text-red-700 hover:bg-red-50"
                           >
                             Hapus
                           </button>
@@ -1203,8 +1424,8 @@ export default function ProductsPage() {
               </div>
 
               {/* Harga Grosir Bertingkat */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <div className="flex items-center justify-between">
+              <div className="rounded-xl border border-slate-200 bg-surface-muted p-3.5 sm:p-4">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">
                       4. Harga Grosir Bertingkat (Opsional)
@@ -1217,7 +1438,7 @@ export default function ProductsPage() {
                   <button
                     type="button"
                     onClick={addTierRow}
-                    className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 hover:bg-slate-100"
+                    className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 hover:bg-slate-100 sm:min-h-10 sm:w-auto"
                   >
                     + Tambah Tier Harga
                   </button>
@@ -1228,9 +1449,12 @@ export default function ProductsPage() {
                     {priceTiers.map((t, idx) => (
                       <div
                         key={idx}
-                        className="grid items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-12"
+                        className="grid grid-cols-2 items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-12 sm:p-2.5"
                       >
                         <div className="sm:col-span-3">
+                          <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
+                            Satuan
+                          </span>
                           <select
                             value={t.unitName}
                             onChange={(e) =>
@@ -1253,6 +1477,9 @@ export default function ProductsPage() {
                         </div>
 
                         <div className="sm:col-span-2">
+                          <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
+                            Min Qty
+                          </span>
                           <input
                             type="number"
                             step="0.001"
@@ -1269,11 +1496,14 @@ export default function ProductsPage() {
                               )
                             }
                             placeholder="Min Qty"
-                            className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 placeholder:text-slate-400"
+                            className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 placeholder:text-slate-500"
                           />
                         </div>
 
                         <div className="sm:col-span-3">
+                          <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
+                            Harga Grosir (Rp)
+                          </span>
                           <input
                             type="number"
                             step="0.01"
@@ -1290,11 +1520,14 @@ export default function ProductsPage() {
                               )
                             }
                             placeholder="Harga Grosir"
-                            className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900 placeholder:text-slate-400"
+                            className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900 placeholder:text-slate-500"
                           />
                         </div>
 
                         <div className="sm:col-span-3">
+                          <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
+                            Label Tier
+                          </span>
                           <input
                             type="text"
                             value={t.tierLabel}
@@ -1308,15 +1541,15 @@ export default function ProductsPage() {
                               )
                             }
                             placeholder="Label (Partai 5 Dus)"
-                            className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400"
+                            className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-500"
                           />
                         </div>
 
-                        <div className="text-right sm:col-span-1">
+                        <div className="col-span-2 text-right sm:col-span-1">
                           <button
                             type="button"
                             onClick={() => removeTierRow(idx)}
-                            className="min-h-10 rounded-lg px-2 text-xs font-bold text-red-600 hover:bg-red-50"
+                            className="min-h-10 rounded-lg px-2.5 text-xs font-bold text-red-700 hover:bg-red-50"
                           >
                             Hapus
                           </button>
@@ -1328,11 +1561,11 @@ export default function ProductsPage() {
               </div>
             </form>
 
-            <div className="flex justify-end gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
+            <div className="flex flex-col-reverse gap-2 border-t border-slate-200 bg-surface-muted px-4 py-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:gap-3 sm:px-6 sm:py-4">
               <button
                 type="button"
                 onClick={() => setShowProductModal(false)}
-                className="min-h-12 rounded-xl border border-slate-300 bg-white px-5 text-sm font-bold text-slate-700 hover:bg-slate-100"
+                className="min-h-11 rounded-xl border border-slate-300 bg-white px-5 text-sm font-bold text-slate-700 hover:bg-slate-100 sm:min-h-12"
               >
                 Batal
               </button>
@@ -1340,7 +1573,7 @@ export default function ProductsPage() {
                 type="submit"
                 form="product-form"
                 disabled={savingProduct}
-                className="min-h-12 rounded-xl bg-emerald-600 px-6 text-sm font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+                className="min-h-11 rounded-xl bg-emerald-700 px-6 text-sm font-bold text-white shadow-xs hover:bg-emerald-800 disabled:opacity-50 sm:min-h-12"
               >
                 {savingProduct ? "Menyimpan..." : "Simpan Produk"}
               </button>
@@ -1353,10 +1586,18 @@ export default function ProductsPage() {
       {/* MODAL 2: PENYESUAIAN / MUTASI STOK                                    */}
       {/* ===================================================================== */}
       {adjustProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-2xs">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 text-slate-900 shadow-2xl">
-            <h2 className="text-lg font-extrabold text-slate-900">
-              Mutasi Stok — {adjustProduct.name}
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="adjust-modal-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-0 sm:items-center sm:p-4"
+        >
+          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-slate-900 shadow-2xl sm:rounded-2xl sm:p-6">
+            <h2
+              id="adjust-modal-title"
+              className="text-base font-extrabold text-slate-900 sm:text-lg"
+            >
+              Mutasi Stok: {adjustProduct.name}
             </h2>
             <p className="mt-1 text-xs text-slate-600">
               Stok saat ini di {auth.store.name}:{" "}
@@ -1370,7 +1611,7 @@ export default function ProductsPage() {
               {adjustModalError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700"
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800"
                 >
                   {adjustModalError}
                 </div>
@@ -1403,7 +1644,7 @@ export default function ProductsPage() {
                 </select>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-3.5 sm:grid-cols-2 sm:gap-4">
                 <div>
                   <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
                     Satuan Input
@@ -1457,7 +1698,7 @@ export default function ProductsPage() {
                         type="checkbox"
                         checked={adjustUpdateCost}
                         onChange={(e) => setAdjustUpdateCost(e.target.checked)}
-                        className="h-4 w-4 rounded border-emerald-400 text-emerald-600"
+                        className="h-4 w-4 rounded border-emerald-400 text-emerald-700"
                       />
                       <span>
                         Perbarui HPP produk otomatis (Moving Average)
@@ -1469,7 +1710,7 @@ export default function ProductsPage() {
                       Number(adjustCost) >= 0 &&
                       !Number.isNaN(Number(adjustQty)) &&
                       Number(adjustQty) > 0 && (
-                        <div className="text-[11px] text-emerald-800">
+                        <div className="text-[11px] text-emerald-900">
                           Estimasi HPP baru:{" "}
                           <strong>
                             {formatRupiah(
@@ -1509,18 +1750,18 @@ export default function ProductsPage() {
                 />
               </div>
 
-              <div className="flex justify-end gap-3 pt-2">
+              <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
                 <button
                   type="button"
                   onClick={() => setAdjustProduct(null)}
-                  className="min-h-12 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700"
+                  className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700 sm:min-h-12"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingAdjust}
-                  className="min-h-12 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  className="min-h-11 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50 sm:min-h-12"
                 >
                   {savingAdjust ? "Menyimpan..." : "Simpan Mutasi Stok"}
                 </button>
@@ -1534,99 +1775,172 @@ export default function ProductsPage() {
       {/* MODAL 3: KARTU STOK (APPEND-ONLY STOCK LEDGER)                        */}
       {/* ===================================================================== */}
       {ledgerProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-2xs">
-          <div className="max-h-[85vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-6 text-slate-900 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
-              <div>
-                <h2 className="text-lg font-extrabold text-slate-900">
-                  Kartu Stok — {ledgerProduct.name}
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ledger-modal-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-0 sm:items-center sm:p-4"
+        >
+          <div className="flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl bg-white text-slate-900 shadow-2xl sm:rounded-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-3.5 sm:px-6 sm:py-4">
+              <div className="min-w-0">
+                <h2
+                  id="ledger-modal-title"
+                  className="text-base font-extrabold text-slate-900 sm:text-lg"
+                >
+                  Kartu Stok: {ledgerProduct.name}
                 </h2>
-                <p className="text-xs text-slate-600">
+                <p className="mt-0.5 text-xs text-slate-600">
                   Riwayat permanen pergerakan stok ({ledgerProduct.baseUnit})
-                  pada cabang {auth.store.name} (Zona Waktu WIB)
+                  pada cabang {auth.store.name} (WIB)
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setLedgerProduct(null)}
-                className="min-h-10 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                className="min-h-11 shrink-0 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-100"
               >
                 Tutup
               </button>
             </div>
 
-            {loadingLedger ? (
-              <div className="py-10 text-center text-sm text-slate-500">
-                Memuat histori kartu stok...
-              </div>
-            ) : (
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 font-bold uppercase text-slate-600">
-                      <th className="px-3 py-2.5">Waktu (WIB)</th>
-                      <th className="px-3 py-2.5">Tipe</th>
-                      <th className="px-3 py-2.5 text-right">Awal</th>
-                      <th className="px-3 py-2.5 text-right">Mutasi</th>
-                      <th className="px-3 py-2.5 text-right">Akhir</th>
-                      <th className="px-3 py-2.5">Petugas</th>
-                      <th className="px-3 py-2.5">Keterangan</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {movements.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={7}
-                          className="px-3 py-8 text-center text-slate-500"
+            <div className="flex-1 overflow-y-auto px-4 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-5">
+              {loadingLedger ? (
+                <div className="py-10 text-center text-sm text-slate-600">
+                  Memuat histori kartu stok...
+                </div>
+              ) : movements.length === 0 ? (
+                <div className="py-10 text-center text-sm text-slate-600">
+                  Belum ada mutasi stok tercatat pada cabang ini.
+                </div>
+              ) : (
+                <>
+                  {/* Mode HP (< md): Kartu Riwayat Mutasi Tanpa Geser Samping */}
+                  <div className="space-y-2.5 md:hidden">
+                    {movements.map((m) => {
+                      const deltaNum = Number(m.qtyDeltaBase);
+                      return (
+                        <div
+                          key={m.id}
+                          className="rounded-xl border border-slate-200 bg-surface-muted/60 p-3 text-xs"
                         >
-                          Belum ada mutasi stok tercatat pada cabang ini.
-                        </td>
-                      </tr>
-                    ) : (
-                      movements.map((m) => {
-                        const deltaNum = Number(m.qtyDeltaBase);
-                        return (
-                          <tr key={m.id}>
-                            <td className="whitespace-nowrap px-3 py-2.5 text-slate-700">
-                              {m.occurredAtJakarta}
-                            </td>
-                            <td className="px-3 py-2.5 font-bold text-slate-900">
-                              {m.movementType}
-                            </td>
-                            <td className="px-3 py-2.5 text-right text-slate-600">
-                              {m.qtyBeforeBase !== null
-                                ? Number(m.qtyBeforeBase)
-                                : "-"}
-                            </td>
-                            <td
-                              className={`px-3 py-2.5 text-right font-bold ${
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900">
+                                {m.movementType}
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-slate-600">
+                                {m.occurredAtJakarta}
+                              </div>
+                            </div>
+                            <span
+                              className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-extrabold tabular-nums ${
                                 deltaNum >= 0
-                                  ? "text-emerald-700"
-                                  : "text-red-600"
+                                  ? "bg-emerald-100 text-emerald-900"
+                                  : "bg-red-100 text-red-800"
                               }`}
                             >
-                              {deltaNum >= 0 ? `+${deltaNum}` : deltaNum}
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-bold text-slate-900">
-                              {m.qtyAfterBase !== null
-                                ? Number(m.qtyAfterBase)
-                                : "-"}
-                            </td>
-                            <td className="px-3 py-2.5 text-slate-700">
-                              {m.actorName ?? "-"}
-                            </td>
-                            <td className="px-3 py-2.5 text-slate-600">
-                              {m.notes ?? "-"}
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                              {deltaNum >= 0 ? `+${deltaNum}` : deltaNum}{" "}
+                              {ledgerProduct.baseUnit}
+                            </span>
+                          </div>
+                          <div className="mt-2 grid grid-cols-2 gap-2 rounded-lg bg-white px-2.5 py-2 text-[11px]">
+                            <div>
+                              <span className="text-slate-600">Stok Awal:</span>{" "}
+                              <strong className="tabular-nums text-slate-900">
+                                {m.qtyBeforeBase !== null
+                                  ? Number(m.qtyBeforeBase)
+                                  : "-"}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="text-slate-600">
+                                Stok Akhir:
+                              </span>{" "}
+                              <strong className="tabular-nums text-slate-900">
+                                {m.qtyAfterBase !== null
+                                  ? Number(m.qtyAfterBase)
+                                  : "-"}
+                              </strong>
+                            </div>
+                          </div>
+                          {(m.actorName || m.notes) && (
+                            <div className="mt-2 space-y-0.5 text-[11px] text-slate-600">
+                              {m.actorName && (
+                                <div>
+                                  Petugas:{" "}
+                                  <span className="font-semibold text-slate-800">
+                                    {m.actorName}
+                                  </span>
+                                </div>
+                              )}
+                              {m.notes && <div>Catatan: {m.notes}</div>}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Mode Tablet/Desktop (md+): Tabel Kartu Stok */}
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-surface-muted font-bold uppercase text-slate-700">
+                          <th className="px-3 py-2.5">Waktu (WIB)</th>
+                          <th className="px-3 py-2.5">Tipe</th>
+                          <th className="px-3 py-2.5 text-right">Awal</th>
+                          <th className="px-3 py-2.5 text-right">Mutasi</th>
+                          <th className="px-3 py-2.5 text-right">Akhir</th>
+                          <th className="px-3 py-2.5">Petugas</th>
+                          <th className="px-3 py-2.5">Keterangan</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {movements.map((m) => {
+                          const deltaNum = Number(m.qtyDeltaBase);
+                          return (
+                            <tr key={m.id}>
+                              <td className="whitespace-nowrap px-3 py-2.5 text-slate-700">
+                                {m.occurredAtJakarta}
+                              </td>
+                              <td className="px-3 py-2.5 font-bold text-slate-900">
+                                {m.movementType}
+                              </td>
+                              <td className="px-3 py-2.5 text-right tabular-nums text-slate-600">
+                                {m.qtyBeforeBase !== null
+                                  ? Number(m.qtyBeforeBase)
+                                  : "-"}
+                              </td>
+                              <td
+                                className={`px-3 py-2.5 text-right font-bold tabular-nums ${
+                                  deltaNum >= 0
+                                    ? "text-emerald-800"
+                                    : "text-red-700"
+                                }`}
+                              >
+                                {deltaNum >= 0 ? `+${deltaNum}` : deltaNum}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-bold tabular-nums text-slate-900">
+                                {m.qtyAfterBase !== null
+                                  ? Number(m.qtyAfterBase)
+                                  : "-"}
+                              </td>
+                              <td className="px-3 py-2.5 text-slate-700">
+                                {m.actorName ?? "-"}
+                              </td>
+                              <td className="px-3 py-2.5 text-slate-600">
+                                {m.notes ?? "-"}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1635,15 +1949,23 @@ export default function ProductsPage() {
       {/* MODAL 4: TRANSFER STOK ANTAR CABANG                                   */}
       {/* ===================================================================== */}
       {transferProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-2xs">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 text-slate-900 shadow-2xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="transfer-modal-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-0 sm:items-center sm:p-4"
+        >
+          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-slate-900 shadow-2xl sm:rounded-2xl sm:p-6">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-800">
                 <ArrowLeftRight className="h-5 w-5" />
               </div>
-              <div>
-                <h2 className="text-lg font-extrabold text-slate-900">
-                  Transfer Stok — {transferProduct.name}
+              <div className="min-w-0">
+                <h2
+                  id="transfer-modal-title"
+                  className="text-base font-extrabold text-slate-900 sm:text-lg"
+                >
+                  Transfer Stok: {transferProduct.name}
                 </h2>
                 <p className="text-xs text-slate-600">
                   Cabang Asal:{" "}
@@ -1664,7 +1986,7 @@ export default function ProductsPage() {
               {transferModalError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700"
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800"
                 >
                   {transferModalError}
                 </div>
@@ -1688,7 +2010,7 @@ export default function ProductsPage() {
                 </select>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-3.5 sm:grid-cols-2 sm:gap-4">
                 <div>
                   <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
                     Satuan Transfer
@@ -1755,18 +2077,18 @@ export default function ProductsPage() {
                 />
               </div>
 
-              <div className="flex justify-end gap-3 pt-2">
+              <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
                 <button
                   type="button"
                   onClick={() => setTransferProduct(null)}
-                  className="min-h-12 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700"
+                  className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700 sm:min-h-12"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingTransfer || !transferTargetStoreId}
-                  className="min-h-12 rounded-xl bg-blue-600 px-5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                  className="min-h-11 rounded-xl bg-blue-700 px-5 text-sm font-bold text-white hover:bg-blue-800 disabled:opacity-50 sm:min-h-12"
                 >
                   {savingTransfer ? "Memproses..." : "Kirim Transfer Stok"}
                 </button>

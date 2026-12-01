@@ -264,19 +264,19 @@ export default function ReportsPage() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto max-w-7xl space-y-6 px-4 py-6"
+        className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
       >
         {/* Header & Tombol Ekspor Excel Murni (.xlsx) */}
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-xs">
-              <BarChart3 className="h-6 w-6" />
+        <section className="flex flex-col gap-3.5 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-700 text-white shadow-xs sm:h-12 sm:w-12">
+              <BarChart3 className="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
-            <div>
-              <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
+            <div className="min-w-0">
+              <h1 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
                 Laporan Penjualan &amp; Estimasi Laba
               </h1>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                 Analitik omzet, HPP, margin kotor, produk terlaris, dan performa
                 kasir dengan ekspor Excel murni (<code>.xlsx</code>).
               </p>
@@ -287,7 +287,7 @@ export default function ReportsPage() {
             type="button"
             disabled={exporting || loading}
             onClick={handleExportExcel}
-            className="flex min-h-11 items-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+            className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-50 sm:w-auto"
           >
             <FileSpreadsheet className="h-4 w-4" />
             <span>
@@ -297,9 +297,9 @@ export default function ReportsPage() {
         </section>
 
         {/* Filter Periode & Cakupan Cabang */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-1.5">
+        <section className="rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs">
+          <div className="flex flex-col gap-3.5 xl:flex-row xl:items-end xl:justify-between">
+            <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center">
               {(
                 [
                   { id: "TODAY", label: "Hari Ini" },
@@ -312,10 +312,11 @@ export default function ReportsPage() {
                   key={preset.id}
                   type="button"
                   onClick={() => applyPreset(preset.id)}
-                  className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                  aria-pressed={activePreset === preset.id}
+                  className={`min-h-10 rounded-xl border px-3 text-xs font-bold transition ${
                     activePreset === preset.id
-                      ? "border-emerald-600 bg-emerald-600 text-white shadow-2xs"
-                      : "border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800"
+                      ? "border-emerald-700 bg-emerald-700 text-white shadow-2xs"
+                      : "border-slate-200 bg-surface-muted text-slate-700 hover:border-emerald-600 hover:bg-emerald-50 hover:text-emerald-900"
                   }`}
                 >
                   {preset.label}
@@ -328,56 +329,68 @@ export default function ReportsPage() {
                 e.preventDefault();
                 fetchReport(startDate, endDate, scope);
               }}
-              className="flex flex-wrap items-end gap-2.5"
+              className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-end"
             >
-              <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-500">
+              <div className="min-w-0">
+                <label
+                  htmlFor="report-start-date"
+                  className="mb-1 block text-[11px] font-bold text-slate-600"
+                >
                   Dari Tanggal (WIB)
                 </label>
-                <div className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2">
-                  <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                <div className="flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 focus-within:border-emerald-700 focus-within:ring-2 focus-within:ring-emerald-700/20">
+                  <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                   <input
+                    id="report-start-date"
                     type="date"
                     value={startDate}
                     onChange={(e) => {
                       setStartDate(e.target.value);
                       setActivePreset("CUSTOM");
                     }}
-                    className="text-xs font-bold text-slate-800 focus:outline-none"
+                    className="w-full min-w-0 bg-transparent text-xs font-bold text-slate-800 outline-none"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-500">
+              <div className="min-w-0">
+                <label
+                  htmlFor="report-end-date"
+                  className="mb-1 block text-[11px] font-bold text-slate-600"
+                >
                   Sampai Tanggal (WIB)
                 </label>
-                <div className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2">
-                  <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                <div className="flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 focus-within:border-emerald-700 focus-within:ring-2 focus-within:ring-emerald-700/20">
+                  <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                   <input
+                    id="report-end-date"
                     type="date"
                     value={endDate}
                     onChange={(e) => {
                       setEndDate(e.target.value);
                       setActivePreset("CUSTOM");
                     }}
-                    className="text-xs font-bold text-slate-800 focus:outline-none"
+                    className="w-full min-w-0 bg-transparent text-xs font-bold text-slate-800 outline-none"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-500">
+              <div className="col-span-2 sm:col-span-1">
+                <label
+                  htmlFor="report-scope"
+                  className="mb-1 block text-[11px] font-bold text-slate-600"
+                >
                   Cakupan Cabang
                 </label>
                 <select
+                  id="report-scope"
                   value={scope}
                   onChange={(e) => {
                     const nextScope = e.target.value as ReportScope;
                     setScope(nextScope);
                     fetchReport(startDate, endDate, nextScope);
                   }}
-                  className="min-h-9.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 focus:border-emerald-600 focus:outline-none"
+                  className="min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/20 sm:w-auto"
                 >
                   <option value="CURRENT_STORE">
                     Cabang Aktif ([{auth.store.code}])
@@ -389,7 +402,7 @@ export default function ReportsPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="min-h-9.5 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-50"
+                className="col-span-2 min-h-11 rounded-xl bg-emerald-900 px-4 text-xs font-bold text-white transition hover:bg-emerald-800 disabled:opacity-50 sm:col-span-1 sm:min-h-10"
               >
                 {loading ? "Memuat..." : "Terapkan"}
               </button>
@@ -399,7 +412,10 @@ export default function ReportsPage() {
 
         {/* Banner Error */}
         {error && (
-          <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700">
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800"
+          >
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{error}</span>
           </div>
@@ -408,109 +424,108 @@ export default function ReportsPage() {
         {report && (
           <>
             {/* 4 KPI Cards */}
-            <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-2xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            <section className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+              <div className="min-w-0 rounded-2xl border border-emerald-200 bg-white p-3.5 shadow-2xs sm:p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
                     Omzet Bersih
                   </span>
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                  <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 sm:flex sm:h-10 sm:w-10">
                     <Wallet className="h-5 w-5" />
                   </div>
                 </div>
-                <div className="mt-3 text-2xl font-extrabold text-emerald-700">
+                <div className="mt-2 truncate text-lg font-extrabold tabular-nums text-emerald-800 sm:mt-3 sm:text-2xl">
                   {formatRupiah(report.summary.netRevenue)}
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 truncate text-[11px] text-slate-600 sm:text-xs">
                   Diskon: {formatRupiah(report.summary.totalDiscounts)}
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Estimasi Laba Kotor
+              <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
+                    Est. Laba Kotor
                   </span>
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                  <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700 sm:flex sm:h-10 sm:w-10">
                     <TrendingUp className="h-5 w-5" />
                   </div>
                 </div>
-                <div className="mt-3 flex items-baseline gap-2">
-                  <span className="text-2xl font-extrabold text-slate-900">
+                <div className="mt-2 flex flex-wrap items-baseline gap-1.5 sm:mt-3 sm:gap-2">
+                  <span className="truncate text-lg font-extrabold tabular-nums text-slate-900 sm:text-2xl">
                     {formatRupiah(report.summary.grossProfit)}
                   </span>
-                  <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-extrabold text-emerald-800">
+                  <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-900 sm:px-2 sm:text-[11px]">
                     {report.summary.grossMarginPct}%
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  Omzet bersih dikurangi HPP barang
+                <p className="mt-1 text-[11px] text-slate-600 sm:text-xs">
+                  Omzet bersih dikurangi HPP
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Estimasi HPP (Modal)
+              <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
+                    Est. HPP (Modal)
                   </span>
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                  <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 sm:flex sm:h-10 sm:w-10">
                     <Package className="h-5 w-5" />
                   </div>
                 </div>
-                <div className="mt-3 text-2xl font-extrabold text-slate-900">
+                <div className="mt-2 truncate text-lg font-extrabold tabular-nums text-slate-900 sm:mt-3 sm:text-2xl">
                   {formatRupiah(report.summary.estimatedCogs)}
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  Berdasarkan snapshot harga modal saat jual
+                <p className="mt-1 text-[11px] text-slate-600 sm:text-xs">
+                  Snapshot modal saat jual
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Transaksi Selesai
+              <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
+                    Transaksi
                   </span>
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                  <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-800 sm:flex sm:h-10 sm:w-10">
                     <Receipt className="h-5 w-5" />
                   </div>
                 </div>
-                <div className="mt-3 flex items-baseline gap-2">
-                  <span className="text-2xl font-extrabold text-slate-900">
+                <div className="mt-2 flex flex-wrap items-baseline gap-1.5 sm:mt-3 sm:gap-2">
+                  <span className="text-lg font-extrabold tabular-nums text-slate-900 sm:text-2xl">
                     {report.summary.completedTransactions}
                   </span>
                   {report.summary.voidedTransactions > 0 && (
-                    <span className="text-xs font-bold text-red-600">
+                    <span className="text-[11px] font-bold text-red-700 sm:text-xs">
                       ({report.summary.voidedTransactions} void)
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  Rata-rata: {formatRupiah(report.summary.averageOrderValue)}
-                  /struk
+                <p className="mt-1 truncate text-[11px] text-slate-600 sm:text-xs">
+                  Rata-rata {formatRupiah(report.summary.averageOrderValue)}
                 </p>
               </div>
             </section>
 
             {/* Grafik Tren Harian + Metode Pembayaran */}
-            <section className="grid gap-5 lg:grid-cols-12">
+            <section className="grid gap-4 sm:gap-5 lg:grid-cols-12">
               {/* Tren Harian */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-8">
+              <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:p-5 lg:col-span-8">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <h2 className="text-sm font-extrabold text-slate-900">
                       Tren Omzet &amp; Laba Harian
                     </h2>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-600">
                       {report.meta.storeName} • {report.meta.startDate} s/d{" "}
                       {report.meta.endDate}
                     </p>
                   </div>
                   <div className="flex items-center gap-3 text-[11px] font-bold">
-                    <span className="flex items-center gap-1.5 text-slate-600">
-                      <span className="h-2.5 w-2.5 rounded-xs bg-emerald-500" />
+                    <span className="flex items-center gap-1.5 text-slate-700">
+                      <span className="h-2.5 w-2.5 rounded-xs bg-emerald-700" />
                       Omzet
                     </span>
-                    <span className="flex items-center gap-1.5 text-slate-600">
+                    <span className="flex items-center gap-1.5 text-slate-700">
                       <span className="h-2.5 w-2.5 rounded-xs bg-slate-800" />
                       Laba
                     </span>
@@ -519,7 +534,7 @@ export default function ReportsPage() {
 
                 {report.dailySeries.length === 0 ||
                 report.summary.completedTransactions === 0 ? (
-                  <div className="mt-6 rounded-xl border border-dashed border-slate-200 py-14 text-center text-xs font-semibold text-slate-400">
+                  <div className="mt-6 rounded-xl border border-dashed border-slate-200 py-14 text-center text-xs font-semibold text-slate-600">
                     Belum ada transaksi selesai pada periode ini.
                   </div>
                 ) : (
@@ -527,7 +542,7 @@ export default function ReportsPage() {
                     <div
                       className="flex h-52 items-end gap-2"
                       style={{
-                        minWidth: `${Math.max(report.dailySeries.length * 42, 320)}px`,
+                        minWidth: `${Math.max(report.dailySeries.length * 42, 300)}px`,
                       }}
                     >
                       {report.dailySeries.map((day) => {
@@ -545,7 +560,7 @@ export default function ReportsPage() {
                           >
                             <div className="flex h-full w-full items-end justify-center gap-1">
                               <div
-                                className="w-3.5 rounded-t-md bg-emerald-500 transition-all group-hover:bg-emerald-600"
+                                className="w-3.5 rounded-t-md bg-emerald-500 transition-all group-hover:bg-emerald-700"
                                 style={{
                                   height: `${rev > 0 ? Math.max(revPct, 4) : 2}%`,
                                 }}
@@ -557,7 +572,7 @@ export default function ReportsPage() {
                                 }}
                               />
                             </div>
-                            <span className="text-[10px] font-semibold text-slate-500">
+                            <span className="text-[10px] font-semibold text-slate-600">
                               {day.dateLabel.slice(0, 5)}
                             </span>
                           </div>
@@ -569,15 +584,15 @@ export default function ReportsPage() {
               </div>
 
               {/* Metode Pembayaran */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-4">
+              <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:p-5 lg:col-span-4">
                 <h2 className="text-sm font-extrabold text-slate-900">
                   Rincian Metode Pembayaran
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-600">
                   Proporsi penerimaan bersih transaksi selesai
                 </p>
 
-                <div className="mt-5 space-y-4">
+                <div className="mt-4 space-y-4 sm:mt-5">
                   {report.paymentBreakdown.map((item) => {
                     const meta = PAYMENT_STYLE[item.method] ?? {
                       label: item.method,
@@ -589,10 +604,10 @@ export default function ReportsPage() {
                       <div key={item.method} className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
                           <span className="flex items-center gap-2 font-bold text-slate-800">
-                            <Icon className="h-4 w-4 text-slate-500" />
+                            <Icon className="h-4 w-4 text-slate-600" />
                             {meta.label}
                           </span>
-                          <span className="font-extrabold text-slate-900">
+                          <span className="font-extrabold tabular-nums text-slate-900">
                             {formatRupiah(item.totalAmount)}
                           </span>
                         </div>
@@ -602,7 +617,7 @@ export default function ReportsPage() {
                             style={{ width: `${Number(item.percentage)}%` }}
                           />
                         </div>
-                        <div className="flex justify-between text-[11px] text-slate-500">
+                        <div className="flex justify-between text-[11px] text-slate-600">
                           <span>{item.transactionCount} struk</span>
                           <span className="font-bold">{item.percentage}%</span>
                         </div>
@@ -614,9 +629,9 @@ export default function ReportsPage() {
             </section>
 
             {/* Tab Analitik Detail */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
-                <div className="flex flex-wrap gap-1.5 rounded-xl bg-slate-100 p-1">
+            <section className="rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:p-5">
+              <div className="mb-4 flex flex-col gap-3 border-b border-slate-200 pb-4 lg:flex-row lg:items-center lg:justify-between">
+                <div className="grid grid-cols-1 gap-1.5 rounded-xl bg-surface-muted p-1 sm:grid-cols-3 lg:inline-flex lg:flex-wrap">
                   {(
                     [
                       {
@@ -643,20 +658,21 @@ export default function ReportsPage() {
                         key={tab.id}
                         type="button"
                         onClick={() => setDetailTab(tab.id)}
-                        className={`flex min-h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-bold transition ${
+                        aria-pressed={active}
+                        className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3.5 text-xs font-bold transition ${
                           active
-                            ? "bg-white text-emerald-700 shadow-xs"
-                            : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
+                            ? "bg-white text-emerald-800 shadow-xs"
+                            : "text-slate-700 hover:bg-white/70 hover:text-slate-900"
                         }`}
                       >
-                        <Icon className="h-3.5 w-3.5" />
-                        {tab.label}
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{tab.label}</span>
                       </button>
                     );
                   })}
                 </div>
 
-                <span className="text-[11px] text-slate-500">
+                <span className="text-[11px] text-slate-600">
                   Semua tab ini turut disertakan sebagai worksheet terpisah pada
                   ekspor Excel (<code>.xlsx</code>).
                 </span>
@@ -664,242 +680,485 @@ export default function ReportsPage() {
 
               {/* TAB PRODUK TERLARIS */}
               {detailTab === "products" && (
-                <div className="overflow-x-auto">
+                <>
                   {report.topProducts.length === 0 ? (
-                    <div className="py-10 text-center text-xs font-semibold text-slate-500">
+                    <div className="py-10 text-center text-xs font-semibold text-slate-600">
                       Belum ada data penjualan produk pada periode ini.
                     </div>
                   ) : (
-                    <table className="w-full min-w-190 border-collapse text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                          <th className="px-3 py-2.5">#</th>
-                          <th className="px-3 py-2.5">Produk</th>
-                          <th className="px-3 py-2.5 text-right">
-                            Terjual (Dasar)
-                          </th>
-                          <th className="px-3 py-2.5 text-right">Struk</th>
-                          <th className="px-3 py-2.5 text-right">Omzet</th>
-                          <th className="px-3 py-2.5 text-right">Est. HPP</th>
-                          <th className="px-3 py-2.5 text-right">Est. Laba</th>
-                          <th className="px-3 py-2.5 text-right">Margin</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
+                    <>
+                      {/* Kartu Mobile/Tablet (< lg) */}
+                      <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
                         {report.topProducts.map((p, idx) => (
-                          <tr key={p.productId} className="hover:bg-slate-50">
-                            <td className="px-3 py-3 font-bold text-slate-500">
-                              {idx + 1}
-                            </td>
-                            <td className="px-3 py-3">
-                              <div className="font-extrabold text-slate-900">
-                                {p.name}
+                          <article
+                            key={p.productId}
+                            className="min-w-0 rounded-2xl border border-slate-200 bg-surface-muted/50 p-3.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex min-w-0 items-start gap-2">
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-[11px] font-extrabold text-emerald-900">
+                                  #{idx + 1}
+                                </span>
+                                <div className="min-w-0">
+                                  <h3 className="text-xs font-extrabold leading-snug text-slate-900">
+                                    {p.name}
+                                  </h3>
+                                  <div className="mt-0.5 font-mono text-[11px] text-slate-600">
+                                    {p.sku} · {p.transactionsCount} struk
+                                  </div>
+                                </div>
                               </div>
-                              <div className="font-mono text-[11px] text-slate-500">
-                                {p.sku}
-                              </div>
-                            </td>
-                            <td className="px-3 py-3 text-right font-bold text-slate-800">
-                              {formatQty(p.qtyBaseSold)} {p.baseUnit}
-                            </td>
-                            <td className="px-3 py-3 text-right text-slate-600">
-                              {p.transactionsCount}
-                            </td>
-                            <td className="px-3 py-3 text-right font-extrabold text-slate-900">
-                              {formatRupiah(p.revenue)}
-                            </td>
-                            <td className="px-3 py-3 text-right text-slate-600">
-                              {formatRupiah(p.cogs)}
-                            </td>
-                            <td className="px-3 py-3 text-right font-extrabold text-emerald-700">
-                              {formatRupiah(p.profit)}
-                            </td>
-                            <td className="px-3 py-3 text-right">
-                              <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-extrabold text-emerald-800">
+                              <span className="shrink-0 rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-extrabold text-emerald-900">
                                 {p.marginPct}%
                               </span>
-                            </td>
-                          </tr>
+                            </div>
+
+                            <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
+                              <div>
+                                <div className="text-[10px] font-bold uppercase text-slate-600">
+                                  Terjual
+                                </div>
+                                <div className="mt-0.5 font-bold tabular-nums text-slate-900">
+                                  {formatQty(p.qtyBaseSold)} {p.baseUnit}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[10px] font-bold uppercase text-slate-600">
+                                  Omzet
+                                </div>
+                                <div className="mt-0.5 font-extrabold tabular-nums text-slate-900">
+                                  {formatRupiah(p.revenue)}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[10px] font-bold uppercase text-slate-600">
+                                  Est. HPP
+                                </div>
+                                <div className="mt-0.5 font-semibold tabular-nums text-slate-700">
+                                  {formatRupiah(p.cogs)}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[10px] font-bold uppercase text-slate-600">
+                                  Est. Laba
+                                </div>
+                                <div className="mt-0.5 font-extrabold tabular-nums text-emerald-800">
+                                  {formatRupiah(p.profit)}
+                                </div>
+                              </div>
+                            </div>
+                          </article>
                         ))}
-                      </tbody>
-                    </table>
+                      </div>
+
+                      {/* Tabel Desktop (lg+) */}
+                      <div className="hidden overflow-x-auto lg:block">
+                        <table className="w-full min-w-190 border-collapse text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                              <th className="px-3 py-2.5">#</th>
+                              <th className="px-3 py-2.5">Produk</th>
+                              <th className="px-3 py-2.5 text-right">
+                                Terjual (Dasar)
+                              </th>
+                              <th className="px-3 py-2.5 text-right">Struk</th>
+                              <th className="px-3 py-2.5 text-right">Omzet</th>
+                              <th className="px-3 py-2.5 text-right">
+                                Est. HPP
+                              </th>
+                              <th className="px-3 py-2.5 text-right">
+                                Est. Laba
+                              </th>
+                              <th className="px-3 py-2.5 text-right">Margin</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {report.topProducts.map((p, idx) => (
+                              <tr key={p.productId} className="hover:bg-slate-50">
+                                <td className="px-3 py-3 font-bold text-slate-600">
+                                  {idx + 1}
+                                </td>
+                                <td className="px-3 py-3">
+                                  <div className="font-extrabold text-slate-900">
+                                    {p.name}
+                                  </div>
+                                  <div className="font-mono text-[11px] text-slate-600">
+                                    {p.sku}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-3 text-right font-bold tabular-nums text-slate-800">
+                                  {formatQty(p.qtyBaseSold)} {p.baseUnit}
+                                </td>
+                                <td className="px-3 py-3 text-right tabular-nums text-slate-600">
+                                  {p.transactionsCount}
+                                </td>
+                                <td className="px-3 py-3 text-right font-extrabold tabular-nums text-slate-900">
+                                  {formatRupiah(p.revenue)}
+                                </td>
+                                <td className="px-3 py-3 text-right tabular-nums text-slate-600">
+                                  {formatRupiah(p.cogs)}
+                                </td>
+                                <td className="px-3 py-3 text-right font-extrabold tabular-nums text-emerald-800">
+                                  {formatRupiah(p.profit)}
+                                </td>
+                                <td className="px-3 py-3 text-right">
+                                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-extrabold text-emerald-900">
+                                    {p.marginPct}%
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
                   )}
-                </div>
+                </>
               )}
 
               {/* TAB PERFORMA KASIR */}
               {detailTab === "cashiers" && (
-                <div className="overflow-x-auto">
+                <>
                   {report.cashierPerformance.length === 0 ? (
-                    <div className="py-10 text-center text-xs font-semibold text-slate-500">
+                    <div className="py-10 text-center text-xs font-semibold text-slate-600">
                       Belum ada aktivitas kasir pada periode ini.
                     </div>
                   ) : (
-                    <table className="w-full min-w-150 border-collapse text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                          <th className="px-3 py-2.5">Nama Kasir</th>
-                          <th className="px-3 py-2.5 text-right">
-                            Transaksi Selesai
-                          </th>
-                          <th className="px-3 py-2.5 text-right">
-                            Transaksi Void
-                          </th>
-                          <th className="px-3 py-2.5 text-right">
-                            Omzet Bersih
-                          </th>
-                          <th className="px-3 py-2.5 text-right">
-                            Estimasi Laba
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
+                    <>
+                      {/* Kartu Mobile/Tablet (< lg) */}
+                      <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
                         {report.cashierPerformance.map((c) => (
-                          <tr
+                          <article
                             key={c.cashierUserId}
-                            className="hover:bg-slate-50"
+                            className="min-w-0 rounded-2xl border border-slate-200 bg-surface-muted/50 p-3.5"
                           >
-                            <td className="px-3 py-3 font-extrabold text-slate-900">
-                              {c.cashierName}
-                            </td>
-                            <td className="px-3 py-3 text-right font-bold text-slate-800">
-                              {c.completedTransactions}
-                            </td>
-                            <td className="px-3 py-3 text-right font-bold text-red-600">
-                              {c.voidedTransactions}
-                            </td>
-                            <td className="px-3 py-3 text-right font-extrabold text-slate-900">
-                              {formatRupiah(c.netRevenue)}
-                            </td>
-                            <td className="px-3 py-3 text-right font-extrabold text-emerald-700">
-                              {formatRupiah(c.estimatedProfit)}
-                            </td>
-                          </tr>
+                            <div className="flex items-center justify-between gap-2">
+                              <h3 className="truncate text-sm font-extrabold text-slate-900">
+                                {c.cashierName}
+                              </h3>
+                              <div className="flex shrink-0 items-center gap-1.5 text-[11px] font-bold">
+                                <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-emerald-900">
+                                  {c.completedTransactions} selesai
+                                </span>
+                                {c.voidedTransactions > 0 && (
+                                  <span className="rounded-md bg-red-100 px-2 py-0.5 text-red-800">
+                                    {c.voidedTransactions} void
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
+                              <div>
+                                <div className="text-[10px] font-bold uppercase text-slate-600">
+                                  Omzet Bersih
+                                </div>
+                                <div className="mt-0.5 font-extrabold tabular-nums text-slate-900">
+                                  {formatRupiah(c.netRevenue)}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[10px] font-bold uppercase text-slate-600">
+                                  Estimasi Laba
+                                </div>
+                                <div className="mt-0.5 font-extrabold tabular-nums text-emerald-800">
+                                  {formatRupiah(c.estimatedProfit)}
+                                </div>
+                              </div>
+                            </div>
+                          </article>
                         ))}
-                      </tbody>
-                    </table>
+                      </div>
+
+                      {/* Tabel Desktop (lg+) */}
+                      <div className="hidden overflow-x-auto lg:block">
+                        <table className="w-full min-w-150 border-collapse text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                              <th className="px-3 py-2.5">Nama Kasir</th>
+                              <th className="px-3 py-2.5 text-right">
+                                Transaksi Selesai
+                              </th>
+                              <th className="px-3 py-2.5 text-right">
+                                Transaksi Void
+                              </th>
+                              <th className="px-3 py-2.5 text-right">
+                                Omzet Bersih
+                              </th>
+                              <th className="px-3 py-2.5 text-right">
+                                Estimasi Laba
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {report.cashierPerformance.map((c) => (
+                              <tr
+                                key={c.cashierUserId}
+                                className="hover:bg-slate-50"
+                              >
+                                <td className="px-3 py-3 font-extrabold text-slate-900">
+                                  {c.cashierName}
+                                </td>
+                                <td className="px-3 py-3 text-right font-bold tabular-nums text-slate-800">
+                                  {c.completedTransactions}
+                                </td>
+                                <td className="px-3 py-3 text-right font-bold tabular-nums text-red-700">
+                                  {c.voidedTransactions}
+                                </td>
+                                <td className="px-3 py-3 text-right font-extrabold tabular-nums text-slate-900">
+                                  {formatRupiah(c.netRevenue)}
+                                </td>
+                                <td className="px-3 py-3 text-right font-extrabold tabular-nums text-emerald-800">
+                                  {formatRupiah(c.estimatedProfit)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
                   )}
-                </div>
+                </>
               )}
 
               {/* TAB DETAIL TRANSAKSI */}
               {detailTab === "transactions" && (
-                <div className="overflow-x-auto">
+                <>
                   {report.transactions.length === 0 ? (
-                    <div className="py-10 text-center text-xs font-semibold text-slate-500">
+                    <div className="py-10 text-center text-xs font-semibold text-slate-600">
                       Belum ada transaksi pada periode ini.
                     </div>
                   ) : (
-                    <table className="w-full min-w-220 border-collapse text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                          <th className="px-3 py-2.5">No. Struk &amp; Waktu</th>
-                          <th className="px-3 py-2.5">Cabang / Kasir</th>
-                          <th className="px-3 py-2.5">Pelanggan</th>
-                          <th className="px-3 py-2.5">Metode</th>
-                          <th className="px-3 py-2.5 text-right">Total</th>
-                          <th className="px-3 py-2.5 text-right">Est. Laba</th>
-                          <th className="px-3 py-2.5">Status</th>
-                          <th className="px-3 py-2.5 text-right">Struk</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
+                    <>
+                      {/* Kartu Mobile/Tablet (< lg) */}
+                      <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
                         {report.transactions.map((tx) => (
-                          <tr
+                          <article
                             key={tx.id}
-                            className={
+                            className={`flex min-w-0 flex-col justify-between rounded-2xl border p-3.5 ${
                               tx.status === "VOIDED"
-                                ? "bg-red-50/40"
-                                : "hover:bg-slate-50"
-                            }
+                                ? "border-red-200 bg-red-50/40"
+                                : "border-slate-200 bg-surface-muted/50"
+                            }`}
                           >
-                            <td className="px-3 py-3">
-                              <div className="font-mono font-extrabold text-slate-900">
-                                {tx.receiptNumber}
+                            <div className="space-y-2.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="truncate font-mono text-xs font-extrabold text-slate-900">
+                                    {tx.receiptNumber}
+                                  </div>
+                                  <div className="mt-0.5 text-[11px] text-slate-600">
+                                    {tx.soldAtJakarta}
+                                  </div>
+                                </div>
+                                <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                                  <span
+                                    className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
+                                      tx.status === "VOIDED"
+                                        ? "bg-red-100 text-red-800"
+                                        : tx.status === "PARTIAL_RETURN"
+                                          ? "bg-amber-100 text-amber-900"
+                                          : "bg-emerald-100 text-emerald-900"
+                                    }`}
+                                  >
+                                    {tx.status === "PARTIAL_RETURN"
+                                      ? "RETUR"
+                                      : tx.status}
+                                  </span>
+                                  {tx.hasStockShortage &&
+                                    tx.status !== "VOIDED" && (
+                                      <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                                        Minus
+                                      </span>
+                                    )}
+                                </div>
                               </div>
-                              <div className="text-[11px] text-slate-500">
-                                {tx.soldAtJakarta}
+
+                              <div className="space-y-0.5 text-xs text-slate-700">
+                                <div className="font-bold text-slate-800">
+                                  [{tx.storeCode}] {tx.storeName}
+                                </div>
+                                <div className="text-[11px] text-slate-600">
+                                  Kasir: {tx.cashierName} · Pelanggan:{" "}
+                                  {tx.customerName ?? "Umum"}
+                                </div>
+                                <div className="text-[11px] font-semibold text-slate-700">
+                                  Bayar: {tx.paymentMethods.join(" + ")}
+                                </div>
                               </div>
-                            </td>
-                            <td className="px-3 py-3">
-                              <div className="font-bold text-slate-800">
-                                [{tx.storeCode}] {tx.storeName}
+
+                              <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
+                                <div>
+                                  <div className="text-[10px] font-bold uppercase text-slate-600">
+                                    Total
+                                  </div>
+                                  <div
+                                    className={`mt-0.5 font-extrabold tabular-nums ${
+                                      tx.status === "VOIDED"
+                                        ? "text-slate-500 line-through"
+                                        : "text-slate-900"
+                                    }`}
+                                  >
+                                    {formatRupiah(tx.grandTotal)}
+                                  </div>
+                                </div>
+                                <div>
+                                  <div className="text-[10px] font-bold uppercase text-slate-600">
+                                    Est. Laba
+                                  </div>
+                                  <div
+                                    className={`mt-0.5 font-extrabold tabular-nums ${
+                                      tx.status === "VOIDED"
+                                        ? "text-slate-500"
+                                        : "text-emerald-800"
+                                    }`}
+                                  >
+                                    {formatRupiah(tx.profit)}
+                                  </div>
+                                </div>
                               </div>
-                              <div className="text-[11px] text-slate-500">
-                                Kasir: {tx.cashierName}
-                              </div>
-                            </td>
-                            <td className="px-3 py-3 text-slate-700">
-                              {tx.customerName ?? "Umum"}
-                            </td>
-                            <td className="px-3 py-3 font-semibold text-slate-700">
-                              {tx.paymentMethods.join(" + ")}
-                            </td>
-                            <td
-                              className={`px-3 py-3 text-right font-extrabold ${
-                                tx.status === "VOIDED"
-                                  ? "text-slate-400 line-through"
-                                  : "text-slate-900"
-                              }`}
-                            >
-                              {formatRupiah(tx.grandTotal)}
-                            </td>
-                            <td
-                              className={`px-3 py-3 text-right font-bold ${
-                                tx.status === "VOIDED"
-                                  ? "text-slate-400"
-                                  : "text-emerald-700"
-                              }`}
-                            >
-                              {formatRupiah(tx.profit)}
-                            </td>
-                            <td className="px-3 py-3">
-                              <div className="flex flex-wrap gap-1">
-                                <span
-                                  className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
-                                    tx.status === "VOIDED"
-                                      ? "bg-red-100 text-red-700"
-                                      : tx.status === "PARTIAL_RETURN"
-                                        ? "bg-amber-100 text-amber-800"
-                                        : "bg-emerald-100 text-emerald-800"
-                                  }`}
-                                >
-                                  {tx.status === "PARTIAL_RETURN"
-                                    ? "RETUR SEBAGIAN"
-                                    : tx.status}
-                                </span>
-                                {tx.hasStockShortage &&
-                                  tx.status !== "VOIDED" && (
-                                    <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                                      Minus
-                                    </span>
-                                  )}
-                              </div>
-                            </td>
-                            <td className="px-3 py-3 text-right">
+                            </div>
+
+                            <div className="mt-3">
                               {tx.storeId === auth.store.id ? (
                                 <button
                                   type="button"
                                   disabled={loadingReceiptId === tx.id}
                                   onClick={() => handleViewReceipt(tx.id)}
-                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-800 hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50"
+                                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-900 disabled:opacity-50"
                                 >
                                   {loadingReceiptId === tx.id
-                                    ? "..."
-                                    : "Lihat"}
+                                    ? "Memuat Struk..."
+                                    : "Lihat & Cetak Struk"}
                                 </button>
                               ) : (
-                                <span className="text-[10px] text-slate-400">
-                                  Cabang lain
-                                </span>
+                                <div className="rounded-xl bg-slate-100 py-2.5 text-center text-[11px] font-semibold text-slate-600">
+                                  Transaksi cabang lain
+                                </div>
                               )}
-                            </td>
-                          </tr>
+                            </div>
+                          </article>
                         ))}
-                      </tbody>
-                    </table>
+                      </div>
+
+                      {/* Tabel Desktop (lg+) */}
+                      <div className="hidden overflow-x-auto lg:block">
+                        <table className="w-full min-w-220 border-collapse text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                              <th className="px-3 py-2.5">
+                                No. Struk &amp; Waktu
+                              </th>
+                              <th className="px-3 py-2.5">Cabang / Kasir</th>
+                              <th className="px-3 py-2.5">Pelanggan</th>
+                              <th className="px-3 py-2.5">Metode</th>
+                              <th className="px-3 py-2.5 text-right">Total</th>
+                              <th className="px-3 py-2.5 text-right">
+                                Est. Laba
+                              </th>
+                              <th className="px-3 py-2.5">Status</th>
+                              <th className="px-3 py-2.5 text-right">Struk</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {report.transactions.map((tx) => (
+                              <tr
+                                key={tx.id}
+                                className={
+                                  tx.status === "VOIDED"
+                                    ? "bg-red-50/40"
+                                    : "hover:bg-slate-50"
+                                }
+                              >
+                                <td className="px-3 py-3">
+                                  <div className="font-mono font-extrabold text-slate-900">
+                                    {tx.receiptNumber}
+                                  </div>
+                                  <div className="text-[11px] text-slate-600">
+                                    {tx.soldAtJakarta}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-3">
+                                  <div className="font-bold text-slate-800">
+                                    [{tx.storeCode}] {tx.storeName}
+                                  </div>
+                                  <div className="text-[11px] text-slate-600">
+                                    Kasir: {tx.cashierName}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-3 text-slate-700">
+                                  {tx.customerName ?? "Umum"}
+                                </td>
+                                <td className="px-3 py-3 font-semibold text-slate-700">
+                                  {tx.paymentMethods.join(" + ")}
+                                </td>
+                                <td
+                                  className={`px-3 py-3 text-right font-extrabold tabular-nums ${
+                                    tx.status === "VOIDED"
+                                      ? "text-slate-500 line-through"
+                                      : "text-slate-900"
+                                  }`}
+                                >
+                                  {formatRupiah(tx.grandTotal)}
+                                </td>
+                                <td
+                                  className={`px-3 py-3 text-right font-bold tabular-nums ${
+                                    tx.status === "VOIDED"
+                                      ? "text-slate-500"
+                                      : "text-emerald-800"
+                                  }`}
+                                >
+                                  {formatRupiah(tx.profit)}
+                                </td>
+                                <td className="px-3 py-3">
+                                  <div className="flex flex-wrap gap-1">
+                                    <span
+                                      className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
+                                        tx.status === "VOIDED"
+                                          ? "bg-red-100 text-red-800"
+                                          : tx.status === "PARTIAL_RETURN"
+                                            ? "bg-amber-100 text-amber-900"
+                                            : "bg-emerald-100 text-emerald-900"
+                                      }`}
+                                    >
+                                      {tx.status === "PARTIAL_RETURN"
+                                        ? "RETUR SEBAGIAN"
+                                        : tx.status}
+                                    </span>
+                                    {tx.hasStockShortage &&
+                                      tx.status !== "VOIDED" && (
+                                        <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                                          Minus
+                                        </span>
+                                      )}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-3 text-right">
+                                  {tx.storeId === auth.store.id ? (
+                                    <button
+                                      type="button"
+                                      disabled={loadingReceiptId === tx.id}
+                                      onClick={() => handleViewReceipt(tx.id)}
+                                      className="min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-800 hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-900 disabled:opacity-50"
+                                    >
+                                      {loadingReceiptId === tx.id
+                                        ? "..."
+                                        : "Lihat"}
+                                    </button>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-500">
+                                      Cabang lain
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
                   )}
-                </div>
+                </>
               )}
             </section>
           </>
@@ -911,6 +1170,7 @@ export default function ReportsPage() {
         <ReceiptModal
           sale={activeReceipt}
           tenantName={auth.tenant.name}
+          tenantTagline={auth.tenant.tagline}
           receiptAddress={
             auth.availableStores.find((s) => s.id === activeReceipt.storeId)
               ?.address || auth.tenant.address

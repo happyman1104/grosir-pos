@@ -125,6 +125,7 @@ export async function getVerifiedAuthContext(): Promise<VerifiedAuthContext | nu
       slug: currentMembership.tenant.slug,
       businessType: currentMembership.tenant.businessType,
       stockPolicy: currentMembership.tenant.stockPolicy,
+      tagline: currentMembership.tenant.tagline,
       phone: currentMembership.tenant.phone,
       address: currentMembership.tenant.address,
       receiptFooter: currentMembership.tenant.receiptFooter,

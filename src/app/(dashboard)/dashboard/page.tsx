@@ -136,15 +136,15 @@ export default async function DashboardPage() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto max-w-7xl space-y-6 px-4 py-6"
+        className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
       >
         {/* Bagian 1: Ringkasan Konteks & Aksi Utama Kasir */}
-        <section className="flex flex-col justify-between gap-4 rounded-2xl border border-canvas-border bg-white p-5 shadow-2xs sm:flex-row sm:items-center sm:p-6">
-          <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+        <section className="flex flex-col justify-between gap-4 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:p-6">
+          <div className="min-w-0">
+            <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
               Halo, {auth.user.fullName}
             </h1>
-            <p className="mt-1 text-sm text-slate-600">
+            <p className="mt-1 text-xs text-slate-600 sm:text-sm">
               Cabang aktif:{" "}
               <strong className="text-slate-900">
                 [{auth.store.code}] {auth.store.name}
@@ -153,28 +153,28 @@ export default async function DashboardPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
             <Link
               href="/pos"
-              className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-extrabold text-white shadow-xs transition hover:bg-emerald-800"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-3.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-800 sm:px-5 sm:text-sm"
             >
-              <ShoppingCart className="h-4 w-4" aria-hidden="true" />
-              <span>Buka Kasir (POS)</span>
+              <ShoppingCart className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Buka Kasir</span>
             </Link>
             <Link
               href="/products"
-              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-slate-300 bg-surface-muted px-4 text-sm font-bold text-slate-800 transition hover:bg-emerald-50"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-surface-muted px-3.5 text-xs font-bold text-slate-800 transition hover:bg-emerald-50 sm:px-4 sm:text-sm"
             >
-              <Package className="h-4 w-4 text-emerald-800" aria-hidden="true" />
+              <Package className="h-4 w-4 shrink-0 text-emerald-800" aria-hidden="true" />
               <span>Produk &amp; Stok</span>
             </Link>
           </div>
         </section>
 
         {/* Bagian 2: Fokus Operasional Harian Asimetris (Omzet & Shift | Status Stok & Terminal) */}
-        <section className="grid gap-5 lg:grid-cols-12">
+        <section className="grid gap-4 sm:gap-5 lg:grid-cols-12">
           {/* Kolom Kiri (7/12): Fokus Utama Omzet Hari Ini + Status Shift Aktif */}
-          <div className="flex flex-col justify-between rounded-2xl border border-canvas-border border-t-4 border-t-emerald-700 bg-white p-6 shadow-2xs lg:col-span-7">
+          <div className="flex flex-col justify-between rounded-2xl border border-canvas-border border-t-4 border-t-emerald-700 bg-white p-4 shadow-2xs sm:p-6 lg:col-span-7">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-slate-700">
@@ -242,7 +242,7 @@ export default async function DashboardPage() {
               </div>
               <Link
                 href="/shifts"
-                className={`inline-flex min-h-11 items-center rounded-xl px-4 text-xs font-bold transition ${
+                className={`inline-flex min-h-11 w-full items-center justify-center rounded-xl px-4 text-xs font-bold transition sm:w-auto ${
                   activeShift
                     ? "border border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100"
                     : "bg-amber-700 text-white hover:bg-amber-800"
@@ -256,7 +256,7 @@ export default async function DashboardPage() {
           {/* Kolom Kanan (5/12): Status Tindakan Operasional (Daftar Terstruktur, Bukan Kartu Seragam) */}
           <div className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white lg:col-span-5">
             {/* Baris 1: Kondisi Stok */}
-            <div className="flex items-center justify-between gap-3 p-5">
+            <div className="flex flex-col items-stretch justify-between gap-3 p-4 sm:flex-row sm:items-center sm:p-5">
               <div className="flex items-start gap-3">
                 <div
                   className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
@@ -267,7 +267,7 @@ export default async function DashboardPage() {
                 >
                   <AlertTriangle className="h-5 w-5" aria-hidden="true" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="text-xs font-bold text-slate-600">
                     Kondisi Stok ({auth.store.code})
                   </div>
@@ -289,7 +289,7 @@ export default async function DashboardPage() {
               </div>
               <Link
                 href="/products"
-                className={`inline-flex min-h-11 shrink-0 items-center rounded-xl px-3.5 text-xs font-bold transition ${
+                className={`inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-xl px-3.5 text-xs font-bold transition sm:w-auto ${
                   shortageCount > 0
                     ? "bg-red-600 text-white hover:bg-red-700"
                     : "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
@@ -301,7 +301,7 @@ export default async function DashboardPage() {
 
             {/* Baris 2: Terminal Kasir Browser Ini */}
             <div
-              className={`flex items-center justify-between gap-3 p-5 ${
+              className={`flex flex-col items-stretch justify-between gap-3 p-4 sm:flex-row sm:items-center sm:p-5 ${
                 auth.device ? "bg-white" : "bg-amber-50/60"
               }`}
             >
@@ -331,7 +331,7 @@ export default async function DashboardPage() {
               </div>
               <Link
                 href="/devices"
-                className={`inline-flex min-h-11 shrink-0 items-center rounded-xl px-3.5 text-xs font-bold transition ${
+                className={`inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-xl px-3.5 text-xs font-bold transition sm:w-auto ${
                   auth.device
                     ? "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
                     : "bg-amber-700 text-white hover:bg-amber-800"
@@ -342,12 +342,12 @@ export default async function DashboardPage() {
             </div>
 
             {/* Baris 3: Pelanggan Terdaftar */}
-            <div className="flex items-center justify-between gap-3 p-5">
+            <div className="flex flex-col items-stretch justify-between gap-3 p-4 sm:flex-row sm:items-center sm:p-5">
               <div className="flex items-start gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
                   <Users className="h-5 w-5" aria-hidden="true" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="text-xs font-bold text-slate-600">
                     Direktori Pelanggan
                   </div>
@@ -361,7 +361,7 @@ export default async function DashboardPage() {
               </div>
               <Link
                 href="/customers"
-                className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
+                className="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50 sm:w-auto"
               >
                 Buka
               </Link>

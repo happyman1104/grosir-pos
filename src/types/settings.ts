@@ -6,8 +6,14 @@ export interface TenantProfileDTO {
   slug: string;
   businessType: BusinessType;
   stockPolicy: StockPolicy;
+  tagline: string | null;
+  ownerName: string | null;
+  taxId: string | null;
+  email: string | null;
   phone: string | null;
+  city: string | null;
   address: string | null;
+  operatingHours: string | null;
   receiptFooter: string | null;
   showStoreContactOnReceipt: boolean;
   isActive: boolean;

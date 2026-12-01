@@ -120,19 +120,19 @@ export default function ShiftsPage() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto max-w-7xl space-y-6 px-4 py-6 print:hidden"
+        className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6 print:hidden"
       >
         {/* Header Halaman */}
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+        <section className="flex flex-col gap-3.5 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-xs">
               <Wallet className="h-5 w-5" />
             </div>
-            <div>
-              <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
+            <div className="min-w-0">
+              <h1 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
                 Shift Kasir &amp; Rekonsiliasi Laci
               </h1>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs leading-relaxed text-slate-600">
                 Pantau modal awal, kas masuk/keluar operasional, dan selisih
                 uang laci untuk cabang{" "}
                 <strong>
@@ -143,12 +143,12 @@ export default function ShiftsPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             <button
               type="button"
               onClick={() => loadShifts(true)}
               disabled={refreshing}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 sm:flex-none"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
@@ -161,16 +161,16 @@ export default function ShiftsPage() {
                 <button
                   type="button"
                   onClick={() => setModalShift(activeShift)}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700"
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-800 sm:flex-none"
                 >
                   <Wallet className="h-4 w-4" />
-                  Kelola / Tutup Shift Aktif
+                  Kelola / Tutup Shift
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => setModalShift(null)}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700"
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-800 sm:flex-none"
                 >
                   <Plus className="h-4 w-4" />
                   Buka Shift Baru
@@ -181,11 +181,11 @@ export default function ShiftsPage() {
 
         {/* Banner Shift Sedang Aktif */}
         {activeShift ? (
-          <section className="rounded-2xl border border-emerald-300 bg-emerald-50/70 p-5 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="space-y-1">
+          <section className="rounded-2xl border border-emerald-300 bg-emerald-50/70 p-4 shadow-2xs sm:p-5">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
                     <Unlock className="h-3 w-3" />
                     SHIFT SEDANG BUKA
                   </span>
@@ -202,28 +202,28 @@ export default function ShiftsPage() {
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-4 text-xs">
-                <div>
-                  <div className="text-[10px] font-bold uppercase text-emerald-700">
+              <div className="grid grid-cols-3 gap-2 rounded-xl border border-emerald-200 bg-white/80 p-3 text-xs sm:gap-4 lg:border-0 lg:bg-transparent lg:p-0">
+                <div className="min-w-0">
+                  <div className="truncate text-[10px] font-bold uppercase text-emerald-800">
                     Modal Awal
                   </div>
-                  <div className="text-sm font-extrabold text-slate-900">
+                  <div className="mt-0.5 truncate text-xs font-extrabold tabular-nums text-slate-900 sm:text-sm">
                     {formatRupiah(activeShift.openingCash)}
                   </div>
                 </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase text-emerald-700">
-                    Penjualan Tunai
+                <div className="min-w-0">
+                  <div className="truncate text-[10px] font-bold uppercase text-emerald-800">
+                    Tunai
                   </div>
-                  <div className="text-sm font-extrabold text-emerald-800">
+                  <div className="mt-0.5 truncate text-xs font-extrabold tabular-nums text-emerald-800 sm:text-sm">
                     {formatRupiah(activeShift.cashSalesAmount)}
                   </div>
                 </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase text-emerald-700">
-                    Estimasi Laci
+                <div className="min-w-0">
+                  <div className="truncate text-[10px] font-bold uppercase text-emerald-800">
+                    Est. Laci
                   </div>
-                  <div className="text-base font-extrabold text-emerald-950">
+                  <div className="mt-0.5 truncate text-xs font-extrabold tabular-nums text-emerald-950 sm:text-base">
                     {formatRupiah(activeShift.expectedCash)}
                   </div>
                 </div>
@@ -231,14 +231,14 @@ export default function ShiftsPage() {
             </div>
           </section>
         ) : (
-          <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-4">
-            <div className="flex items-center gap-3">
-              <Clock className="h-5 w-5 text-amber-700" />
-              <div className="text-xs text-amber-950">
+          <section className="flex flex-col gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+            <div className="flex items-start gap-3 sm:items-center">
+              <Clock className="mt-0.5 h-5 w-5 shrink-0 text-amber-800 sm:mt-0" />
+              <div className="min-w-0 text-xs text-amber-950">
                 <div className="font-extrabold">
                   Belum Ada Shift Kasir yang Terbuka
                 </div>
-                <p className="mt-0.5 text-amber-800">
+                <p className="mt-0.5 text-amber-900">
                   Buka shift sebelum memulai transaksi harian agar uang modal
                   awal, kas keluar, dan selisih laci tercatat rapi.
                 </p>
@@ -248,7 +248,7 @@ export default function ShiftsPage() {
               <button
                 type="button"
                 onClick={() => setModalShift(null)}
-                className="min-h-10 rounded-xl bg-amber-600 px-4 text-xs font-extrabold text-white hover:bg-amber-700"
+                className="min-h-11 w-full shrink-0 rounded-xl bg-amber-700 px-4 text-xs font-extrabold text-white hover:bg-amber-800 sm:w-auto"
               >
                 Buka Shift Sekarang
               </button>
@@ -257,78 +257,79 @@ export default function ShiftsPage() {
         )}
 
         {/* KPI Cards */}
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <div className="text-[11px] font-bold uppercase text-slate-500">
+        <section className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+          <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-4">
+            <div className="text-[11px] font-bold uppercase text-slate-600">
               Total Riwayat Shift
             </div>
-            <div className="mt-2 text-2xl font-extrabold text-slate-900">
+            <div className="mt-1.5 text-xl font-extrabold tabular-nums text-slate-900 sm:mt-2 sm:text-2xl">
               {stats.totalShifts}
             </div>
-            <p className="mt-1 text-xs text-slate-500">
-              {stats.closedCount} shift sudah ditutup
+            <p className="mt-1 text-[11px] text-slate-600 sm:text-xs">
+              {stats.closedCount} shift ditutup
             </p>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <div className="text-[11px] font-bold uppercase text-slate-500">
-              Total Omzet Tercatat
+          <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-4">
+            <div className="text-[11px] font-bold uppercase text-slate-600">
+              Total Omzet
             </div>
-            <div className="mt-2 text-2xl font-extrabold text-emerald-700">
+            <div className="mt-1.5 truncate text-lg font-extrabold tabular-nums text-emerald-800 sm:mt-2 sm:text-2xl">
               {formatRupiah(stats.totalNetSales)}
             </div>
-            <p className="mt-1 text-xs text-slate-500">
-              Gabungan seluruh shift tampil
+            <p className="mt-1 text-[11px] text-slate-600 sm:text-xs">
+              Gabungan shift tampil
             </p>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <div className="text-[11px] font-bold uppercase text-slate-500">
-              Shift Dengan Selisih
+          <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-4">
+            <div className="text-[11px] font-bold uppercase text-slate-600">
+              Shift Selisih
             </div>
-            <div className="mt-2 text-2xl font-extrabold text-slate-900">
+            <div className="mt-1.5 text-xl font-extrabold tabular-nums text-slate-900 sm:mt-2 sm:text-2xl">
               {stats.discrepancyCount}
             </div>
-            <p className="mt-1 text-xs text-slate-500">
-              Dari {stats.closedCount} shift yang ditutup
+            <p className="mt-1 text-[11px] text-slate-600 sm:text-xs">
+              Dari {stats.closedCount} shift ditutup
             </p>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <div className="text-[11px] font-bold uppercase text-slate-500">
-              Akumulasi Selisih Laci
+          <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-4">
+            <div className="text-[11px] font-bold uppercase text-slate-600">
+              Akumulasi Selisih
             </div>
             <div
-              className={`mt-2 text-2xl font-extrabold ${
+              className={`mt-1.5 truncate text-lg font-extrabold tabular-nums sm:mt-2 sm:text-2xl ${
                 Number(stats.netDifference) === 0
-                  ? "text-emerald-700"
+                  ? "text-emerald-800"
                   : Number(stats.netDifference) > 0
-                    ? "text-blue-700"
-                    : "text-red-600"
+                    ? "text-blue-800"
+                    : "text-red-700"
               }`}
             >
               {Number(stats.netDifference) > 0 ? "+" : ""}
               {formatRupiah(stats.netDifference)}
             </div>
-            <p className="mt-1 text-xs text-slate-500">
-              Positif = lebih, negatif = kurang
+            <p className="mt-1 text-[11px] text-slate-600 sm:text-xs">
+              + lebih, - kurang
             </p>
           </div>
         </section>
 
-        {/* Tabel Riwayat Shift */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        {/* Daftar Riwayat Shift: Kartu Responsif (HP/Tablet) & Tabel (Desktop) */}
+        <section className="rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:p-5">
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="text-sm font-extrabold text-slate-900">
               Daftar Shift Kasir
             </h2>
-            <div className="flex items-center gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5 sm:flex sm:items-center">
               {(["ALL", "OPEN", "CLOSED"] as const).map((st) => (
                 <button
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  aria-pressed={statusFilter === st}
+                  className={`min-h-10 rounded-xl px-3 text-xs font-bold transition ${
                     statusFilter === st
-                      ? "bg-slate-900 text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      ? "bg-emerald-900 text-white"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                   }`}
                 >
                   {st === "ALL" ? "Semua" : st === "OPEN" ? "Aktif" : "Ditutup"}
@@ -338,115 +339,242 @@ export default function ShiftsPage() {
           </div>
 
           {filteredShifts.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300 py-12 text-center text-xs font-semibold text-slate-500">
+            <div className="rounded-xl border border-dashed border-slate-300 py-12 text-center text-xs font-semibold text-slate-600">
               Belum ada data shift kasir pada filter ini.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-225 border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                    <th className="px-3 py-2.5">No. Shift &amp; Waktu</th>
-                    <th className="px-3 py-2.5">Kasir</th>
-                    <th className="px-3 py-2.5 text-right">Modal Awal</th>
-                    <th className="px-3 py-2.5 text-right">Omzet Bersih</th>
-                    <th className="px-3 py-2.5 text-right">Ekspektasi Laci</th>
-                    <th className="px-3 py-2.5 text-right">Fisik &amp; Selisih</th>
-                    <th className="px-3 py-2.5">Status</th>
-                    <th className="px-3 py-2.5 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredShifts.map((s) => {
-                    const diffNum =
-                      s.cashDifference !== null ? Number(s.cashDifference) : null;
-                    return (
-                      <tr key={s.id} className="hover:bg-slate-50">
-                        <td className="px-3 py-3">
-                          <div className="font-mono font-extrabold text-slate-900">
-                            {s.shiftNumber}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            Buka: {s.openedAtJakarta}
-                          </div>
-                          {s.closedAtJakarta && (
-                            <div className="text-[11px] text-slate-400">
-                              Tutup: {s.closedAtJakarta}
+            <>
+              {/* Mode HP & Tablet (< lg): Kartu Shift */}
+              <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
+                {filteredShifts.map((s) => {
+                  const diffNum =
+                    s.cashDifference !== null ? Number(s.cashDifference) : null;
+                  return (
+                    <article
+                      key={s.id}
+                      className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-surface-muted/50 p-3.5"
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="truncate font-mono text-xs font-extrabold text-slate-900">
+                              {s.shiftNumber}
                             </div>
-                          )}
-                        </td>
-                        <td className="px-3 py-3">
-                          <div className="font-bold text-slate-800">
-                            {s.openedByName}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {s.totalSalesCount} struk
-                            {s.deviceCode ? ` • ${s.deviceCode}` : ""}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3 text-right font-semibold text-slate-700">
-                          {formatRupiah(s.openingCash)}
-                        </td>
-                        <td className="px-3 py-3 text-right font-extrabold text-emerald-700">
-                          {formatRupiah(s.totalSalesAmount)}
-                        </td>
-                        <td className="px-3 py-3 text-right font-bold text-slate-900">
-                          {formatRupiah(s.expectedCash)}
-                        </td>
-                        <td className="px-3 py-3 text-right">
-                          {s.closingCashActual !== null ? (
-                            <div>
-                              <div className="font-bold text-slate-900">
-                                {formatRupiah(s.closingCashActual)}
-                              </div>
-                              <div
-                                className={`text-[11px] font-extrabold ${
-                                  diffNum === 0
-                                    ? "text-emerald-700"
-                                    : diffNum && diffNum > 0
-                                      ? "text-blue-700"
-                                      : "text-red-600"
-                                }`}
-                              >
-                                {diffNum === 0
-                                  ? "Cocok Rp 0"
-                                  : `${diffNum && diffNum > 0 ? "+" : ""}${formatRupiah(s.cashDifference ?? "0")}`}
-                              </div>
+                            <div className="mt-0.5 text-xs font-bold text-slate-800">
+                              {s.openedByName}
+                              <span className="font-normal text-slate-600">
+                                {" "}
+                                ({s.totalSalesCount} struk
+                                {s.deviceCode ? ` · ${s.deviceCode}` : ""})
+                              </span>
                             </div>
-                          ) : (
-                            <span className="text-slate-400">—</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-3">
+                          </div>
                           {s.status === "OPEN" ? (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-900">
                               <CheckCircle2 className="h-3 w-3" />
                               AKTIF
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold text-slate-700">
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-slate-200/80 px-2 py-0.5 text-[10px] font-extrabold text-slate-700">
                               <Lock className="h-3 w-3" />
                               DITUTUP
                             </span>
                           )}
-                        </td>
-                        <td className="px-3 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setModalShift(s)}
-                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-800 hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800"
-                          >
-                            {s.status === "OPEN"
-                              ? "Kelola / Tutup"
-                              : "Detail & Cetak"}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </div>
+
+                        <div className="space-y-0.5 text-[11px] text-slate-600">
+                          <div>Buka: {s.openedAtJakarta}</div>
+                          {s.closedAtJakarta && (
+                            <div>Tutup: {s.closedAtJakarta}</div>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
+                          <div>
+                            <div className="text-[10px] font-bold uppercase text-slate-600">
+                              Modal Awal
+                            </div>
+                            <div className="mt-0.5 font-bold tabular-nums text-slate-800">
+                              {formatRupiah(s.openingCash)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-bold uppercase text-slate-600">
+                              Omzet Bersih
+                            </div>
+                            <div className="mt-0.5 font-extrabold tabular-nums text-emerald-800">
+                              {formatRupiah(s.totalSalesAmount)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-bold uppercase text-slate-600">
+                              Ekspektasi Laci
+                            </div>
+                            <div className="mt-0.5 font-bold tabular-nums text-slate-900">
+                              {formatRupiah(s.expectedCash)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-bold uppercase text-slate-600">
+                              Fisik &amp; Selisih
+                            </div>
+                            {s.closingCashActual !== null ? (
+                              <div className="mt-0.5">
+                                <div className="font-bold tabular-nums text-slate-900">
+                                  {formatRupiah(s.closingCashActual)}
+                                </div>
+                                <div
+                                  className={`text-[11px] font-extrabold tabular-nums ${
+                                    diffNum === 0
+                                      ? "text-emerald-800"
+                                      : diffNum && diffNum > 0
+                                        ? "text-blue-800"
+                                        : "text-red-700"
+                                  }`}
+                                >
+                                  {diffNum === 0
+                                    ? "Cocok Rp 0"
+                                    : `${diffNum && diffNum > 0 ? "+" : ""}${formatRupiah(s.cashDifference ?? "0")}`}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="mt-0.5 font-semibold text-slate-500">
+                                Belum tutup
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setModalShift(s)}
+                        className={`mt-3 min-h-11 w-full rounded-xl text-xs font-bold transition active:scale-[0.99] ${
+                          s.status === "OPEN"
+                            ? "bg-emerald-700 text-white hover:bg-emerald-800"
+                            : "border border-slate-300 bg-white text-slate-800 hover:bg-slate-100"
+                        }`}
+                      >
+                        {s.status === "OPEN"
+                          ? "Kelola / Tutup Shift"
+                          : "Lihat Detail & Cetak"}
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {/* Mode Desktop (lg+): Tabel Penuh */}
+              <div className="hidden overflow-x-auto lg:block">
+                <table className="w-full min-w-225 border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                      <th className="px-3 py-2.5">No. Shift &amp; Waktu</th>
+                      <th className="px-3 py-2.5">Kasir</th>
+                      <th className="px-3 py-2.5 text-right">Modal Awal</th>
+                      <th className="px-3 py-2.5 text-right">Omzet Bersih</th>
+                      <th className="px-3 py-2.5 text-right">Ekspektasi Laci</th>
+                      <th className="px-3 py-2.5 text-right">
+                        Fisik &amp; Selisih
+                      </th>
+                      <th className="px-3 py-2.5">Status</th>
+                      <th className="px-3 py-2.5 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredShifts.map((s) => {
+                      const diffNum =
+                        s.cashDifference !== null
+                          ? Number(s.cashDifference)
+                          : null;
+                      return (
+                        <tr key={s.id} className="hover:bg-slate-50">
+                          <td className="px-3 py-3">
+                            <div className="font-mono font-extrabold text-slate-900">
+                              {s.shiftNumber}
+                            </div>
+                            <div className="text-[11px] text-slate-600">
+                              Buka: {s.openedAtJakarta}
+                            </div>
+                            {s.closedAtJakarta && (
+                              <div className="text-[11px] text-slate-500">
+                                Tutup: {s.closedAtJakarta}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-3">
+                            <div className="font-bold text-slate-800">
+                              {s.openedByName}
+                            </div>
+                            <div className="text-[11px] text-slate-600">
+                              {s.totalSalesCount} struk
+                              {s.deviceCode ? ` • ${s.deviceCode}` : ""}
+                            </div>
+                          </td>
+                          <td className="px-3 py-3 text-right font-semibold tabular-nums text-slate-700">
+                            {formatRupiah(s.openingCash)}
+                          </td>
+                          <td className="px-3 py-3 text-right font-extrabold tabular-nums text-emerald-800">
+                            {formatRupiah(s.totalSalesAmount)}
+                          </td>
+                          <td className="px-3 py-3 text-right font-bold tabular-nums text-slate-900">
+                            {formatRupiah(s.expectedCash)}
+                          </td>
+                          <td className="px-3 py-3 text-right">
+                            {s.closingCashActual !== null ? (
+                              <div>
+                                <div className="font-bold tabular-nums text-slate-900">
+                                  {formatRupiah(s.closingCashActual)}
+                                </div>
+                                <div
+                                  className={`text-[11px] font-extrabold tabular-nums ${
+                                    diffNum === 0
+                                      ? "text-emerald-800"
+                                      : diffNum && diffNum > 0
+                                        ? "text-blue-800"
+                                        : "text-red-700"
+                                  }`}
+                                >
+                                  {diffNum === 0
+                                    ? "Cocok Rp 0"
+                                    : `${diffNum && diffNum > 0 ? "+" : ""}${formatRupiah(s.cashDifference ?? "0")}`}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-slate-500">-</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-3">
+                            {s.status === "OPEN" ? (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-900">
+                                <CheckCircle2 className="h-3 w-3" />
+                                AKTIF
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold text-slate-700">
+                                <Lock className="h-3 w-3" />
+                                DITUTUP
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setModalShift(s)}
+                              className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-800 hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-900"
+                            >
+                              {s.status === "OPEN"
+                                ? "Kelola / Tutup"
+                                : "Detail & Cetak"}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </section>
       </main>

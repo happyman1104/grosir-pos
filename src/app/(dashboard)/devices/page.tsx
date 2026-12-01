@@ -134,7 +134,7 @@ export default function DevicesPage() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto max-w-6xl space-y-6 px-4 py-6"
+        className="mx-auto max-w-6xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>

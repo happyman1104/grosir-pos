@@ -9,16 +9,56 @@ export const updateTenantSettingsSchema = z.object({
     .max(150, "Nama toko maksimal 150 karakter."),
   businessType: z.enum(BUSINESS_TYPES),
   stockPolicy: z.enum(STOCK_POLICIES),
+  tagline: z
+    .string()
+    .trim()
+    .max(150, "Tagline maksimal 150 karakter.")
+    .nullable()
+    .optional(),
+  ownerName: z
+    .string()
+    .trim()
+    .max(150, "Nama pemilik / penanggung jawab maksimal 150 karakter.")
+    .nullable()
+    .optional(),
+  taxId: z
+    .string()
+    .trim()
+    .max(50, "NPWP / NIB maksimal 50 karakter.")
+    .nullable()
+    .optional(),
+  email: z
+    .string()
+    .trim()
+    .max(150, "Email toko maksimal 150 karakter.")
+    .refine(
+      (val) => val === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val),
+      { message: "Format email resmi toko tidak valid." },
+    )
+    .nullable()
+    .optional(),
   phone: z
     .string()
     .trim()
     .max(30, "Nomor telepon maksimal 30 karakter.")
     .nullable()
     .optional(),
+  city: z
+    .string()
+    .trim()
+    .max(100, "Kota / kabupaten maksimal 100 karakter.")
+    .nullable()
+    .optional(),
   address: z
     .string()
     .trim()
     .max(500, "Alamat maksimal 500 karakter.")
+    .nullable()
+    .optional(),
+  operatingHours: z
+    .string()
+    .trim()
+    .max(120, "Jam operasional maksimal 120 karakter.")
     .nullable()
     .optional(),
   receiptFooter: z

@@ -6,8 +6,10 @@ import {
   Check,
   CheckCircle2,
   ClipboardList,
+  Clock,
   KeyRound,
   Lock,
+  Mail,
   MapPin,
   Minus,
   MonitorSmartphone,
@@ -35,6 +37,7 @@ import {
 } from "react";
 import { ChangePasswordModal } from "@/components/layout/ChangePasswordModal";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
+import { formatJakartaDateTime } from "@/lib/date";
 import type { VerifiedAuthContext } from "@/types/auth";
 import type { BusinessType, StockPolicy, TenantRole } from "@/types/enums";
 import type {
@@ -172,17 +175,40 @@ export default function SettingsPage() {
   const [staff, setStaff] = useState<StaffMemberDTO[]>([]);
 
   // Form Profil Toko & Struk
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [tenantName, setTenantName] = useState("");
   const [businessType, setBusinessType] = useState<BusinessType>("HYBRID");
   const [stockPolicy, setStockPolicy] = useState<StockPolicy>(
     "ALLOW_NEGATIVE_WITH_FLAG",
   );
+  const [tenantTagline, setTenantTagline] = useState("");
+  const [tenantOwnerName, setTenantOwnerName] = useState("");
+  const [tenantTaxId, setTenantTaxId] = useState("");
+  const [tenantEmail, setTenantEmail] = useState("");
   const [tenantPhone, setTenantPhone] = useState("");
+  const [tenantCity, setTenantCity] = useState("");
   const [tenantAddress, setTenantAddress] = useState("");
+  const [tenantOperatingHours, setTenantOperatingHours] = useState("");
   const [receiptFooter, setReceiptFooter] = useState("");
   const [showStoreContactOnReceipt, setShowStoreContactOnReceipt] =
     useState(true);
   const [savingTenant, setSavingTenant] = useState(false);
+
+  const syncProfileFormFrom = useCallback((tp: TenantProfileDTO) => {
+    setTenantName(tp.name);
+    setBusinessType(tp.businessType);
+    setStockPolicy(tp.stockPolicy);
+    setTenantTagline(tp.tagline ?? "");
+    setTenantOwnerName(tp.ownerName ?? "");
+    setTenantTaxId(tp.taxId ?? "");
+    setTenantEmail(tp.email ?? "");
+    setTenantPhone(tp.phone ?? "");
+    setTenantCity(tp.city ?? "");
+    setTenantAddress(tp.address ?? "");
+    setTenantOperatingHours(tp.operatingHours ?? "");
+    setReceiptFooter(tp.receiptFooter ?? "");
+    setShowStoreContactOnReceipt(tp.showStoreContactOnReceipt ?? true);
+  }, []);
 
   // Modal Tambah / Edit Cabang
   const [showStoreModal, setShowStoreModal] = useState(false);
@@ -279,13 +305,7 @@ export default function SettingsPage() {
       if (tenantRes.ok && tenantJson.success) {
         const tp = tenantJson.data as TenantProfileDTO;
         setTenantProfile(tp);
-        setTenantName(tp.name);
-        setBusinessType(tp.businessType);
-        setStockPolicy(tp.stockPolicy);
-        setTenantPhone(tp.phone ?? "");
-        setTenantAddress(tp.address ?? "");
-        setReceiptFooter(tp.receiptFooter ?? "");
-        setShowStoreContactOnReceipt(tp.showStoreContactOnReceipt ?? true);
+        syncProfileFormFrom(tp);
       }
       if (storesRes.ok && storesJson.success) {
         setStores(storesJson.data ?? []);
@@ -296,7 +316,7 @@ export default function SettingsPage() {
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, [router, syncProfileFormFrom]);
 
   useEffect(() => {
     loadAll();
@@ -315,6 +335,14 @@ export default function SettingsPage() {
   const isOwner = auth?.role === "OWNER";
   const isManager = auth?.role === "OWNER" || auth?.role === "ADMIN";
 
+  function handleCancelEditProfile() {
+    if (tenantProfile) {
+      syncProfileFormFrom(tenantProfile);
+    }
+    setFeedback(null);
+    setIsEditingProfile(false);
+  }
+
   async function handleSaveTenantProfile(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setFeedback(null);
@@ -327,8 +355,14 @@ export default function SettingsPage() {
           name: tenantName.trim(),
           businessType,
           stockPolicy,
+          tagline: tenantTagline.trim() || null,
+          ownerName: tenantOwnerName.trim() || null,
+          taxId: tenantTaxId.trim() || null,
+          email: tenantEmail.trim() || null,
           phone: tenantPhone.trim() || null,
+          city: tenantCity.trim() || null,
           address: tenantAddress.trim() || null,
+          operatingHours: tenantOperatingHours.trim() || null,
           receiptFooter: receiptFooter.trim() || null,
           showStoreContactOnReceipt,
         }),
@@ -345,6 +379,7 @@ export default function SettingsPage() {
         return;
       }
 
+      setIsEditingProfile(false);
       setFeedback({ type: "success", text: json.message });
       await loadAll();
       router.refresh();
@@ -589,10 +624,10 @@ export default function SettingsPage() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto max-w-7xl space-y-6 px-4 py-6"
+        className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
       >
         {/* Header Halaman & Tab Navigasi */}
-        <section className="rounded-2xl border border-canvas-border bg-white p-5 shadow-2xs">
+        <section className="rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-900 text-white shadow-xs">
@@ -733,262 +768,650 @@ export default function SettingsPage() {
         {/* ================================================================= */}
         {activeTab === "profile" && tenantProfile && (
           <section className="grid gap-5 lg:grid-cols-12">
-            {/* Kolom Kiri (7/12): Form Pengaturan */}
-            <div className="rounded-2xl border border-canvas-border bg-white p-6 shadow-2xs lg:col-span-7">
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+            {/* Kolom Kiri (7/12): Ringkasan Profil Usaha <-> Mode Edit */}
+            <div className="rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:p-6 lg:col-span-7">
+              <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
                 <div>
-                  <h2 className="text-base font-extrabold text-slate-900">
-                    Profil Usaha, Kop Struk &amp; Kebijakan Stok
-                  </h2>
-                  <p className="mt-0.5 text-xs text-slate-600">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-extrabold text-slate-900">
+                      Profil Usaha, Kop Struk &amp; Kebijakan Stok
+                    </h2>
+                    {isEditingProfile && (
+                      <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-extrabold text-amber-900">
+                        Sedang Diedit
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">
                     Kode Tenant:{" "}
                     <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-slate-800">
                       {tenantProfile.slug}
-                    </code>
+                    </code>{" "}
+                    • Diperbarui:{" "}
+                    <strong>
+                      {formatJakartaDateTime(tenantProfile.updatedAt)} WIB
+                    </strong>
                   </p>
                 </div>
-                {!isOwner && (
+
+                {!isOwner ? (
                   <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900">
                     <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                     Mode Baca (Khusus OWNER)
                   </span>
+                ) : !isEditingProfile ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      syncProfileFormFrom(tenantProfile);
+                      setFeedback(null);
+                      setIsEditingProfile(true);
+                    }}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-800"
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Edit Profil Usaha</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleCancelEditProfile}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                    <span>Batalkan</span>
+                  </button>
                 )}
               </div>
 
-              <form onSubmit={handleSaveTenantProfile} className="space-y-5">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="tenant-name"
-                      className="mb-1.5 block text-xs font-bold text-slate-700"
-                    >
-                      Nama Usaha / Toko *
-                    </label>
-                    <input
-                      id="tenant-name"
-                      type="text"
-                      required
-                      disabled={!isOwner}
-                      value={tenantName}
-                      onChange={(e) => setTenantName(e.target.value)}
-                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
-                    />
+              {/* MODE 1: RINGKASAN PROFIL USAHA LENGKAP */}
+              {!isEditingProfile ? (
+                <div className="space-y-5">
+                  {/* Kelompok A: Identitas & Legalitas */}
+                  <div className="rounded-xl border border-slate-200 bg-surface-muted/60 p-4">
+                    <div className="mb-3 text-xs font-extrabold text-slate-900">
+                      Identitas &amp; Legalitas Usaha
+                    </div>
+                    <dl className="grid gap-3 text-xs sm:grid-cols-2">
+                      <div>
+                        <dt className="font-semibold text-slate-600">
+                          Nama Usaha / Toko
+                        </dt>
+                        <dd className="mt-0.5 text-sm font-extrabold text-slate-900">
+                          {tenantProfile.name}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="font-semibold text-slate-600">
+                          Tipe Bisnis
+                        </dt>
+                        <dd className="mt-0.5 font-bold text-emerald-800">
+                          {tenantProfile.businessType}
+                        </dd>
+                        <p className="mt-0.5 text-[11px] leading-snug text-slate-600">
+                          {BUSINESS_TYPE_DESCRIPTIONS[tenantProfile.businessType]}
+                        </p>
+                      </div>
+                      <div>
+                        <dt className="font-semibold text-slate-600">
+                          Tagline Kop Struk
+                        </dt>
+                        <dd className="mt-0.5 font-semibold text-slate-900">
+                          {tenantProfile.tagline || (
+                            <span className="font-normal text-slate-600">
+                              Belum diisi
+                            </span>
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="font-semibold text-slate-600">
+                          Pemilik / Penanggung Jawab
+                        </dt>
+                        <dd className="mt-0.5 font-semibold text-slate-900">
+                          {tenantProfile.ownerName || (
+                            <span className="font-normal text-slate-600">
+                              Belum diisi
+                            </span>
+                          )}
+                        </dd>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <dt className="font-semibold text-slate-600">
+                          NPWP / NIB Usaha
+                        </dt>
+                        <dd className="mt-0.5 font-mono font-semibold text-slate-900">
+                          {tenantProfile.taxId || (
+                            <span className="font-sans font-normal text-slate-600">
+                              Belum diisi (opsional)
+                            </span>
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="tenant-business-type"
-                      className="mb-1.5 block text-xs font-bold text-slate-700"
-                    >
-                      Tipe Bisnis
-                    </label>
-                    <select
-                      id="tenant-business-type"
-                      disabled={!isOwner}
-                      value={businessType}
-                      onChange={(e) =>
-                        setBusinessType(e.target.value as BusinessType)
-                      }
-                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
-                    >
-                      <option value="HYBRID">HYBRID (Eceran + Grosir)</option>
-                      <option value="GROSIR">GROSIR (Agen / Partai Besar)</option>
-                      <option value="KELONTONG">
-                        KELONTONG (Eceran Harian)
-                      </option>
-                    </select>
-                    <p className="mt-1 text-[11px] leading-snug text-slate-600">
-                      {BUSINESS_TYPE_DESCRIPTIONS[businessType]}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="tenant-phone"
-                      className="mb-1.5 block text-xs font-bold text-slate-700"
-                    >
-                      Nomor Telepon / WhatsApp Pusat
-                    </label>
-                    <input
-                      id="tenant-phone"
-                      type="text"
-                      disabled={!isOwner}
-                      value={tenantPhone}
-                      onChange={(e) => setTenantPhone(e.target.value)}
-                      placeholder="Contoh: 081234567890"
-                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="tenant-address"
-                      className="mb-1.5 block text-xs font-bold text-slate-700"
-                    >
-                      Alamat Pusat (Cadangan Kop Struk)
-                    </label>
-                    <input
-                      id="tenant-address"
-                      type="text"
-                      disabled={!isOwner}
-                      value={tenantAddress}
-                      onChange={(e) => setTenantAddress(e.target.value)}
-                      placeholder="Alamat utama toko..."
-                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
-                    />
-                  </div>
-                </div>
-
-                {/* Pengaturan Struk Thermal 80mm */}
-                <div className="space-y-3 rounded-xl border border-canvas-border bg-surface-muted/70 p-4">
-                  <div className="flex items-center gap-2 text-xs font-extrabold text-slate-900">
-                    <Printer
-                      className="h-4 w-4 text-emerald-700"
-                      aria-hidden="true"
-                    />
-                    <span>Pengaturan Struk Thermal 80mm</span>
+                  {/* Kelompok B: Kontak, Lokasi & Jam Operasional */}
+                  <div className="rounded-xl border border-slate-200 bg-white p-4">
+                    <div className="mb-3 text-xs font-extrabold text-slate-900">
+                      Kontak, Lokasi Pusat &amp; Jam Operasional
+                    </div>
+                    <dl className="grid gap-3 text-xs sm:grid-cols-2">
+                      <div className="flex items-start gap-2">
+                        <Phone
+                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700"
+                          aria-hidden="true"
+                        />
+                        <div>
+                          <dt className="font-semibold text-slate-600">
+                            Telepon / WhatsApp Pusat
+                          </dt>
+                          <dd className="mt-0.5 font-bold text-slate-900">
+                            {tenantProfile.phone || "Belum diisi"}
+                          </dd>
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <Mail
+                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700"
+                          aria-hidden="true"
+                        />
+                        <div>
+                          <dt className="font-semibold text-slate-600">
+                            Email Resmi Toko
+                          </dt>
+                          <dd className="mt-0.5 font-bold text-slate-900">
+                            {tenantProfile.email || "Belum diisi"}
+                          </dd>
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <MapPin
+                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700"
+                          aria-hidden="true"
+                        />
+                        <div>
+                          <dt className="font-semibold text-slate-600">
+                            Kota / Kabupaten
+                          </dt>
+                          <dd className="mt-0.5 font-bold text-slate-900">
+                            {tenantProfile.city || "Belum diisi"}
+                          </dd>
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <Clock
+                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700"
+                          aria-hidden="true"
+                        />
+                        <div>
+                          <dt className="font-semibold text-slate-600">
+                            Jam Operasional
+                          </dt>
+                          <dd className="mt-0.5 font-bold text-slate-900">
+                            {tenantProfile.operatingHours || "Belum diisi"}
+                          </dd>
+                        </div>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <dt className="font-semibold text-slate-600">
+                          Alamat Pusat (Cadangan Kop Struk)
+                        </dt>
+                        <dd className="mt-0.5 font-semibold text-slate-900">
+                          {tenantProfile.address || "Belum diisi"}
+                        </dd>
+                      </div>
+                    </dl>
                   </div>
 
-                  <label className="flex min-h-11 items-start gap-2.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-800">
-                    <input
-                      type="checkbox"
-                      disabled={!isOwner}
-                      checked={showStoreContactOnReceipt}
-                      onChange={(e) =>
-                        setShowStoreContactOnReceipt(e.target.checked)
-                      }
-                      className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-emerald-700"
-                    />
-                    <span>
-                      <strong className="block text-slate-900">
-                        Tampilkan Alamat &amp; Nomor Telepon di Kop Struk
-                      </strong>
-                      <span className="text-[11px] text-slate-600">
-                        Otomatis memakai kontak cabang aktif; bila kosong,
-                        memakai kontak pusat di atas.
-                      </span>
-                    </span>
-                  </label>
+                  {/* Kelompok C: Struk 80mm & Kebijakan Stok */}
+                  <div className="rounded-xl border border-slate-200 bg-white p-4">
+                    <div className="mb-3 text-xs font-extrabold text-slate-900">
+                      Pengaturan Struk 80mm &amp; Kebijakan Stok POS
+                    </div>
+                    <dl className="space-y-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <dt className="font-semibold text-slate-600">
+                          Kontak di Kop Struk
+                        </dt>
+                        <dd className="font-bold text-slate-900">
+                          {tenantProfile.showStoreContactOnReceipt
+                            ? "Ditampilkan (otomatis cabang / pusat)"
+                            : "Disembunyikan"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="font-semibold text-slate-600">
+                          Pesan Bawah Struk (Footer)
+                        </dt>
+                        <dd className="mt-0.5 rounded-lg bg-surface-muted px-3 py-2 font-mono text-[11px] text-slate-800">
+                          {tenantProfile.receiptFooter?.trim() ||
+                            "Terima kasih telah berbelanja!"}
+                        </dd>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                        <dt className="font-semibold text-slate-600">
+                          Kebijakan Stok Kasir
+                        </dt>
+                        <dd>
+                          <span className="rounded-lg bg-emerald-50 px-2.5 py-1 font-extrabold text-emerald-900">
+                            {tenantProfile.stockPolicy === "STRICT_STOCK"
+                              ? "Stok Ketat (Tolak Jual Jika Habis)"
+                              : "Stok Fleksibel (Izinkan Minus + Flag)"}
+                          </span>
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
 
-                  <div>
-                    <label
-                      htmlFor="receipt-footer"
-                      className="mb-1.5 block text-xs font-bold text-slate-700"
+                  {/* Baris Aksi Bawah */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+                    <Link
+                      href="/pos"
+                      className="inline-flex min-h-11 items-center gap-1.5 text-xs font-bold text-emerald-800 hover:underline"
                     >
-                      Pesan Bawah Struk (Footer)
-                    </label>
-                    <textarea
-                      id="receipt-footer"
-                      rows={2}
-                      maxLength={255}
-                      disabled={!isOwner}
-                      value={receiptFooter}
-                      onChange={(e) => setReceiptFooter(e.target.value)}
-                      placeholder="Contoh: Terima kasih sudah berbelanja. Komplain barang maks 1x24 jam dengan membawa struk."
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
-                    />
-                    <div className="mt-1 flex justify-between text-[11px] text-slate-600">
+                      <ShoppingCart className="h-4 w-4" aria-hidden="true" />
                       <span>
-                        Kosongkan untuk teks default: &ldquo;Terima kasih telah
-                        berbelanja!&rdquo;
+                        Uji kebijakan &amp; struk langsung di Kasir (POS)
                       </span>
-                      <span>{receiptFooter.length}/255</span>
+                    </Link>
+
+                    {isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          syncProfileFormFrom(tenantProfile);
+                          setFeedback(null);
+                          setIsEditingProfile(true);
+                        }}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-5 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-800"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Edit Profil Usaha</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                /* MODE 2: FORM EDIT PROFIL USAHA LENGKAP */
+                <form onSubmit={handleSaveTenantProfile} className="space-y-5">
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-950">
+                    Mode Edit Aktif: ubah data di bawah ini, pratinjau struk
+                    80mm di sebelah kanan langsung berubah otomatis. Klik{" "}
+                    <strong>Simpan Perubahan</strong> jika sudah sesuai.
+                  </div>
+
+                  {/* Grup 1: Identitas & Legalitas */}
+                  <div className="space-y-3.5">
+                    <div className="text-xs font-extrabold text-slate-900">
+                      1. Identitas &amp; Legalitas Usaha
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="tenant-name"
+                          className="mb-1.5 block text-xs font-bold text-slate-700"
+                        >
+                          Nama Usaha / Toko *
+                        </label>
+                        <input
+                          id="tenant-name"
+                          type="text"
+                          required
+                          disabled={!isOwner}
+                          value={tenantName}
+                          onChange={(e) => setTenantName(e.target.value)}
+                          className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="tenant-business-type"
+                          className="mb-1.5 block text-xs font-bold text-slate-700"
+                        >
+                          Tipe Bisnis
+                        </label>
+                        <select
+                          id="tenant-business-type"
+                          disabled={!isOwner}
+                          value={businessType}
+                          onChange={(e) =>
+                            setBusinessType(e.target.value as BusinessType)
+                          }
+                          className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
+                        >
+                          <option value="HYBRID">
+                            HYBRID (Eceran + Grosir)
+                          </option>
+                          <option value="GROSIR">
+                            GROSIR (Agen / Partai Besar)
+                          </option>
+                          <option value="KELONTONG">
+                            KELONTONG (Eceran Harian)
+                          </option>
+                        </select>
+                        <p className="mt-1 text-[11px] leading-snug text-slate-600">
+                          {BUSINESS_TYPE_DESCRIPTIONS[businessType]}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="tenant-tagline"
+                        className="mb-1.5 block text-xs font-bold text-slate-700"
+                      >
+                        Tagline / Subjudul Kop Struk (Opsional)
+                      </label>
+                      <input
+                        id="tenant-tagline"
+                        type="text"
+                        maxLength={150}
+                        disabled={!isOwner}
+                        value={tenantTagline}
+                        onChange={(e) => setTenantTagline(e.target.value)}
+                        placeholder="Contoh: Agen Sembako & Grosir Kebutuhan Harian"
+                        className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
+                      />
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="tenant-owner-name"
+                          className="mb-1.5 block text-xs font-bold text-slate-700"
+                        >
+                          Nama Pemilik / Penanggung Jawab
+                        </label>
+                        <input
+                          id="tenant-owner-name"
+                          type="text"
+                          maxLength={150}
+                          disabled={!isOwner}
+                          value={tenantOwnerName}
+                          onChange={(e) => setTenantOwnerName(e.target.value)}
+                          placeholder="Contoh: H. Ahmad Fauzi"
+                          className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="tenant-tax-id"
+                          className="mb-1.5 block text-xs font-bold text-slate-700"
+                        >
+                          NPWP / NIB (Opsional)
+                        </label>
+                        <input
+                          id="tenant-tax-id"
+                          type="text"
+                          maxLength={50}
+                          disabled={!isOwner}
+                          value={tenantTaxId}
+                          onChange={(e) => setTenantTaxId(e.target.value)}
+                          placeholder="Contoh: 01.234.567.8-407.000"
+                          className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 font-mono text-sm text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Kebijakan Stok */}
-                <div>
-                  <div className="mb-2 text-xs font-bold text-slate-700">
-                    Kebijakan Stok Saat Transaksi Kasir (POS)
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label
-                      className={`rounded-xl border p-4 transition ${
-                        stockPolicy === "ALLOW_NEGATIVE_WITH_FLAG"
-                          ? "border-emerald-700 bg-emerald-50/70"
-                          : "border-slate-200 bg-white hover:bg-slate-50"
-                      } ${!isOwner ? "opacity-75" : ""}`}
-                    >
-                      <div className="flex items-start gap-2.5">
+                  {/* Grup 2: Kontak, Lokasi & Jam Operasional */}
+                  <div className="space-y-3.5 border-t border-slate-200 pt-4">
+                    <div className="text-xs font-extrabold text-slate-900">
+                      2. Kontak, Lokasi Pusat &amp; Jam Operasional
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="tenant-phone"
+                          className="mb-1.5 block text-xs font-bold text-slate-700"
+                        >
+                          Nomor Telepon / WhatsApp Pusat
+                        </label>
                         <input
-                          type="radio"
-                          name="stockPolicy"
+                          id="tenant-phone"
+                          type="text"
+                          maxLength={30}
                           disabled={!isOwner}
-                          checked={stockPolicy === "ALLOW_NEGATIVE_WITH_FLAG"}
-                          onChange={() =>
-                            setStockPolicy("ALLOW_NEGATIVE_WITH_FLAG")
+                          value={tenantPhone}
+                          onChange={(e) => setTenantPhone(e.target.value)}
+                          placeholder="Contoh: 081234567890"
+                          className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="tenant-email"
+                          className="mb-1.5 block text-xs font-bold text-slate-700"
+                        >
+                          Email Resmi Toko (Opsional)
+                        </label>
+                        <input
+                          id="tenant-email"
+                          type="email"
+                          maxLength={150}
+                          disabled={!isOwner}
+                          value={tenantEmail}
+                          onChange={(e) => setTenantEmail(e.target.value)}
+                          placeholder="Contoh: admin@tokomajujaya.id"
+                          className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="tenant-city"
+                          className="mb-1.5 block text-xs font-bold text-slate-700"
+                        >
+                          Kota / Kabupaten
+                        </label>
+                        <input
+                          id="tenant-city"
+                          type="text"
+                          maxLength={100}
+                          disabled={!isOwner}
+                          value={tenantCity}
+                          onChange={(e) => setTenantCity(e.target.value)}
+                          placeholder="Contoh: Kota Bekasi, Jawa Barat"
+                          className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="tenant-operating-hours"
+                          className="mb-1.5 block text-xs font-bold text-slate-700"
+                        >
+                          Jam Operasional
+                        </label>
+                        <input
+                          id="tenant-operating-hours"
+                          type="text"
+                          maxLength={120}
+                          disabled={!isOwner}
+                          value={tenantOperatingHours}
+                          onChange={(e) =>
+                            setTenantOperatingHours(e.target.value)
                           }
-                          className="mt-1 h-4 w-4 accent-emerald-700"
+                          placeholder="Contoh: Setiap hari, 07.00 - 21.00 WIB"
+                          className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
                         />
-                        <div>
-                          <div className="text-sm font-extrabold text-slate-900">
-                            Stok Fleksibel (Izinkan Minus + Flag)
-                          </div>
-                          <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                            Kasir tetap bisa transaksi saat barang fisik ada
-                            meski stok belum diinput. Sistem menandai transaksi
-                            selisih untuk dicek gudang.
-                          </p>
-                        </div>
                       </div>
-                    </label>
+                    </div>
 
-                    <label
-                      className={`rounded-xl border p-4 transition ${
-                        stockPolicy === "STRICT_STOCK"
-                          ? "border-emerald-700 bg-emerald-50/70"
-                          : "border-slate-200 bg-white hover:bg-slate-50"
-                      } ${!isOwner ? "opacity-75" : ""}`}
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <input
-                          type="radio"
-                          name="stockPolicy"
-                          disabled={!isOwner}
-                          checked={stockPolicy === "STRICT_STOCK"}
-                          onChange={() => setStockPolicy("STRICT_STOCK")}
-                          className="mt-1 h-4 w-4 accent-emerald-700"
-                        />
-                        <div>
-                          <div className="text-sm font-extrabold text-slate-900">
-                            Stok Ketat (Tolak Jual Jika Habis)
-                          </div>
-                          <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                            Tombol bayar di `/pos` otomatis dikunci bila qty
-                            melebihi saldo stok. Cocok untuk kontrol stok
-                            disiplin.
-                          </p>
-                        </div>
-                      </div>
-                    </label>
+                    <div>
+                      <label
+                        htmlFor="tenant-address"
+                        className="mb-1.5 block text-xs font-bold text-slate-700"
+                      >
+                        Alamat Lengkap Pusat (Cadangan Kop Struk)
+                      </label>
+                      <textarea
+                        id="tenant-address"
+                        rows={2}
+                        maxLength={500}
+                        disabled={!isOwner}
+                        value={tenantAddress}
+                        onChange={(e) => setTenantAddress(e.target.value)}
+                        placeholder="Alamat lengkap jalan, nomor, kelurahan/kecamatan..."
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
+                      />
+                    </div>
                   </div>
-                </div>
 
-                {/* Dampak Nyata & Tombol Simpan */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
-                  <Link
-                    href="/pos"
-                    className="inline-flex min-h-11 items-center gap-1.5 text-xs font-bold text-emerald-800 hover:underline"
-                  >
-                    <ShoppingCart className="h-4 w-4" aria-hidden="true" />
-                    <span>Uji kebijakan &amp; struk langsung di Kasir (POS)</span>
-                  </Link>
+                  {/* Grup 3: Pengaturan Struk Thermal 80mm */}
+                  <div className="space-y-3 rounded-xl border border-canvas-border bg-surface-muted/70 p-4">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-slate-900">
+                      <Printer
+                        className="h-4 w-4 text-emerald-700"
+                        aria-hidden="true"
+                      />
+                      <span>3. Pengaturan Struk Thermal 80mm</span>
+                    </div>
 
-                  {isOwner && (
+                    <label className="flex min-h-11 items-start gap-2.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-800">
+                      <input
+                        type="checkbox"
+                        disabled={!isOwner}
+                        checked={showStoreContactOnReceipt}
+                        onChange={(e) =>
+                          setShowStoreContactOnReceipt(e.target.checked)
+                        }
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-emerald-700"
+                      />
+                      <span>
+                        <strong className="block text-slate-900">
+                          Tampilkan Alamat &amp; Nomor Telepon di Kop Struk
+                        </strong>
+                        <span className="text-[11px] text-slate-600">
+                          Otomatis memakai kontak cabang aktif; bila kosong,
+                          memakai kontak pusat di atas.
+                        </span>
+                      </span>
+                    </label>
+
+                    <div>
+                      <label
+                        htmlFor="receipt-footer"
+                        className="mb-1.5 block text-xs font-bold text-slate-700"
+                      >
+                        Pesan Bawah Struk (Footer)
+                      </label>
+                      <textarea
+                        id="receipt-footer"
+                        rows={2}
+                        maxLength={255}
+                        disabled={!isOwner}
+                        value={receiptFooter}
+                        onChange={(e) => setReceiptFooter(e.target.value)}
+                        placeholder="Contoh: Terima kasih sudah berbelanja. Komplain barang maks 1x24 jam dengan membawa struk."
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600"
+                      />
+                      <div className="mt-1 flex justify-between text-[11px] text-slate-600">
+                        <span>
+                          Kosongkan untuk teks default: &ldquo;Terima kasih
+                          telah berbelanja!&rdquo;
+                        </span>
+                        <span>{receiptFooter.length}/255</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Grup 4: Kebijakan Stok */}
+                  <div>
+                    <div className="mb-2 text-xs font-bold text-slate-700">
+                      4. Kebijakan Stok Saat Transaksi Kasir (POS)
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label
+                        className={`rounded-xl border p-4 transition ${
+                          stockPolicy === "ALLOW_NEGATIVE_WITH_FLAG"
+                            ? "border-emerald-700 bg-emerald-50/70"
+                            : "border-slate-200 bg-white hover:bg-slate-50"
+                        } ${!isOwner ? "opacity-75" : ""}`}
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <input
+                            type="radio"
+                            name="stockPolicy"
+                            disabled={!isOwner}
+                            checked={stockPolicy === "ALLOW_NEGATIVE_WITH_FLAG"}
+                            onChange={() =>
+                              setStockPolicy("ALLOW_NEGATIVE_WITH_FLAG")
+                            }
+                            className="mt-1 h-4 w-4 accent-emerald-700"
+                          />
+                          <div>
+                            <div className="text-sm font-extrabold text-slate-900">
+                              Stok Fleksibel (Izinkan Minus + Flag)
+                            </div>
+                            <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                              Kasir tetap bisa transaksi saat barang fisik ada
+                              meski stok belum diinput. Sistem menandai
+                              transaksi selisih untuk dicek gudang.
+                            </p>
+                          </div>
+                        </div>
+                      </label>
+
+                      <label
+                        className={`rounded-xl border p-4 transition ${
+                          stockPolicy === "STRICT_STOCK"
+                            ? "border-emerald-700 bg-emerald-50/70"
+                            : "border-slate-200 bg-white hover:bg-slate-50"
+                        } ${!isOwner ? "opacity-75" : ""}`}
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <input
+                            type="radio"
+                            name="stockPolicy"
+                            disabled={!isOwner}
+                            checked={stockPolicy === "STRICT_STOCK"}
+                            onChange={() => setStockPolicy("STRICT_STOCK")}
+                            className="mt-1 h-4 w-4 accent-emerald-700"
+                          />
+                          <div>
+                            <div className="text-sm font-extrabold text-slate-900">
+                              Stok Ketat (Tolak Jual Jika Habis)
+                            </div>
+                            <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                              Tombol bayar di layar Kasir (POS) otomatis dikunci
+                              bila jumlah melebihi saldo stok. Cocok untuk
+                              kontrol stok disiplin.
+                            </p>
+                          </div>
+                        </div>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Aksi Simpan & Batal */}
+                  <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-200 pt-4">
                     <button
-                      type="submit"
+                      type="button"
+                      onClick={handleCancelEditProfile}
                       disabled={savingTenant}
-                      className="min-h-11 rounded-xl bg-emerald-700 px-6 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-50"
+                      className="min-h-11 rounded-xl border border-slate-300 bg-white px-5 text-xs font-bold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
                     >
-                      {savingTenant
-                        ? "Menyimpan..."
-                        : "Simpan Pengaturan Toko"}
+                      Batalkan Perubahan
                     </button>
-                  )}
-                </div>
-              </form>
+                    {isOwner && (
+                      <button
+                        type="submit"
+                        disabled={savingTenant}
+                        className="min-h-11 rounded-xl bg-emerald-700 px-6 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-50"
+                      >
+                        {savingTenant ? "Menyimpan..." : "Simpan Perubahan"}
+                      </button>
+                    )}
+                  </div>
+                </form>
+              )}
             </div>
 
             {/* Kolom Kanan (5/12): Live Preview Struk Thermal 80mm */}
@@ -1000,8 +1423,9 @@ export default function SettingsPage() {
                       Pratinjau Struk Thermal 80mm (Live)
                     </h2>
                     <p className="mt-0.5 text-[11px] text-slate-600">
-                      Berubah otomatis mengikuti form di samping sebelum
-                      disimpan.
+                      {isEditingProfile
+                        ? "Berubah otomatis saat Anda mengedit profil di samping."
+                        : "Tampilan struk aktif yang tercetak di layar Kasir (POS)."}
                     </p>
                   </div>
                   <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-900">
@@ -1015,6 +1439,11 @@ export default function SettingsPage() {
                     <div className="text-sm font-extrabold uppercase tracking-wide">
                       {tenantName.trim() || "NAMA TOKO ANDA"}
                     </div>
+                    {tenantTagline.trim() && (
+                      <div className="mt-0.5 text-[10px] font-semibold text-slate-600">
+                        {tenantTagline.trim()}
+                      </div>
+                    )}
                     <div className="mt-0.5 text-[11px] font-semibold text-slate-700">
                       [{auth.store.code}] {auth.store.name}
                     </div>
@@ -1324,10 +1753,10 @@ export default function SettingsPage() {
               })}
             </div>
 
-            {/* Tabel Staf */}
-            <div className="rounded-2xl border border-canvas-border bg-white p-5 shadow-2xs">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <div>
+            {/* Daftar Staf: Kartu Responsif (HP/Tablet) & Tabel (Desktop) */}
+            <div className="rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:p-5">
+              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
                   <h2 className="text-base font-extrabold text-slate-900">
                     Daftar Anggota Tim &amp; Hak Akses
                   </h2>
@@ -1340,14 +1769,129 @@ export default function SettingsPage() {
                 <button
                   type="button"
                   onClick={openCreateStaffModal}
-                  className="flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-800"
+                  className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-800 sm:w-auto"
                 >
                   <UserPlus className="h-4 w-4" aria-hidden="true" />
                   <span>Tambah Staf Baru</span>
                 </button>
               </div>
 
-              <div className="overflow-x-auto">
+              {/* Mode HP & Tablet (< lg): Kartu Staf */}
+              <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
+                {staff.map((member) => {
+                  const isSelf = member.userId === auth.user.id;
+                  const canEditThisMember =
+                    isOwner || member.role !== "OWNER";
+                  const roleMeta = ROLE_META[member.role];
+
+                  return (
+                    <article
+                      key={member.memberId}
+                      className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-surface-muted/50 p-3.5"
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h3 className="truncate text-sm font-extrabold text-slate-900">
+                                {member.fullName}
+                              </h3>
+                              {isSelf && (
+                                <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                  Anda
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 truncate text-xs text-slate-600">
+                              {member.email}
+                            </div>
+                            {member.phone && (
+                              <div className="mt-0.5 text-[11px] text-slate-600">
+                                {member.phone}
+                              </div>
+                            )}
+                          </div>
+                          <span
+                            className={`inline-flex shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-extrabold ${
+                              member.isActive
+                                ? "bg-emerald-100 text-emerald-900"
+                                : "bg-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {member.isActive ? "Aktif" : "Nonaktif"}
+                          </span>
+                        </div>
+
+                        <div className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-slate-600">
+                              Peran
+                            </span>
+                            <span
+                              className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-extrabold ${roleMeta.badgeClass}`}
+                            >
+                              {roleMeta.label}
+                            </span>
+                          </div>
+                          <div className="mt-2 border-t border-slate-100 pt-2">
+                            <div className="text-[11px] font-bold text-slate-600">
+                              Cakupan Cabang
+                            </div>
+                            <div className="mt-0.5 font-semibold text-slate-800">
+                              {member.role === "OWNER" ||
+                              member.role === "ADMIN" ? (
+                                <span className="text-emerald-800">
+                                  Semua Cabang (Lintas Outlet)
+                                </span>
+                              ) : member.defaultStoreCode ? (
+                                <span>
+                                  [{member.defaultStoreCode}]{" "}
+                                  {member.defaultStoreName}
+                                </span>
+                              ) : (
+                                <span className="text-amber-800">
+                                  Belum ditetapkan
+                                </span>
+                              )}
+                            </div>
+                            {(member.role === "OWNER" ||
+                              member.role === "ADMIN") &&
+                              member.defaultStoreCode && (
+                                <div className="mt-0.5 text-[11px] text-slate-600">
+                                  Default: [{member.defaultStoreCode}]{" "}
+                                  {member.defaultStoreName}
+                                </div>
+                              )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-3">
+                        {canEditThisMember ? (
+                          <button
+                            type="button"
+                            onClick={() => openEditStaffModal(member)}
+                            className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:bg-slate-100"
+                          >
+                            <Pencil
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            <span>Kelola Akun Staf</span>
+                          </button>
+                        ) : (
+                          <div className="rounded-xl bg-slate-100 py-2.5 text-center text-xs font-semibold text-slate-600">
+                            Dilindungi (Owner)
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {/* Mode Desktop (lg+): Tabel Penuh */}
+              <div className="hidden overflow-x-auto lg:block">
                 <table className="w-full min-w-180 border-collapse text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-xs font-bold text-slate-700">
@@ -1465,7 +2009,7 @@ export default function SettingsPage() {
             </div>
 
             {/* Matriks Hak Akses per Peran (RBAC) */}
-            <div className="rounded-2xl border border-canvas-border bg-white p-5 shadow-2xs">
+            <div className="rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:p-5">
               <div className="mb-4">
                 <h2 className="text-base font-extrabold text-slate-900">
                   Matriks Hak Akses per Peran (RBAC)
@@ -1477,7 +2021,48 @@ export default function SettingsPage() {
                 </p>
               </div>
 
-              <div className="overflow-x-auto">
+              {/* Mode HP (< md): Kartu Ringkas Izin per Fitur */}
+              <div className="space-y-2.5 md:hidden">
+                {RBAC_MATRIX.map((row) => (
+                  <div
+                    key={row.capability}
+                    className="rounded-xl border border-slate-200 bg-surface-muted/50 p-3 text-xs"
+                  >
+                    <div className="font-bold text-slate-900">
+                      {row.capability}
+                    </div>
+                    <div className="mt-2 grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          { key: "OWNER", label: "Owner" },
+                          { key: "ADMIN", label: "Admin" },
+                          { key: "CASHIER", label: "Kasir" },
+                          { key: "STOCK_KEEPER", label: "Gudang" },
+                        ] as const
+                      ).map((r) => (
+                        <div
+                          key={r.key}
+                          className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${
+                            row[r.key]
+                              ? "bg-emerald-50 text-emerald-900"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          <span>{r.label}</span>
+                          {row[r.key] ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-700" aria-label="Diizinkan" />
+                          ) : (
+                            <Minus className="h-3.5 w-3.5 text-slate-500" aria-label="Tidak diizinkan" />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Mode Tablet & Desktop (md+): Tabel Matriks */}
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full min-w-160 border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-surface-muted font-extrabold text-slate-800">
@@ -1864,7 +2449,7 @@ export default function SettingsPage() {
           aria-labelledby="staff-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
         >
-          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
+          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
               <h2
                 id="staff-modal-title"

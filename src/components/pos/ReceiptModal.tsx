@@ -18,6 +18,7 @@ import type { SaleDTO } from "@/types/pos";
 interface ReceiptModalProps {
   sale: SaleDTO;
   tenantName: string;
+  tenantTagline?: string | null;
   receiptAddress?: string | null;
   receiptPhone?: string | null;
   receiptFooter?: string | null;
@@ -54,6 +55,7 @@ const PAYMENT_LABELS: Record<string, string> = {
 export function ReceiptModal({
   sale,
   tenantName,
+  tenantTagline,
   receiptAddress,
   receiptPhone,
   receiptFooter,
@@ -292,6 +294,11 @@ export function ReceiptModal({
               <div className="text-sm font-extrabold uppercase tracking-wide">
                 {tenantName}
               </div>
+              {tenantTagline && (
+                <div className="mt-0.5 text-[10px] font-semibold text-slate-600">
+                  {tenantTagline}
+                </div>
+              )}
               <div className="mt-0.5 text-[11px] font-semibold text-slate-700">
                 [{sale.storeCode}] {sale.storeName}
               </div>

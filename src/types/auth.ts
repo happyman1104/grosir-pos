@@ -47,6 +47,7 @@ export interface VerifiedAuthContext {
     slug: string;
     businessType: string;
     stockPolicy: string;
+    tagline?: string | null;
     phone?: string | null;
     address?: string | null;
     receiptFooter?: string | null;

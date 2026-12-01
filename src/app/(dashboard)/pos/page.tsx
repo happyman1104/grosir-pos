@@ -164,6 +164,9 @@ export default function PosPage() {
   } | null>(null);
 
   // Modal Struk, Riwayat, Shift, Keranjang Diparkir & Antrean Offline
+  const [mobilePosTab, setMobilePosTab] = useState<"catalog" | "cart">(
+    "catalog",
+  );
   const [activeReceipt, setActiveReceipt] = useState<SaleDTO | null>(null);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showOutboxModal, setShowOutboxModal] = useState(false);
@@ -1295,34 +1298,33 @@ export default function PosPage() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto max-w-7xl space-y-4 px-4 py-5 print:hidden"
+        className="mx-auto max-w-7xl space-y-3.5 px-3 py-3.5 sm:space-y-4 sm:px-4 sm:py-5 print:hidden"
       >
         {/* Baris Status Kasir & Ringkasan Harian */}
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-canvas-border bg-white px-5 py-3.5 shadow-2xs">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-xs">
+        <section className="flex flex-col gap-3 rounded-2xl border border-canvas-border bg-white px-3.5 py-3 shadow-2xs sm:px-5 sm:py-3.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-xs">
               <ShoppingCart aria-hidden="true" className="h-5 w-5" />
             </div>
-            <div>
-              <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">
                 Kasir Penjualan (POS)
               </h1>
-              <p className="text-xs text-slate-600">
-                Outlet <strong>[{auth.store.code}] {auth.store.name}</strong> •
-                Kebijakan:{" "}
+              <p className="truncate text-xs text-slate-600">
+                Outlet <strong>[{auth.store.code}] {auth.store.name}</strong> •{" "}
                 <span className="font-semibold text-slate-800">
                   {auth.tenant.stockPolicy === "STRICT_STOCK"
-                    ? "Ketat (Tolak Minus)"
-                    : "Izinkan Minus + Flag"}
+                    ? "Stok Ketat"
+                    : "Stok Fleksibel"}
                 </span>
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2 overflow-x-auto pb-0.5 lg:flex-wrap lg:overflow-visible lg:pb-0">
             {/* Status Online/Offline & Tombol Sinkron */}
             <div
-              className={`flex min-h-11 items-center gap-2 rounded-xl border px-3 text-xs font-bold ${
+              className={`flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 text-xs font-bold ${
                 isOnline
                   ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                   : "border-amber-300 bg-amber-50 text-amber-900"
@@ -1361,7 +1363,7 @@ export default function PosPage() {
               <button
                 type="button"
                 onClick={() => setShowOutboxModal(true)}
-                className={`flex min-h-11 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
+                className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
                   outboxItems.some((i) => i.status === "FAILED")
                     ? "border-red-300 bg-red-50 text-red-700 hover:bg-red-100"
                     : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
@@ -1373,7 +1375,7 @@ export default function PosPage() {
             )}
 
             {todaySummary && (
-              <div className="flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs">
+              <div className="flex min-h-11 shrink-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs">
                 <div>
                   <span className="text-slate-600">Hari Ini: </span>
                   <strong className="text-slate-900">
@@ -1397,7 +1399,7 @@ export default function PosPage() {
               type="button"
               disabled={!isOnline}
               onClick={() => setShowShiftModal(true)}
-              className={`flex min-h-11 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition disabled:opacity-50 ${
+              className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition disabled:opacity-50 ${
                 activeShift
                   ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
                   : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
@@ -1411,7 +1413,7 @@ export default function PosPage() {
               <Wallet aria-hidden="true" className="h-4 w-4" />
               <span>
                 {activeShift
-                  ? `Shift Aktif (${activeShift.shiftNumber.slice(-3)})`
+                  ? `Shift (${activeShift.shiftNumber.slice(-3)})`
                   : "Buka Shift"}
               </span>
             </button>
@@ -1420,7 +1422,7 @@ export default function PosPage() {
             <button
               type="button"
               onClick={() => setShowHeldCartsModal(true)}
-              className={`flex min-h-11 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
+              className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
                 heldCarts.length > 0
                   ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
                   : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
@@ -1434,10 +1436,10 @@ export default function PosPage() {
               type="button"
               disabled={!isOnline}
               onClick={() => setShowHistoryModal(true)}
-              className="flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-800 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50"
+              className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50"
             >
               <History aria-hidden="true" className="h-4 w-4" />
-              Riwayat Transaksi
+              <span>Riwayat</span>
             </button>
           </div>
         </section>
@@ -1501,18 +1503,20 @@ export default function PosPage() {
           </div>
         )}
 
-        {/* Toast Sukses Mengambang (tidak menggeser layout kasir saat tambah item) */}
+        {/* Toast Sukses Mengambang (posisinya aman di atas bottom nav mobile) */}
         {feedback && feedback.type === "success" && (
           <div
             role="status"
             aria-live="polite"
-            className="fixed right-5 bottom-5 z-40 flex max-w-sm items-center gap-2.5 rounded-xl border border-emerald-400 bg-slate-900 py-2 pr-2 pl-4 text-xs font-bold text-white shadow-xl print:hidden"
+            className="fixed right-3 bottom-36 left-3 z-40 flex items-center justify-between gap-2.5 rounded-xl border border-emerald-400 bg-slate-900 py-2 pr-2 pl-4 text-xs font-bold text-white shadow-xl sm:right-5 sm:left-auto sm:max-w-sm lg:bottom-5 print:hidden"
           >
-            <CheckCircle2
-              aria-hidden="true"
-              className="h-4 w-4 shrink-0 text-emerald-400"
-            />
-            <span>{feedback.text}</span>
+            <div className="flex items-center gap-2">
+              <CheckCircle2
+                aria-hidden="true"
+                className="h-4 w-4 shrink-0 text-emerald-400"
+              />
+              <span>{feedback.text}</span>
+            </div>
             <button
               type="button"
               onClick={() => setFeedback(null)}
@@ -1524,10 +1528,63 @@ export default function PosPage() {
           </div>
         )}
 
+        {/* Switcher Tab Katalog / Keranjang Khusus HP & Tablet (< lg) */}
+        <div
+          role="tablist"
+          aria-label="Tampilan kasir mobile"
+          className="grid grid-cols-2 gap-1.5 rounded-2xl border border-canvas-border bg-white p-1.5 shadow-2xs lg:hidden"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePosTab === "catalog"}
+            onClick={() => setMobilePosTab("catalog")}
+            className={`flex min-h-11 items-center justify-center gap-2 rounded-xl text-xs font-extrabold transition ${
+              mobilePosTab === "catalog"
+                ? "bg-emerald-700 text-white shadow-2xs"
+                : "text-slate-700 hover:bg-surface-muted"
+            }`}
+          >
+            <Package aria-hidden="true" className="h-4 w-4" />
+            <span>Katalog ({filteredProducts.length})</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePosTab === "cart"}
+            onClick={() => setMobilePosTab("cart")}
+            className={`flex min-h-11 items-center justify-center gap-2 rounded-xl text-xs font-extrabold transition ${
+              mobilePosTab === "cart"
+                ? "bg-slate-900 text-white shadow-2xs"
+                : "text-slate-700 hover:bg-surface-muted"
+            }`}
+          >
+            <ShoppingCart aria-hidden="true" className="h-4 w-4" />
+            <span>Keranjang &amp; Bayar</span>
+            {enrichedCart.length > 0 && (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
+                  mobilePosTab === "cart"
+                    ? "bg-emerald-700 text-white"
+                    : "bg-emerald-100 text-emerald-900"
+                }`}
+              >
+                {enrichedCart.length}
+              </span>
+            )}
+          </button>
+        </div>
+
         {/* Grid Utama: Katalog (Kiri) + Keranjang & Pembayaran (Kanan) */}
         <div className="grid gap-5 lg:grid-cols-12">
           {/* PANEL KIRI: PENCARIAN BARCODE & KATALOG */}
-          <section className="flex flex-col space-y-4 lg:col-span-7">
+          <section
+            className={`${
+              mobilePosTab === "catalog" ? "flex" : "hidden"
+            } flex-col space-y-4 lg:col-span-7 lg:flex ${
+              enrichedCart.length > 0 ? "pb-18 lg:pb-0" : ""
+            }`}
+          >
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
               <form onSubmit={handleSearchSubmit} className="flex gap-2">
                 <div className="relative flex-1">
@@ -1612,7 +1669,7 @@ export default function PosPage() {
                 Tidak ada produk yang cocok dengan &ldquo;{search}&rdquo;.
               </div>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-3">
                 {filteredProducts.map((product) => {
                   const defaultUnit = getDefaultUnit(product);
                   const qtyOnHand = Number(
@@ -1629,7 +1686,7 @@ export default function PosPage() {
                       key={product.id}
                       type="button"
                       onClick={() => addToCart(product)}
-                      className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-2xs transition hover:border-emerald-700 hover:shadow-md active:scale-[0.99]"
+                      className="group flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-2xs transition hover:border-emerald-700 hover:shadow-md active:scale-[0.99] sm:p-3.5"
                     >
                       <div>
                         <div className="flex flex-wrap items-center justify-between gap-1">
@@ -1706,8 +1763,12 @@ export default function PosPage() {
           </section>
 
           {/* PANEL KANAN: KERANJANG & PEMBAYARAN */}
-          <section className="lg:col-span-5">
-            <div className="sticky top-20 flex flex-col overflow-hidden rounded-2xl border border-canvas-border border-t-4 border-t-emerald-700 bg-white shadow-sm">
+          <section
+            className={`${
+              mobilePosTab === "cart" ? "block" : "hidden"
+            } lg:col-span-5 lg:block`}
+          >
+            <div className="flex flex-col overflow-hidden rounded-2xl border border-canvas-border border-t-4 border-t-emerald-700 bg-white shadow-sm lg:sticky lg:top-20">
               {/* Header Keranjang */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
                 <div className="flex items-center gap-2">
@@ -1825,7 +1886,7 @@ export default function PosPage() {
               </div>
 
               {/* Daftar Item Keranjang */}
-              <div className="max-h-[42vh] divide-y divide-slate-100 overflow-y-auto px-4">
+              <div className="divide-y divide-slate-100 px-4 lg:max-h-[42vh] lg:overflow-y-auto">
                 {enrichedCart.length === 0 ? (
                   <div className="py-12 text-center">
                     <ShoppingCart
@@ -2222,6 +2283,34 @@ export default function PosPage() {
             </div>
           </section>
         </div>
+
+        {/* Bilah Ringkasan Bayar Melayang Khusus HP saat di tab Katalog */}
+        {mobilePosTab === "catalog" && enrichedCart.length > 0 && (
+          <div className="fixed right-3 bottom-19 left-3 z-20 lg:hidden print:hidden">
+            <button
+              type="button"
+              onClick={() => setMobilePosTab("cart")}
+              className="flex min-h-13 w-full items-center justify-between gap-3 rounded-2xl bg-emerald-800 px-4 text-left text-white shadow-xl ring-1 ring-emerald-700 transition active:scale-[0.99]"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-xs font-extrabold">
+                  {enrichedCart.length}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold text-emerald-100">
+                    Total Keranjang
+                  </div>
+                  <div className="truncate text-sm font-extrabold tabular-nums">
+                    {formatRupiah(totals.grandTotal)}
+                  </div>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-emerald-950">
+                Lihat &amp; Bayar
+              </span>
+            </button>
+          </div>
+        )}
       </main>
 
       {/* Modal Struk Penjualan */}
@@ -2229,6 +2318,7 @@ export default function PosPage() {
         <ReceiptModal
           sale={activeReceipt}
           tenantName={auth.tenant.name}
+          tenantTagline={auth.tenant.tagline}
           receiptAddress={auth.store.address || auth.tenant.address}
           receiptPhone={auth.store.phone || auth.tenant.phone}
           receiptFooter={auth.tenant.receiptFooter}

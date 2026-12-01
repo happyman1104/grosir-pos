@@ -228,7 +228,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
   }
 
   return (
-    <div className="flex min-h-screen bg-canvas text-slate-900">
+    <div className="flex min-h-screen overflow-x-clip bg-canvas text-slate-900">
       <a href="#main-content" className="skip-link">
         Lompat ke konten utama
       </a>
@@ -352,9 +352,9 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
       {/* Area Kanan: Top Bar 1 Baris Ramping + Konten Utama */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b border-canvas-border bg-surface-muted shadow-2xs print:hidden">
-          <div className="flex items-center justify-between gap-3 px-4 py-2">
-            {/* Kiri: Tombol Toggle Sidebar / Mobile Menu + Judul Halaman */}
-            <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-4">
+            {/* Kiri: Tombol Toggle Sidebar (Desktop) + Identitas & Judul Halaman */}
+            <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
               <button
                 type="button"
                 onClick={() => setCollapsed((prev) => !prev)}
@@ -374,34 +374,21 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                 )}
               </button>
 
-              <button
-                ref={mobileMenuBtnRef}
-                type="button"
-                aria-expanded={mobileMenuOpen}
-                aria-controls="mobile-nav-drawer"
-                aria-label={
-                  mobileMenuOpen ? "Tutup menu navigasi" : "Buka menu navigasi"
-                }
-                onClick={() => setMobileMenuOpen((prev) => !prev)}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-canvas-border bg-white text-slate-800 hover:bg-emerald-50 md:hidden"
-              >
-                {mobileMenuOpen ? (
-                  <X className="h-5 w-5" aria-hidden="true" />
-                ) : (
-                  <Menu className="h-5 w-5" aria-hidden="true" />
-                )}
-              </button>
-
               <Link
                 href="/dashboard"
-                className="flex min-h-11 items-center gap-2 rounded-xl md:hidden"
+                className="flex min-h-11 min-w-0 items-center gap-2 rounded-xl md:hidden"
               >
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-700 text-white">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-800 text-white">
                   <Store className="h-4 w-4" aria-hidden="true" />
                 </div>
-                <span className="text-sm font-extrabold tracking-tight text-slate-900">
-                  Grosir<span className="text-emerald-700">POS</span>
-                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-extrabold leading-tight text-slate-900">
+                    {activeNavItem?.label ?? "GrosirPOS"}
+                  </div>
+                  <div className="truncate text-[10px] font-semibold text-slate-600">
+                    {auth.tenant.name}
+                  </div>
+                </div>
               </Link>
 
               <div className="hidden min-w-0 items-center gap-2 md:flex">
@@ -417,7 +404,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
             </div>
 
             {/* Kanan: Cabang, Terminal, Akun & Keluar */}
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <div className="flex items-center gap-1.5">
                 <label
                   htmlFor="store-switcher"
@@ -436,7 +423,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                       ? "Pindah cabang aktif"
                       : "Cabang terkunci sesuai penugasan peran Anda"
                   }
-                  className="min-h-11 max-w-44 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900 transition focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600 sm:max-w-none"
+                  className="min-h-11 max-w-36 rounded-xl border border-slate-300 bg-white px-2 text-xs font-bold text-slate-900 transition focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600 sm:max-w-none sm:px-2.5"
                 >
                   {auth.availableStores.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -504,88 +491,177 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
               </button>
             </div>
           </div>
-
-          {/* Drawer Navigasi Mobile */}
-          {mobileMenuOpen && (
-            <div
-              id="mobile-nav-drawer"
-              className="border-t border-emerald-800 bg-emerald-900 px-4 py-4 text-white md:hidden"
-            >
-              <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-emerald-800 bg-emerald-950/50 px-3 py-2.5 text-xs">
-                <div className="min-w-0">
-                  <div className="truncate font-extrabold text-white">
-                    {auth.tenant.name}
-                  </div>
-                  <div className="truncate text-emerald-100">
-                    {auth.user.fullName} • {auth.role}
-                  </div>
-                </div>
-                <Link
-                  href="/devices"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 text-xs font-bold focus-visible:outline-white ${
-                    auth.device
-                      ? "bg-emerald-100 text-emerald-900"
-                      : "bg-amber-100 text-amber-950"
-                  }`}
-                >
-                  {auth.device ? auth.device.deviceCode : "Ikat Terminal"}
-                </Link>
-              </div>
-
-              <nav aria-label="Navigasi mobile" className="space-y-3">
-                <div>
-                  <div className="mb-1.5 px-1 text-xs font-bold text-emerald-200">
-                    Operasional
-                  </div>
-                  <div className="grid gap-1">
-                    {opsItems.map((item) => renderSidebarLink(item, true))}
-                  </div>
-                </div>
-
-                {mgmtItems.length > 0 && (
-                  <div className="border-t border-emerald-800 pt-3">
-                    <div className="mb-1.5 px-1 text-xs font-bold text-emerald-200">
-                      Manajemen
-                    </div>
-                    <div className="grid gap-1">
-                      {mgmtItems.map((item) => renderSidebarLink(item, true))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-2 border-t border-emerald-800 pt-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      setShowChangePassword(true);
-                    }}
-                    className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-700 bg-emerald-800 text-xs font-bold text-white hover:bg-emerald-700 focus-visible:outline-white"
-                  >
-                    <KeyRound
-                      className="h-4 w-4 text-emerald-200"
-                      aria-hidden="true"
-                    />
-                    <span>Ubah Sandi</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    disabled={loggingOut}
-                    className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-red-400/50 bg-red-700 text-xs font-bold text-white hover:bg-red-800 focus-visible:outline-white"
-                  >
-                    <LogOut className="h-4 w-4" aria-hidden="true" />
-                    <span>{loggingOut ? "Keluar..." : "Keluar"}</span>
-                  </button>
-                </div>
-              </nav>
-            </div>
-          )}
         </header>
 
-        <div className="flex-1">{children}</div>
+        {/* Konten Utama (Sisakan ruang bawah di HP agar tidak tertutup bottom nav) */}
+        <div className="min-w-0 flex-1 pb-24 md:pb-0">{children}</div>
       </div>
+
+      {/* Bottom Navigation Bar Khusus Mobile (< md) */}
+      <nav
+        aria-label="Navigasi cepat mobile"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-canvas-border bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_10px_rgba(15,23,42,0.06)] md:hidden print:hidden"
+      >
+        <div className="grid grid-cols-5 gap-0.5 px-1.5 py-1">
+          {(
+            [
+              { href: "/dashboard", label: "Beranda", icon: LayoutDashboard },
+              { href: "/pos", label: "Kasir", icon: ShoppingCart },
+              { href: "/products", label: "Produk", icon: Package },
+              { href: "/shifts", label: "Shift", icon: Wallet },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const isActive =
+              pathname === tab.href || pathname.startsWith(`${tab.href}/`);
+            return (
+              <Link
+                key={tab.href}
+                href={tab.href}
+                aria-current={isActive ? "page" : undefined}
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-bold transition ${
+                  isActive
+                    ? "bg-emerald-700 text-white"
+                    : "text-slate-700 active:bg-surface-muted"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{tab.label}</span>
+              </Link>
+            );
+          })}
+
+          <button
+            ref={mobileMenuBtnRef}
+            type="button"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-nav-drawer"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            className={`flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-bold transition ${
+              mobileMenuOpen
+                ? "bg-slate-900 text-white"
+                : "text-slate-700 active:bg-surface-muted"
+            }`}
+          >
+            {mobileMenuOpen ? (
+              <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <Menu className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            <span>Menu</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Sheet Menu Lengkap Khusus Mobile */}
+      {mobileMenuOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mobile-menu-title"
+          id="mobile-nav-drawer"
+          className="fixed inset-0 z-40 flex flex-col justify-end bg-slate-950/60 md:hidden print:hidden"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setMobileMenuOpen(false);
+              mobileMenuBtnRef.current?.focus();
+            }
+          }}
+        >
+          <div className="max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-emerald-800 bg-emerald-900 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] text-white shadow-2xl">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2
+                id="mobile-menu-title"
+                className="text-sm font-extrabold text-white"
+              >
+                Menu Aplikasi
+              </h2>
+              <button
+                type="button"
+                aria-label="Tutup menu aplikasi"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  mobileMenuBtnRef.current?.focus();
+                }}
+                className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-800 text-white hover:bg-emerald-700 focus-visible:outline-white"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-emerald-800 bg-emerald-950/50 px-3 py-2.5 text-xs">
+              <div className="min-w-0">
+                <div className="truncate font-extrabold text-white">
+                  {auth.tenant.name}
+                </div>
+                <div className="truncate text-emerald-100">
+                  {auth.user.fullName} • {auth.role}
+                </div>
+              </div>
+              <Link
+                href="/devices"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 text-xs font-bold focus-visible:outline-white ${
+                  auth.device
+                    ? "bg-emerald-100 text-emerald-900"
+                    : "bg-amber-100 text-amber-950"
+                }`}
+              >
+                {auth.device ? auth.device.deviceCode : "Ikat Terminal"}
+              </Link>
+            </div>
+
+            <nav aria-label="Navigasi lengkap mobile" className="space-y-4">
+              <div>
+                <div className="mb-1.5 px-1 text-xs font-bold text-emerald-200">
+                  Operasional
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {opsItems.map((item) => renderSidebarLink(item, true))}
+                </div>
+              </div>
+
+              {mgmtItems.length > 0 && (
+                <div className="border-t border-emerald-800 pt-3">
+                  <div className="mb-1.5 px-1 text-xs font-bold text-emerald-200">
+                    Manajemen
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {mgmtItems.map((item) => renderSidebarLink(item, true))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2 border-t border-emerald-800 pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setShowChangePassword(true);
+                  }}
+                  className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-700 bg-emerald-800 text-xs font-bold text-white hover:bg-emerald-700 focus-visible:outline-white"
+                >
+                  <KeyRound
+                    className="h-4 w-4 text-emerald-200"
+                    aria-hidden="true"
+                  />
+                  <span>Ubah Sandi</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  disabled={loggingOut}
+                  className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-red-400/50 bg-red-700 text-xs font-bold text-white hover:bg-red-800 focus-visible:outline-white"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                  <span>{loggingOut ? "Keluar..." : "Keluar"}</span>
+                </button>
+              </div>
+            </nav>
+          </div>
+        </div>
+      )}
 
       {showChangePassword && (
         <ChangePasswordModal

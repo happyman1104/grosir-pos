@@ -13,8 +13,14 @@ function serializeTenant(tenant: {
   slug: string;
   businessType: string;
   stockPolicy: string;
+  tagline: string | null;
+  ownerName: string | null;
+  taxId: string | null;
+  email: string | null;
   phone: string | null;
+  city: string | null;
   address: string | null;
+  operatingHours: string | null;
   receiptFooter: string | null;
   showStoreContactOnReceipt: boolean;
   isActive: boolean;
@@ -27,8 +33,14 @@ function serializeTenant(tenant: {
     slug: tenant.slug,
     businessType: tenant.businessType as BusinessType,
     stockPolicy: tenant.stockPolicy as StockPolicy,
+    tagline: tenant.tagline,
+    ownerName: tenant.ownerName,
+    taxId: tenant.taxId,
+    email: tenant.email,
     phone: tenant.phone,
+    city: tenant.city,
     address: tenant.address,
+    operatingHours: tenant.operatingHours,
     receiptFooter: tenant.receiptFooter,
     showStoreContactOnReceipt: tenant.showStoreContactOnReceipt,
     isActive: tenant.isActive,
@@ -122,8 +134,14 @@ export const settingsRepository = {
     name: string;
     businessType: BusinessType;
     stockPolicy: StockPolicy;
+    tagline: string | null;
+    ownerName: string | null;
+    taxId: string | null;
+    email: string | null;
     phone: string | null;
+    city: string | null;
     address: string | null;
+    operatingHours: string | null;
     receiptFooter: string | null;
     showStoreContactOnReceipt: boolean;
     ipAddress?: string | null;
@@ -135,8 +153,14 @@ export const settingsRepository = {
           name: input.name,
           businessType: input.businessType,
           stockPolicy: input.stockPolicy,
+          tagline: input.tagline,
+          ownerName: input.ownerName,
+          taxId: input.taxId,
+          email: input.email,
           phone: input.phone,
+          city: input.city,
           address: input.address,
+          operatingHours: input.operatingHours,
           receiptFooter: input.receiptFooter,
           showStoreContactOnReceipt: input.showStoreContactOnReceipt,
         },
@@ -155,6 +179,8 @@ export const settingsRepository = {
             name: updated.name,
             businessType: updated.businessType,
             stockPolicy: updated.stockPolicy,
+            ownerName: updated.ownerName,
+            city: updated.city,
             showStoreContactOnReceipt: updated.showStoreContactOnReceipt,
             hasReceiptFooter: Boolean(updated.receiptFooter),
           }),
