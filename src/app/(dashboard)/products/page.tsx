@@ -20,6 +20,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import { calculateMovingAverageCost } from "@/features/inventory/costing";
 import type { VerifiedAuthContext } from "@/types/auth";
@@ -489,11 +490,7 @@ export default function ProductsPage() {
   }
 
   if (loading && !auth) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm font-semibold text-slate-700">
-        Memuat katalog produk dan persediaan...
-      </div>
-    );
+    return <PageSkeleton label="Memuat katalog produk dan persediaan..." />;
   }
 
   if (!auth) return null;
@@ -515,16 +512,16 @@ export default function ProductsPage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-5 sm:px-4 sm:py-6"
       >
-        {/* Header Halaman */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        {/* Header Halaman Editorial */}
+        <div className="ledger-divider flex flex-col gap-3 pb-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
-              Katalog Produk &amp; Stok{" "}
-              <span className="text-emerald-800">
-                [{auth.store.code}] {auth.store.name}
-              </span>
+            <div className="font-mono text-xs font-bold text-copper-ink">
+              [{auth.store.code}] {auth.store.name}
+            </div>
+            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+              Katalog Produk &amp; Stok
             </h1>
-            <p className="mt-1 text-xs leading-relaxed text-slate-600 sm:text-sm">
+            <p className="mt-1 text-xs leading-relaxed text-ink-muted sm:text-sm">
               Kelola multi-satuan (Pcs/Renceng/Dus/Kg), harga grosir bertingkat,
               dan kartu stok cabang aktif.
             </p>
@@ -534,15 +531,15 @@ export default function ProductsPage() {
             <button
               type="button"
               onClick={openCreateModal}
-              className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-800 active:scale-[0.99] sm:min-h-12 sm:w-auto"
+              className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-copper px-5 text-sm font-bold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] sm:min-h-12 sm:w-auto"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-4 w-4" aria-hidden="true" />
               <span>Tambah Produk Baru</span>
             </button>
           )}
         </div>
 
-        {/* Kartu Ringkasan Katalog (kompak 3 kolom di HP agar daftar produk langsung terlihat) */}
+        {/* Kartu Ringkasan Katalog (Panel Aktif Deep Pine) */}
         <div className="grid grid-cols-3 gap-2 sm:gap-3">
           <button
             type="button"
@@ -550,20 +547,30 @@ export default function ProductsPage() {
             aria-pressed={quickFilter === "ALL"}
             className={`flex min-h-14 flex-col justify-between rounded-2xl border p-3 text-left transition active:scale-[0.99] sm:flex-row sm:items-center sm:p-4 ${
               quickFilter === "ALL"
-                ? "border-emerald-700 bg-emerald-50 shadow-2xs"
-                : "border-canvas-border bg-white hover:border-slate-300"
+                ? "border-pine bg-pine text-white shadow-xs"
+                : "border-canvas-border bg-white text-ink hover:border-pine"
             }`}
           >
             <div className="min-w-0">
-              <div className="truncate text-[11px] font-bold uppercase tracking-wide text-slate-600 sm:text-xs">
-                Semua
+              <div
+                className={`truncate text-xs font-bold ${
+                  quickFilter === "ALL" ? "text-[#d8ede4]" : "text-ink-muted"
+                }`}
+              >
+                Semua Produk
               </div>
-              <div className="mt-0.5 text-xl font-extrabold tabular-nums text-slate-900 sm:mt-1 sm:text-2xl">
+              <div className="font-display mt-0.5 text-xl font-extrabold tabular-nums sm:mt-1 sm:text-2xl">
                 {stats.total}
               </div>
             </div>
-            <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800 sm:flex">
-              <Package className="h-5 w-5" />
+            <div
+              className={`hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:flex ${
+                quickFilter === "ALL"
+                  ? "bg-white/15 text-white"
+                  : "bg-surface-muted text-pine"
+              }`}
+            >
+              <Package className="h-5 w-5" aria-hidden="true" />
             </div>
           </button>
 
@@ -573,20 +580,36 @@ export default function ProductsPage() {
             aria-pressed={quickFilter === "LOW_STOCK"}
             className={`flex min-h-14 flex-col justify-between rounded-2xl border p-3 text-left transition active:scale-[0.99] sm:flex-row sm:items-center sm:p-4 ${
               quickFilter === "LOW_STOCK"
-                ? "border-amber-600 bg-amber-50 shadow-2xs"
-                : "border-canvas-border bg-white hover:border-slate-300"
+                ? "border-copper bg-copper text-white shadow-xs"
+                : "border-canvas-border bg-white text-ink hover:border-copper"
             }`}
           >
             <div className="min-w-0">
-              <div className="truncate text-[11px] font-bold uppercase tracking-wide text-slate-600 sm:text-xs">
+              <div
+                className={`truncate text-xs font-bold ${
+                  quickFilter === "LOW_STOCK"
+                    ? "text-[#fdf0e9]"
+                    : "text-ink-muted"
+                }`}
+              >
                 Stok Minim
               </div>
-              <div className="mt-0.5 text-xl font-extrabold tabular-nums text-amber-800 sm:mt-1 sm:text-2xl">
+              <div
+                className={`font-display mt-0.5 text-xl font-extrabold tabular-nums sm:mt-1 sm:text-2xl ${
+                  quickFilter === "LOW_STOCK" ? "text-white" : "text-copper-ink"
+                }`}
+              >
                 {stats.lowStock}
               </div>
             </div>
-            <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800 sm:flex">
-              <AlertTriangle className="h-5 w-5" />
+            <div
+              className={`hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:flex ${
+                quickFilter === "LOW_STOCK"
+                  ? "bg-white/15 text-white"
+                  : "bg-copper-tint text-copper-ink"
+              }`}
+            >
+              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
             </div>
           </button>
 
@@ -596,20 +619,32 @@ export default function ProductsPage() {
             aria-pressed={quickFilter === "WEIGHABLE"}
             className={`flex min-h-14 flex-col justify-between rounded-2xl border p-3 text-left transition active:scale-[0.99] sm:flex-row sm:items-center sm:p-4 ${
               quickFilter === "WEIGHABLE"
-                ? "border-purple-600 bg-purple-50 shadow-2xs"
-                : "border-canvas-border bg-white hover:border-slate-300"
+                ? "border-pine bg-pine text-white shadow-xs"
+                : "border-canvas-border bg-white text-ink hover:border-pine"
             }`}
           >
             <div className="min-w-0">
-              <div className="truncate text-[11px] font-bold uppercase tracking-wide text-slate-600 sm:text-xs">
+              <div
+                className={`truncate text-xs font-bold ${
+                  quickFilter === "WEIGHABLE"
+                    ? "text-[#d8ede4]"
+                    : "text-ink-muted"
+                }`}
+              >
                 Timbangan
               </div>
-              <div className="mt-0.5 text-xl font-extrabold tabular-nums text-purple-800 sm:mt-1 sm:text-2xl">
+              <div className="font-display mt-0.5 text-xl font-extrabold tabular-nums sm:mt-1 sm:text-2xl">
                 {stats.weighable}
               </div>
             </div>
-            <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-100 text-purple-800 sm:flex">
-              <Scale className="h-5 w-5" />
+            <div
+              className={`hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:flex ${
+                quickFilter === "WEIGHABLE"
+                  ? "bg-white/15 text-white"
+                  : "bg-surface-muted text-pine"
+              }`}
+            >
+              <Scale className="h-5 w-5" aria-hidden="true" />
             </div>
           </button>
         </div>
@@ -870,7 +905,7 @@ export default function ProductsPage() {
             <div className="hidden overflow-x-auto rounded-2xl border border-canvas-border bg-white shadow-2xs lg:block">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-surface-muted text-xs font-bold uppercase tracking-wider text-slate-700">
+                  <tr className="border-b border-canvas-border bg-surface-muted text-xs font-bold text-ink">
                     <th className="px-4 py-3.5">SKU / Barcode</th>
                     <th className="px-4 py-3.5">Nama Barang</th>
                     <th className="px-4 py-3.5">Satuan &amp; Harga</th>
@@ -1081,7 +1116,7 @@ export default function ProductsPage() {
                 </div>
               )}
 
-              <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
+              <div className="text-xs font-extrabold text-pine">
                 1. Identitas &amp; Satuan Dasar Barang
               </div>
 
@@ -1178,7 +1213,7 @@ export default function ProductsPage() {
                 </div>
               </div>
 
-              <div className="border-t border-slate-100 pt-3 text-xs font-extrabold uppercase tracking-wider text-emerald-800">
+              <div className="border-t border-dashed border-[#cfc5b0] pt-3 text-xs font-extrabold text-pine">
                 2. Harga Modal, Eceran &amp; Stok Awal
               </div>
 

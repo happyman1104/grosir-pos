@@ -17,6 +17,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import type { AuditLogItemDTO, AuditLogListDTO } from "@/types/audit";
 import type { VerifiedAuthContext } from "@/types/auth";
@@ -214,11 +215,7 @@ export default function AuditLogsPage() {
   }
 
   if (loading && !auth) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm font-semibold text-slate-700">
-        Memuat jejak audit sistem...
-      </div>
-    );
+    return <PageSkeleton label="Memuat jejak aktivitas audit log..." />;
   }
 
   if (!auth) return null;
@@ -262,28 +259,28 @@ export default function AuditLogsPage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-5 sm:px-4 sm:py-6"
       >
-        {/* Header */}
-        <section className="flex flex-col gap-3.5 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-900 text-white shadow-xs sm:h-12 sm:w-12">
-              <ClipboardList className="h-5 w-5 sm:h-6 sm:w-6" />
+        {/* Header Editorial */}
+        <section className="ledger-divider flex flex-col gap-3.5 pb-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <div className="font-mono text-xs font-bold text-copper-ink">
+              JEJAK KEAMANAN · {auth.tenant.name}
             </div>
-            <div className="min-w-0">
-              <h1 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
-                Audit Log &amp; Jejak Aktivitas
-              </h1>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                Pantau transaksi, pembatalan (void), mutasi stok, perubahan
-                staf/cabang, login, dan ekspor laporan pada{" "}
-                <strong>{auth.tenant.name}</strong>.
-              </p>
-            </div>
+            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+              Audit Log &amp; Jejak Aktivitas
+            </h1>
+            <p className="mt-1 text-xs leading-relaxed text-ink-muted sm:text-sm">
+              Pantau transaksi, pembatalan (void), mutasi stok, perubahan
+              staf/cabang, login, dan ekspor laporan.
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             {data && (
-              <div className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-surface-muted px-3.5 text-xs font-bold text-slate-800 sm:flex-none">
-                <ShieldCheck className="h-4 w-4 text-emerald-700" />
+              <div className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-pine px-3.5 font-mono text-xs font-bold text-white shadow-xs sm:flex-none">
+                <ShieldCheck
+                  className="h-4 w-4 text-[#f3b699]"
+                  aria-hidden="true"
+                />
                 <span>{data.totalCount.toLocaleString("id-ID")} catatan</span>
               </div>
             )}
@@ -301,9 +298,10 @@ export default function AuditLogsPage() {
                   page,
                 })
               }
-              className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50 sm:flex-none"
+              className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-canvas-border bg-white px-3.5 text-xs font-bold text-ink transition hover:border-pine hover:bg-surface-muted disabled:opacity-50 sm:flex-none"
             >
               <RefreshCw
+                aria-hidden="true"
                 className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
               />
               Segarkan
@@ -549,7 +547,7 @@ export default function AuditLogsPage() {
               <div className="hidden overflow-x-auto lg:block">
                 <table className="w-full min-w-225 border-collapse text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-surface-muted text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                    <tr className="border-b border-canvas-border bg-surface-muted text-xs font-bold text-ink">
                       <th className="px-4 py-3">Waktu (WIB)</th>
                       <th className="px-4 py-3">Aksi &amp; Entitas</th>
                       <th className="px-4 py-3">Pelaku</th>

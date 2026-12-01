@@ -1,9 +1,11 @@
 "use client";
 
 import { AlertCircle, ArrowLeft, Eye, EyeOff, Store } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { AmbientMotionToggle } from "@/components/layout/AmbientMotionToggle";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -70,28 +72,31 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-canvas text-slate-900">
+    <div className="flex min-h-screen flex-col bg-grosir-canvas text-ink">
       <a href="#main-content" className="skip-link">
         Lompat ke form pendaftaran
       </a>
 
       {/* Bar Navigasi Ringkas */}
-      <header className="border-b border-canvas-border bg-surface-muted">
+      <header className="border-b border-canvas-border bg-[#faf7f2]">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <Link
             href="/"
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-xs font-bold text-slate-800 transition hover:bg-white hover:text-emerald-900"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-xs font-bold text-ink transition hover:bg-surface-muted"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Kembali ke Beranda</span>
           </Link>
 
-          <Link
-            href="/login"
-            className="inline-flex min-h-11 items-center rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-900 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-900"
-          >
-            Sudah Punya Akun? Masuk
-          </Link>
+          <div className="flex items-center gap-2">
+            <AmbientMotionToggle variant="light" />
+            <Link
+              href="/login"
+              className="inline-flex min-h-11 items-center rounded-xl border border-canvas-border bg-white px-4 text-xs font-bold text-ink transition hover:border-pine hover:bg-surface-muted"
+            >
+              Sudah Punya Akun? Masuk
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -100,20 +105,38 @@ export default function RegisterPage() {
         tabIndex={-1}
         className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6 sm:py-10"
       >
-        <div className="w-full max-w-2xl rounded-2xl border border-canvas-border border-t-4 border-t-emerald-700 bg-white p-6 shadow-sm sm:p-8">
-          <div className="mb-6 flex items-start gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-900 text-white">
-              <Store className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
-                Daftarkan Toko Baru
-              </h1>
-              <p className="mt-0.5 text-xs text-slate-600 sm:text-sm">
-                Buat akun pemilik toko (Owner) dan cabang utama secara mandiri.
-              </p>
+        <div className="ledger-enter w-full max-w-2xl overflow-hidden rounded-2xl border border-canvas-border bg-white shadow-md">
+          <div className="relative overflow-hidden bg-pine px-6 py-5 text-white sm:px-8">
+            <Image
+              src="/images/grosir-ledger-bg.jpg"
+              alt=""
+              width={1408}
+              height={768}
+              priority
+              sizes="(min-width: 768px) 672px, 100vw"
+              className="hero-art-drift pointer-events-none absolute inset-0 h-full w-full object-cover object-right opacity-30"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-linear-to-r from-[#0b3b2e]/95 via-[#0b3b2e]/88 to-[#0b3b2e]/72"
+            />
+            <div className="relative z-10 flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-copper text-white shadow-xs">
+                <Store className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h1 className="font-display text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+                  Daftarkan Toko Baru
+                </h1>
+                <p className="mt-0.5 text-xs text-[#d8ede4] sm:text-sm">
+                  Buat akun pemilik toko (Owner) dan cabang utama secara
+                  mandiri.
+                </p>
+              </div>
             </div>
           </div>
+
+          <div className="p-6 sm:p-8">
 
           {errorMessage && (
             <div
@@ -341,21 +364,22 @@ export default function RegisterPage() {
             <button
               type="submit"
               disabled={loading}
-              className="min-h-12 w-full rounded-xl bg-emerald-700 px-4 text-sm font-extrabold text-white shadow-xs transition hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-700"
+              className="min-h-12 w-full rounded-xl bg-copper px-4 text-sm font-extrabold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] disabled:bg-surface-muted disabled:text-ink-muted"
             >
               {loading ? "Mendaftarkan Toko..." : "Buat Akun Toko & Masuk"}
             </button>
           </form>
 
-          <p className="mt-6 border-t border-slate-200 pt-5 text-center text-xs text-slate-600">
+          <p className="mt-6 border-t border-dashed border-[#cfc5b0] pt-5 text-center text-xs text-ink-muted">
             Sudah punya akun toko?{" "}
             <Link
               href="/login"
-              className="font-extrabold text-emerald-800 hover:underline"
+              className="font-extrabold text-copper-ink hover:underline"
             >
               Masuk di sini
             </Link>
           </p>
+          </div>
         </div>
       </main>
     </div>

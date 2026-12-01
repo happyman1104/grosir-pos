@@ -23,6 +23,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import type { VerifiedAuthContext } from "@/types/auth";
 import type { CustomerDetailDTO, CustomerDTO } from "@/types/customer";
@@ -229,11 +230,7 @@ export default function CustomersPage() {
   }
 
   if (loading && !auth) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm font-semibold text-slate-700">
-        Memuat data pelanggan...
-      </div>
-    );
+    return <PageSkeleton label="Memuat data pelanggan dan member..." />;
   }
 
   if (!auth) return null;
@@ -245,84 +242,82 @@ export default function CustomersPage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
       >
-        {/* Header Halaman */}
-        <section className="flex flex-col gap-3.5 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-700 text-white shadow-xs sm:h-12 sm:w-12">
-              <Users className="h-5 w-5 sm:h-6 sm:w-6" />
+        {/* Header Halaman Editorial */}
+        <section className="ledger-divider flex flex-col gap-3.5 pb-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <div className="font-mono text-xs font-bold text-copper-ink">
+              DIREKTORI MEMBER · {auth.tenant.name}
             </div>
-            <div className="min-w-0">
-              <h1 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
-                Data Pelanggan &amp; Member
-              </h1>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                Kelola direktori pelanggan tetap, kontak WhatsApp, dan pantau
-                riwayat belanja di <strong>{auth.tenant.name}</strong>.
-              </p>
-            </div>
+            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+              Data Pelanggan &amp; Member
+            </h1>
+            <p className="mt-1 text-xs leading-relaxed text-ink-muted sm:text-sm">
+              Kelola pelanggan warung, agen, kontak WhatsApp, dan pantau
+              akumulasi belanja di kasir POS.
+            </p>
           </div>
 
           {canManage && (
             <button
               type="button"
               onClick={openCreateModal}
-              className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-800 sm:w-auto"
+              className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-copper px-5 text-sm font-bold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] sm:w-auto"
             >
-              <UserPlus className="h-4 w-4" />
+              <UserPlus className="h-4 w-4" aria-hidden="true" />
               Tambah Pelanggan
             </button>
           )}
         </section>
 
-        {/* Statistik Ringkas */}
+        {/* Statistik Ringkas (Akumulasi Belanja sebagai Panel Fokus Deep Pine) */}
         <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
           <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
+              <span className="text-xs font-bold text-ink-muted">
                 Pelanggan Aktif
               </span>
-              <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 sm:flex">
-                <Users className="h-5 w-5" />
+              <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-muted text-pine sm:flex">
+                <Users className="h-5 w-5" aria-hidden="true" />
               </div>
             </div>
-            <div className="mt-2 text-2xl font-extrabold tabular-nums text-slate-900 sm:mt-3 sm:text-3xl">
+            <div className="font-display mt-2 text-2xl font-extrabold tabular-nums text-ink sm:mt-3 sm:text-3xl">
               {stats.activeCount}
             </div>
-            <p className="mt-1 truncate text-[11px] text-slate-600 sm:text-xs">
+            <p className="mt-1 truncate text-[11px] text-ink-muted sm:text-xs">
               Terdaftar pada {auth.tenant.name}
             </p>
           </div>
 
           <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
+              <span className="text-xs font-bold text-ink-muted">
                 Kontak WhatsApp
               </span>
-              <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700 sm:flex">
-                <MessageCircle className="h-5 w-5" />
+              <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pine-tint text-pine sm:flex">
+                <MessageCircle className="h-5 w-5" aria-hidden="true" />
               </div>
             </div>
-            <div className="mt-2 text-2xl font-extrabold tabular-nums text-slate-900 sm:mt-3 sm:text-3xl">
+            <div className="font-display mt-2 text-2xl font-extrabold tabular-nums text-ink sm:mt-3 sm:text-3xl">
               {stats.withWhatsapp}
             </div>
-            <p className="mt-1 text-[11px] text-slate-600 sm:text-xs">
+            <p className="mt-1 text-[11px] text-ink-muted sm:text-xs">
               Memiliki nomor WhatsApp aktif
             </p>
           </div>
 
-          <div className="col-span-2 min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:col-span-1 sm:p-5">
+          <div className="ledger-enter col-span-2 min-w-0 rounded-2xl bg-pine p-4 text-white shadow-sm sm:col-span-1 sm:p-5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
+              <span className="text-xs font-bold text-[#d8ede4]">
                 Akumulasi Belanja Member
               </span>
-              <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-800 sm:flex">
-                <ShoppingBag className="h-5 w-5" />
+              <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-copper text-white sm:flex">
+                <ShoppingBag className="h-5 w-5" aria-hidden="true" />
               </div>
             </div>
-            <div className="mt-2 truncate text-xl font-extrabold tabular-nums text-emerald-800 sm:mt-3 sm:text-2xl">
+            <div className="font-display mt-2 truncate text-xl font-extrabold tabular-nums text-white sm:mt-3 sm:text-2xl">
               {formatRupiah(stats.totalMemberSpent)}
             </div>
-            <p className="mt-1 text-[11px] text-slate-600 sm:text-xs">
+            <p className="mt-1 text-[11px] text-[#a9d5c4] sm:text-xs">
               Total transaksi selesai dari daftar pelanggan
             </p>
           </div>
@@ -558,7 +553,7 @@ export default function CustomersPage() {
                 <div className="hidden overflow-x-auto lg:block">
                   <table className="w-full min-w-185 border-collapse text-left text-sm">
                     <thead>
-                      <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                      <tr className="border-b border-canvas-border bg-surface-muted text-xs font-bold text-ink">
                         <th className="px-3 py-3">Pelanggan</th>
                         <th className="px-3 py-3">Kontak &amp; Alamat</th>
                         <th className="px-3 py-3 text-right">Transaksi</th>

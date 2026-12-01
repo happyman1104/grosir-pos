@@ -2,12 +2,12 @@
 
 import {
   CheckCircle2,
+  Hash,
   MonitorSmartphone,
   Pencil,
   PlusCircle,
   Power,
   Radio,
-  Sparkles,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -18,6 +18,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import type { SafeDeviceInfo, VerifiedAuthContext } from "@/types/auth";
 
@@ -249,11 +250,7 @@ export default function DevicesPage() {
   }
 
   if (loading || !auth) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm font-semibold text-slate-700">
-        Memuat konfigurasi perangkat...
-      </div>
-    );
+    return <PageSkeleton label="Memuat konfigurasi perangkat kasir..." />;
   }
 
   const canManage = auth.role === "OWNER" || auth.role === "ADMIN";
@@ -267,36 +264,26 @@ export default function DevicesPage() {
         tabIndex={-1}
         className="mx-auto max-w-6xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
       >
-        {/* Header Halaman */}
-        <section className="flex flex-col gap-3 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-700 text-white shadow-xs sm:h-12 sm:w-12">
-              <MonitorSmartphone className="h-5 w-5 sm:h-6 sm:w-6" />
+        {/* Header Halaman Editorial */}
+        <section className="ledger-divider flex flex-col gap-3 pb-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <div className="font-mono text-xs font-bold text-copper-ink">
+              TERMINAL KASIR · [{auth.store.code}] {auth.store.name}
             </div>
-            <div className="min-w-0">
-              <h1 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
-                Perangkat Kasir{" "}
-                <span className="text-emerald-800">
-                  [{auth.store.code}] {auth.store.name}
-                </span>
-              </h1>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-600 sm:text-sm">
-                Hubungkan browser ke terminal cabang aktif agar penomoran struk
-                online &amp; offline tetap rapi. Kode terminal (seperti{" "}
-                <code className="font-mono font-bold text-slate-800">
-                  KASIR-01
-                </code>
-                ,{" "}
-                <code className="font-mono font-bold text-slate-800">
-                  KASIR-02
-                </code>
-                ) berlaku unik per cabang.
-              </p>
-            </div>
+            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+              Perangkat Kasir Cabang
+            </h1>
+            <p className="mt-1 text-xs leading-relaxed text-ink-muted sm:text-sm">
+              Hubungkan browser ke terminal cabang aktif agar penomoran struk
+              online &amp; offline tetap rapi. Kode seperti{" "}
+              <code className="font-mono font-bold text-ink">KASIR-01</code> dan{" "}
+              <code className="font-mono font-bold text-ink">KASIR-02</code>{" "}
+              berlaku unik per cabang.
+            </p>
           </div>
 
           <div className="flex shrink-0 items-center gap-2 text-xs font-bold">
-            <span className="rounded-xl border border-canvas-border bg-surface-muted px-3 py-2 text-slate-800">
+            <span className="rounded-xl bg-pine px-3.5 py-2 font-mono text-white shadow-xs">
               {activeCount} aktif / {devices.length} terminal
             </span>
           </div>
@@ -473,9 +460,9 @@ export default function DevicesPage() {
                     setDeviceName(`Meja Kasir ${numPart} (${auth.store.name})`);
                   }
                 }}
-                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-900 transition hover:bg-emerald-100"
+                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-canvas-border bg-copper-tint px-3 text-xs font-bold text-copper-ink transition hover:bg-[#fae2d5]"
               >
-                <Sparkles className="h-3.5 w-3.5" />
+                <Hash className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Pakai Saran: {suggestedCode}</span>
               </button>
             </div>
@@ -524,7 +511,7 @@ export default function DevicesPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="min-h-12 w-full rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-50"
+                  className="min-h-12 w-full rounded-xl bg-copper px-4 text-sm font-bold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] disabled:opacity-50"
                 >
                   {submitting ? "Menyimpan..." : "Daftarkan & Hubungkan"}
                 </button>

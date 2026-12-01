@@ -38,6 +38,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import { HeldCartsModal } from "@/components/pos/HeldCartsModal";
 import { OfflineOutboxModal } from "@/components/pos/OfflineOutboxModal";
@@ -1231,23 +1232,7 @@ export default function PosPage() {
   }, [showQuickCustomerModal, showParkInput]);
 
   if (loading) {
-    return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex min-h-screen items-center justify-center bg-canvas px-4"
-      >
-        <div className="flex items-center gap-3 rounded-2xl border border-canvas-border bg-white px-5 py-4 shadow-2xs">
-          <span
-            aria-hidden="true"
-            className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-emerald-700"
-          />
-          <span className="text-sm font-bold text-slate-800">
-            Memuat layar kasir POS...
-          </span>
-        </div>
-      </div>
-    );
+    return <PageSkeleton label="Memuat layar kasir POS..." />;
   }
 
   if (!auth) {
@@ -1303,16 +1288,20 @@ export default function PosPage() {
         {/* Baris Status Kasir & Ringkasan Harian */}
         <section className="flex flex-col gap-3 rounded-2xl border border-canvas-border bg-white px-3.5 py-3 shadow-2xs sm:px-5 sm:py-3.5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-xs">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pine text-white shadow-xs">
               <ShoppingCart aria-hidden="true" className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="truncate text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">
+              <h1 className="font-display truncate text-base font-extrabold tracking-tight text-ink sm:text-lg">
                 Kasir Penjualan (POS)
               </h1>
-              <p className="truncate text-xs text-slate-600">
-                Outlet <strong>[{auth.store.code}] {auth.store.name}</strong> •{" "}
-                <span className="font-semibold text-slate-800">
+              <p className="truncate text-xs text-ink-muted">
+                Outlet{" "}
+                <strong className="font-mono text-ink">
+                  [{auth.store.code}] {auth.store.name}
+                </strong>{" "}
+                ·{" "}
+                <span className="font-semibold text-ink">
                   {auth.tenant.stockPolicy === "STRICT_STOCK"
                     ? "Stok Ketat"
                     : "Stok Fleksibel"}
@@ -2076,11 +2065,11 @@ export default function PosPage() {
                     />
                   </div>
 
-                  <div className="flex items-center justify-between border-t border-slate-200 pt-2">
-                    <span className="text-sm font-extrabold text-slate-900">
-                      TOTAL BAYAR
+                  <div className="mt-2 flex items-center justify-between rounded-xl bg-pine px-3.5 py-2.5 text-white">
+                    <span className="text-xs font-bold text-[#d8ede4]">
+                      Total Bayar
                     </span>
-                    <span className="text-xl font-extrabold text-emerald-700">
+                    <span className="font-display text-xl font-extrabold tabular-nums text-white">
                       {formatRupiah(totals.grandTotal)}
                     </span>
                   </div>
@@ -2263,7 +2252,7 @@ export default function PosPage() {
                     type="button"
                     disabled={submitting || Boolean(checkoutDisabledReason)}
                     onClick={handleCheckout}
-                    className="flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700"
+                    className="flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-copper px-5 text-sm font-extrabold text-white shadow-sm transition hover:bg-copper-hover active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-ink-muted"
                   >
                     <CheckCircle2 aria-hidden="true" className="h-5 w-5" />
                     <span>
@@ -2290,22 +2279,22 @@ export default function PosPage() {
             <button
               type="button"
               onClick={() => setMobilePosTab("cart")}
-              className="flex min-h-13 w-full items-center justify-between gap-3 rounded-2xl bg-emerald-800 px-4 text-left text-white shadow-xl ring-1 ring-emerald-700 transition active:scale-[0.99]"
+              className="flex min-h-13 w-full items-center justify-between gap-3 rounded-2xl bg-pine px-4 text-left text-white shadow-xl ring-1 ring-white/15 transition active:scale-[0.99]"
             >
               <div className="flex min-w-0 items-center gap-2.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-xs font-extrabold">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-copper text-xs font-extrabold text-white">
                   {enrichedCart.length}
                 </span>
                 <div className="min-w-0">
-                  <div className="text-[11px] font-semibold text-emerald-100">
+                  <div className="text-[11px] font-semibold text-[#d8ede4]">
                     Total Keranjang
                   </div>
-                  <div className="truncate text-sm font-extrabold tabular-nums">
+                  <div className="font-display truncate text-sm font-extrabold tabular-nums">
                     {formatRupiah(totals.grandTotal)}
                   </div>
                 </div>
               </div>
-              <span className="shrink-0 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-emerald-950">
+              <span className="shrink-0 rounded-xl bg-copper px-3.5 py-2 text-xs font-extrabold text-white">
                 Lihat &amp; Bayar
               </span>
             </button>

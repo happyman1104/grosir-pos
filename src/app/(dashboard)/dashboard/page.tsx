@@ -12,6 +12,7 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
@@ -138,74 +139,92 @@ export default async function DashboardPage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
       >
-        {/* Bagian 1: Ringkasan Konteks & Aksi Utama Kasir */}
-        <section className="flex flex-col justify-between gap-4 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:p-6">
+        {/* Bagian 1: Editorial Header Langsung di Atas Warm Paper (Tanpa Kotak Seragam) */}
+        <section className="ledger-divider flex flex-col justify-between gap-4 pb-4 sm:flex-row sm:items-end sm:pb-5">
           <div className="min-w-0">
-            <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold text-copper-ink">
+              <span>[{auth.store.code}] {auth.store.name}</span>
+              <span aria-hidden="true">·</span>
+              <span>{auth.tenant.businessType}</span>
+            </div>
+            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
               Halo, {auth.user.fullName}
             </h1>
-            <p className="mt-1 text-xs text-slate-600 sm:text-sm">
-              Cabang aktif:{" "}
-              <strong className="text-slate-900">
-                [{auth.store.code}] {auth.store.name}
-              </strong>{" "}
-              ({auth.tenant.businessType}, {policyLabel})
+            <p className="mt-1 text-xs text-ink-muted sm:text-sm">
+              Ringkasan operasional harian &amp; kebijakan{" "}
+              <strong className="text-ink">{policyLabel}</strong>.
             </p>
           </div>
 
           <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
             <Link
               href="/pos"
-              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-3.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-800 sm:px-5 sm:text-sm"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-copper px-4 text-xs font-extrabold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] sm:px-5 sm:text-sm"
             >
               <ShoppingCart className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Buka Kasir</span>
             </Link>
             <Link
               href="/products"
-              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-surface-muted px-3.5 text-xs font-bold text-slate-800 transition hover:bg-emerald-50 sm:px-4 sm:text-sm"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-canvas-border bg-white px-3.5 text-xs font-bold text-ink transition hover:border-pine hover:bg-surface-muted sm:px-4 sm:text-sm"
             >
-              <Package className="h-4 w-4 shrink-0 text-emerald-800" aria-hidden="true" />
+              <Package
+                className="h-4 w-4 shrink-0 text-pine"
+                aria-hidden="true"
+              />
               <span>Produk &amp; Stok</span>
             </Link>
           </div>
         </section>
 
-        {/* Bagian 2: Fokus Operasional Harian Asimetris (Omzet & Shift | Status Stok & Terminal) */}
+        {/* Bagian 2: Panel Fokus Gelap Deep Pine (7/12) + Daftar Status Operasional (5/12) */}
         <section className="grid gap-4 sm:gap-5 lg:grid-cols-12">
-          {/* Kolom Kiri (7/12): Fokus Utama Omzet Hari Ini + Status Shift Aktif */}
-          <div className="flex flex-col justify-between rounded-2xl border border-canvas-border border-t-4 border-t-emerald-700 bg-white p-4 shadow-2xs sm:p-6 lg:col-span-7">
-            <div>
+          {/* Kolom Kiri (7/12): Panel Fokus Gelap Nusantara Ledger + Atmosfer Toko */}
+          <div className="ledger-enter relative flex flex-col justify-between overflow-hidden rounded-2xl bg-pine p-5 text-white shadow-sm sm:p-6 lg:col-span-7">
+            <Image
+              src="/images/grosir-ledger-bg.jpg"
+              alt=""
+              width={1408}
+              height={768}
+              priority
+              sizes="(min-width: 1024px) 58vw, 100vw"
+              className="hero-art-drift pointer-events-none absolute inset-0 h-full w-full object-cover object-right opacity-25"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-linear-to-r from-[#0b3b2e]/95 via-[#0b3b2e]/88 to-[#0b3b2e]/74"
+            />
+            <div className="relative z-10">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-slate-700">
+                <h2 className="text-sm font-bold text-[#d8ede4]">
                   Omzet Bersih Hari Ini ({auth.store.code})
                 </h2>
-                <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900">
+                <span className="rounded-lg bg-white/12 px-2.5 py-1 font-mono text-xs font-bold text-white">
                   {todaySales.completedTransactions} struk selesai
                   {todaySales.voidedTransactions > 0
-                    ? ` • ${todaySales.voidedTransactions} void`
+                    ? ` · ${todaySales.voidedTransactions} void`
                     : ""}
                 </span>
               </div>
 
-              <div className="mt-3 text-3xl font-extrabold tabular-nums tracking-tight text-emerald-800 sm:text-4xl">
+              <div className="font-display mt-3 text-3xl font-extrabold tabular-nums tracking-tight text-white sm:text-4xl lg:text-[2.75rem]">
                 {formatRupiah(todaySales.grossRevenue)}
               </div>
 
-              <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
+              <div className="mt-5 grid grid-cols-2 gap-3 border-t border-dashed border-white/20 pt-4">
                 <div>
-                  <div className="text-xs font-semibold text-slate-600">
+                  <div className="text-xs font-semibold text-[#a9d5c4]">
                     Tunai Masuk (Bersih)
                   </div>
-                  <div className="mt-1 text-lg font-extrabold tabular-nums text-slate-900">
+                  <div className="mt-1 text-lg font-extrabold tabular-nums text-white">
                     {formatRupiah(todaySales.cashReceived)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs font-semibold text-slate-600">
+                  <div className="text-xs font-semibold text-[#a9d5c4]">
                     QRIS &amp; Transfer
                   </div>
-                  <div className="mt-1 text-lg font-extrabold tabular-nums text-slate-900">
+                  <div className="mt-1 text-lg font-extrabold tabular-nums text-white">
                     {formatRupiah(todaySales.nonCashReceived)}
                   </div>
                 </div>
@@ -214,27 +233,31 @@ export default async function DashboardPage() {
 
             {/* Strip Status Shift Kasir */}
             <div
-              className={`mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
+              className={`relative z-10 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
                 activeShift
-                  ? "border-emerald-200 bg-emerald-50"
-                  : "border-amber-300 bg-amber-50"
+                  ? "border-white/15 bg-pine-deep/80 text-white"
+                  : "border-amber-300/60 bg-amber-50 text-amber-950"
               }`}
             >
               <div className="flex items-center gap-2.5 text-xs">
                 <Wallet
                   aria-hidden="true"
                   className={`h-4 w-4 shrink-0 ${
-                    activeShift ? "text-emerald-800" : "text-amber-800"
+                    activeShift ? "text-[#f3b699]" : "text-amber-800"
                   }`}
                 />
                 {activeShift ? (
-                  <div className="text-emerald-950">
-                    <strong>Shift Aktif: {activeShift.shiftNumber}</strong>{" "}
-                    (Kasir: {activeShift.openedByUser.fullName}, modal awal{" "}
-                    {formatRupiah(activeShift.openingCash.toFixed(2))})
+                  <div>
+                    <strong className="font-mono">
+                      Shift Aktif: {activeShift.shiftNumber}
+                    </strong>{" "}
+                    <span className="text-[#d8ede4]">
+                      (Kasir: {activeShift.openedByUser.fullName}, modal awal{" "}
+                      {formatRupiah(activeShift.openingCash.toFixed(2))})
+                    </span>
                   </div>
                 ) : (
-                  <div className="text-amber-950">
+                  <div>
                     <strong>Shift kasir belum dibuka.</strong> Buka shift dulu
                     agar setoran laci harian cocok.
                   </div>
@@ -244,8 +267,8 @@ export default async function DashboardPage() {
                 href="/shifts"
                 className={`inline-flex min-h-11 w-full items-center justify-center rounded-xl px-4 text-xs font-bold transition sm:w-auto ${
                   activeShift
-                    ? "border border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100"
-                    : "bg-amber-700 text-white hover:bg-amber-800"
+                    ? "bg-white text-pine hover:bg-canvas"
+                    : "bg-copper text-white hover:bg-copper-hover"
                 }`}
               >
                 {activeShift ? "Kelola Shift" : "Buka Shift"}
@@ -253,8 +276,8 @@ export default async function DashboardPage() {
             </div>
           </div>
 
-          {/* Kolom Kanan (5/12): Status Tindakan Operasional (Daftar Terstruktur, Bukan Kartu Seragam) */}
-          <div className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white lg:col-span-5">
+          {/* Kolom Kanan (5/12): Status Tindakan Operasional (Garis Nota Dashed) */}
+          <div className="divide-y divide-dashed divide-[#dcd4c3] overflow-hidden rounded-2xl border border-canvas-border bg-white lg:col-span-5">
             {/* Baris 1: Kondisi Stok */}
             <div className="flex flex-col items-stretch justify-between gap-3 p-4 sm:flex-row sm:items-center sm:p-5">
               <div className="flex items-start gap-3">
@@ -262,25 +285,25 @@ export default async function DashboardPage() {
                   className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
                     shortageCount > 0
                       ? "bg-red-50 text-red-700"
-                      : "bg-slate-100 text-slate-700"
+                      : "bg-surface-muted text-pine"
                   }`}
                 >
                   <AlertTriangle className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-600">
+                  <div className="text-xs font-bold text-ink-muted">
                     Kondisi Stok ({auth.store.code})
                   </div>
                   <div
                     className={`mt-0.5 text-base font-extrabold tabular-nums ${
-                      shortageCount > 0 ? "text-red-700" : "text-slate-900"
+                      shortageCount > 0 ? "text-red-700" : "text-ink"
                     }`}
                   >
                     {shortageCount > 0
                       ? `${shortageCount} produk stok minus`
                       : `${totalProducts} produk aktif aman`}
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-600">
+                  <p className="mt-0.5 text-xs text-ink-muted">
                     {shortageCount > 0
                       ? "Segera lakukan penyesuaian atau input kulakan."
                       : "Tidak ada saldo stok negatif pada cabang ini."}
@@ -292,7 +315,7 @@ export default async function DashboardPage() {
                 className={`inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-xl px-3.5 text-xs font-bold transition sm:w-auto ${
                   shortageCount > 0
                     ? "bg-red-600 text-white hover:bg-red-700"
-                    : "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                    : "border border-canvas-border bg-white text-ink hover:border-pine hover:bg-surface-muted"
                 }`}
               >
                 {shortageCount > 0 ? "Perbaiki" : "Lihat Stok"}
@@ -309,20 +332,20 @@ export default async function DashboardPage() {
                 <div
                   className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
                     auth.device
-                      ? "bg-emerald-50 text-emerald-800"
+                      ? "bg-pine-tint text-pine"
                       : "bg-amber-100 text-amber-900"
                   }`}
                 >
                   <MonitorSmartphone className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-600">
+                  <div className="text-xs font-bold text-ink-muted">
                     Terminal Browser Ini
                   </div>
-                  <div className="mt-0.5 truncate text-base font-extrabold text-slate-900">
+                  <div className="mt-0.5 truncate font-mono text-base font-extrabold text-ink">
                     {auth.device ? auth.device.deviceCode : "Belum Terhubung"}
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-600">
+                  <p className="mt-0.5 text-xs text-ink-muted">
                     {auth.device
                       ? `${auth.device.deviceName} (${activeDevicesCount} aktif di cabang)`
                       : "Ikat terminal agar struk kasir tercatat resmi."}
@@ -333,8 +356,8 @@ export default async function DashboardPage() {
                 href="/devices"
                 className={`inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-xl px-3.5 text-xs font-bold transition sm:w-auto ${
                   auth.device
-                    ? "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
-                    : "bg-amber-700 text-white hover:bg-amber-800"
+                    ? "border border-canvas-border bg-white text-ink hover:border-pine hover:bg-surface-muted"
+                    : "bg-copper text-white hover:bg-copper-hover"
                 }`}
               >
                 {auth.device ? "Atur" : "Ikat"}
@@ -344,24 +367,24 @@ export default async function DashboardPage() {
             {/* Baris 3: Pelanggan Terdaftar */}
             <div className="flex flex-col items-stretch justify-between gap-3 p-4 sm:flex-row sm:items-center sm:p-5">
               <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-muted text-pine">
                   <Users className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-600">
+                  <div className="text-xs font-bold text-ink-muted">
                     Direktori Pelanggan
                   </div>
-                  <div className="mt-0.5 text-base font-extrabold tabular-nums text-slate-900">
+                  <div className="mt-0.5 text-base font-extrabold tabular-nums text-ink">
                     {totalCustomers} pelanggan terdaftar
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-600">
+                  <p className="mt-0.5 text-xs text-ink-muted">
                     Data warung &amp; member untuk cetak struk dan kontak WA.
                   </p>
                 </div>
               </div>
               <Link
                 href="/customers"
-                className="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50 sm:w-auto"
+                className="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-xl border border-canvas-border bg-white px-3.5 text-xs font-bold text-ink transition hover:border-pine hover:bg-surface-muted sm:w-auto"
               >
                 Buka
               </Link>

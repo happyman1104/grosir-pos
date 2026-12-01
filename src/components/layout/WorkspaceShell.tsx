@@ -12,6 +12,7 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
+  Search,
   Settings,
   ShieldCheck,
   ShoppingCart,
@@ -23,8 +24,13 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AmbientMotionToggle } from "@/components/layout/AmbientMotionToggle";
 import { ChangePasswordModal } from "@/components/layout/ChangePasswordModal";
+import {
+  CommandPaletteModal,
+  type CommandPaletteNavItem,
+} from "@/components/layout/CommandPaletteModal";
 import type { VerifiedAuthContext } from "@/types/auth";
 
 interface WorkspaceShellProps {
@@ -119,12 +125,25 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
   const [loggingOut, setLoggingOut] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
 
   // Otomatis ringkas sidebar saat membuka /pos agar ruang katalog & keranjang maksimal,
   // dan perluas kembali pada halaman manajemen lainnya.
   useEffect(() => {
     setCollapsed(isPosRoute);
   }, [isPosRoute]);
+
+  // Shortcut global Ctrl+K / Cmd+K untuk Command Palette lompat cepat
+  useEffect(() => {
+    function onGlobalKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setShowCommandPalette((prev) => !prev);
+      }
+    }
+    window.addEventListener("keydown", onGlobalKeyDown);
+    return () => window.removeEventListener("keydown", onGlobalKeyDown);
+  }, []);
 
   // Tutup drawer mobile dengan tombol Escape dan kembalikan fokus ke tombol pemicu
   useEffect(() => {
@@ -139,11 +158,23 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mobileMenuOpen]);
 
-  const visibleItems = NAV_ITEMS.filter(
-    (item) => !item.managerOnly || auth.canSwitchStore,
+  const visibleItems = useMemo(
+    () => NAV_ITEMS.filter((item) => !item.managerOnly || auth.canSwitchStore),
+    [auth.canSwitchStore],
   );
   const opsItems = visibleItems.filter((item) => item.group === "ops");
   const mgmtItems = visibleItems.filter((item) => item.group === "mgmt");
+
+  const paletteNavItems = useMemo<CommandPaletteNavItem[]>(
+    () =>
+      visibleItems.map((item) => ({
+        href: item.href,
+        label: item.label,
+        group: item.group === "ops" ? "Operasional" : "Manajemen",
+        icon: item.icon,
+      })),
+    [visibleItems],
+  );
 
   const activeNavItem = visibleItems.find(
     (item) => pathname === item.href || pathname.startsWith(`${item.href}/`),
@@ -202,24 +233,30 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
         onClick={() => {
           if (mobile) setMobileMenuOpen(false);
         }}
-        className={`flex min-h-11 items-center rounded-xl text-xs font-bold transition focus-visible:outline-white ${
+        className={`group relative flex min-h-11 items-center rounded-xl text-xs font-bold transition focus-visible:outline-white ${
           isCompact ? "justify-center px-0" : "gap-3 px-3"
         } ${
           isActive
-            ? "bg-white text-emerald-950 shadow-xs"
+            ? "bg-canvas text-ink shadow-xs"
             : item.highlight
-              ? "bg-emerald-700 text-white ring-1 ring-emerald-500/50 hover:bg-emerald-800"
-              : "text-emerald-50 hover:bg-emerald-800 hover:text-white"
+              ? "bg-copper text-white hover:bg-copper-hover"
+              : "text-[#d8ede4] hover:bg-white/10 hover:text-white"
         }`}
       >
+        {isActive && !isCompact && (
+          <span
+            aria-hidden="true"
+            className="absolute top-2 bottom-2 left-1 w-1 rounded-full bg-copper"
+          />
+        )}
         <Icon
           aria-hidden="true"
           className={`h-4 w-4 shrink-0 ${
             isActive
-              ? "text-emerald-700"
+              ? "text-copper"
               : item.highlight
-                ? "text-emerald-100"
-                : "text-emerald-200"
+                ? "text-white"
+                : "text-[#a9d5c4] group-hover:text-white"
           }`}
         />
         {!isCompact && <span className="truncate">{item.label}</span>}
@@ -228,21 +265,21 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
   }
 
   return (
-    <div className="flex min-h-screen overflow-x-clip bg-canvas text-slate-900">
+    <div className="flex min-h-screen overflow-x-clip bg-grosir-canvas text-ink">
       <a href="#main-content" className="skip-link">
         Lompat ke konten utama
       </a>
 
-      {/* Sidebar Desktop (Deep Forest Emerald, Collapsible + Auto-Ringkas di /pos) */}
+      {/* Sidebar Desktop (Nusantara Ledger Deep Pine, Collapsible + Auto-Ringkas di /pos) */}
       <aside
         aria-label="Menu samping workspace"
-        className={`sticky top-0 hidden h-screen shrink-0 flex-col border-r border-emerald-950/30 bg-emerald-900 text-white transition-[width] duration-200 md:flex print:hidden ${
+        className={`sticky top-0 hidden h-screen shrink-0 flex-col border-r border-pine-deep bg-pine text-white transition-[width] duration-200 md:flex print:hidden ${
           collapsed ? "w-18" : "w-60"
         }`}
       >
         {/* Identitas Brand */}
         <div
-          className={`flex h-15.25 items-center border-b border-emerald-800/80 ${
+          className={`ledger-divider-dark flex h-15.25 items-center ${
             collapsed ? "justify-center px-2" : "px-4"
           }`}
         >
@@ -252,16 +289,16 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
             title={collapsed ? "GrosirPOS" : undefined}
             className="flex min-h-11 items-center gap-2.5 rounded-xl focus-visible:outline-white"
           >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white ring-1 ring-white/20">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-copper text-white shadow-xs">
               <Store className="h-5 w-5" aria-hidden="true" />
             </div>
             {!collapsed && (
               <div className="min-w-0">
-                <div className="text-sm font-extrabold leading-tight tracking-tight text-white">
-                  Grosir<span className="text-emerald-200">POS</span>
+                <div className="font-display text-base font-extrabold leading-tight tracking-tight text-white">
+                  Grosir<span className="text-[#f3b699]">POS</span>
                 </div>
-                <div className="text-[11px] font-semibold text-emerald-100">
-                  Retail &amp; Wholesale
+                <div className="text-[11px] font-semibold text-[#d8ede4]">
+                  Nusantara Ledger
                 </div>
               </div>
             )}
@@ -270,11 +307,11 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
 
         {/* Kartu Identitas Tenant (Saat Expanded) */}
         {!collapsed && (
-          <div className="border-b border-emerald-800/80 px-3 py-3">
-            <div className="rounded-xl border border-emerald-800 bg-emerald-950/45 px-3 py-2.5">
+          <div className="ledger-divider-dark px-3 py-3">
+            <div className="rounded-xl border border-white/12 bg-pine-deep/75 px-3 py-2.5">
               <div className="flex items-center gap-2">
                 <Building2
-                  className="h-4 w-4 shrink-0 text-emerald-200"
+                  className="h-4 w-4 shrink-0 text-[#f3b699]"
                   aria-hidden="true"
                 />
                 <span className="truncate text-xs font-extrabold text-white">
@@ -282,10 +319,10 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                 </span>
               </div>
               <div className="mt-1.5 flex items-center justify-between gap-2">
-                <span className="truncate text-[11px] font-semibold text-emerald-100">
+                <span className="truncate font-mono text-[11px] font-semibold text-[#d8ede4]">
                   [{auth.store.code}] {auth.store.name}
                 </span>
-                <span className="shrink-0 rounded-md bg-emerald-800 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-100">
+                <span className="shrink-0 rounded-md bg-white/12 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
                   {auth.role}
                 </span>
               </div>
@@ -300,7 +337,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
         >
           <div>
             {!collapsed && (
-              <div className="px-3 pb-1.5 text-[11px] font-bold text-emerald-200">
+              <div className="px-3 pb-1.5 text-[11px] font-bold text-[#a9d5c4]">
                 Operasional
               </div>
             )}
@@ -310,9 +347,9 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
           </div>
 
           {mgmtItems.length > 0 && (
-            <div className="mt-4 border-t border-emerald-800/80 pt-3">
+            <div className="mt-4 border-t border-dashed border-white/18 pt-3">
               {!collapsed && (
-                <div className="px-3 pb-1.5 text-[11px] font-bold text-emerald-200">
+                <div className="px-3 pb-1.5 text-[11px] font-bold text-[#a9d5c4]">
                   Manajemen
                 </div>
               )}
@@ -324,20 +361,20 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
         </nav>
 
         {/* Footer Kebijakan Stok */}
-        <div className="border-t border-emerald-800/80 p-2.5">
+        <div className="border-t border-dashed border-white/18 p-2.5">
           <div
             title={`Kebijakan inventori: ${stockPolicyShort}`}
-            className={`flex items-center rounded-xl bg-emerald-950/40 px-2.5 py-2 text-xs ${
+            className={`flex items-center rounded-xl bg-pine-deep/70 px-2.5 py-2 text-xs ${
               collapsed ? "justify-center" : "gap-2.5"
             }`}
           >
             <ShieldCheck
-              className="h-4 w-4 shrink-0 text-emerald-200"
+              className="h-4 w-4 shrink-0 text-[#a9d5c4]"
               aria-hidden="true"
             />
             {!collapsed && (
               <div className="min-w-0">
-                <div className="text-[10px] font-semibold text-emerald-200">
+                <div className="text-[10px] font-semibold text-[#a9d5c4]">
                   Kebijakan Inventori
                 </div>
                 <div className="truncate text-xs font-extrabold text-white">
@@ -349,11 +386,11 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
         </div>
       </aside>
 
-      {/* Area Kanan: Top Bar 1 Baris Ramping + Konten Utama */}
+      {/* Area Kanan: Top Bar Hangat + Konten Utama */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b border-canvas-border bg-surface-muted shadow-2xs print:hidden">
+        <header className="sticky top-0 z-30 border-b border-canvas-border bg-[#faf7f2] print:hidden">
           <div className="flex items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-4">
-            {/* Kiri: Tombol Toggle Sidebar (Desktop) + Identitas & Judul Halaman */}
+            {/* Kiri: Tombol Toggle Sidebar (Desktop) + Judul Halaman + Lompat Cepat */}
             <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
               <button
                 type="button"
@@ -365,7 +402,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                 title={
                   collapsed ? "Perluas menu samping" : "Ringkas menu samping"
                 }
-                className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-canvas-border bg-white text-slate-800 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-900 md:flex"
+                className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-canvas-border bg-white text-ink transition hover:border-pine hover:bg-surface-muted md:flex"
               >
                 {collapsed ? (
                   <PanelLeftOpen className="h-5 w-5" aria-hidden="true" />
@@ -378,37 +415,61 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                 href="/dashboard"
                 className="flex min-h-11 min-w-0 items-center gap-2 rounded-xl md:hidden"
               >
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-800 text-white">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-pine text-white">
                   <Store className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <div className="truncate text-xs font-extrabold leading-tight text-slate-900">
+                  <div className="font-display truncate text-xs font-extrabold leading-tight text-ink">
                     {activeNavItem?.label ?? "GrosirPOS"}
                   </div>
-                  <div className="truncate text-[10px] font-semibold text-slate-600">
+                  <div className="truncate text-[10px] font-semibold text-ink-muted">
                     {auth.tenant.name}
                   </div>
                 </div>
               </Link>
 
               <div className="hidden min-w-0 items-center gap-2 md:flex">
-                <span className="truncate text-sm font-extrabold text-slate-900">
+                <span className="font-display truncate text-sm font-extrabold text-ink">
                   {activeNavItem?.label ?? "Workspace"}
                 </span>
                 {isPosRoute && collapsed && (
-                  <span className="hidden rounded-lg bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-900 lg:inline">
+                  <span className="hidden rounded-lg bg-copper-tint px-2 py-0.5 text-[11px] font-bold text-copper-ink lg:inline">
                     Mode Fokus Kasir
                   </span>
                 )}
               </div>
+
+              {/* Tombol Command Palette Ctrl+K */}
+              <button
+                type="button"
+                onClick={() => setShowCommandPalette(true)}
+                aria-label="Lompat cepat ke menu atau cabang (Ctrl+K)"
+                title="Lompat cepat ke menu atau cabang (Ctrl+K)"
+                className="hidden min-h-10 items-center gap-2 rounded-xl border border-canvas-border bg-white px-3 text-xs font-semibold text-ink-muted transition hover:border-pine hover:text-ink lg:flex"
+              >
+                <Search className="h-3.5 w-3.5 text-copper" aria-hidden="true" />
+                <span>Lompat cepat...</span>
+                <kbd className="rounded border border-canvas-border bg-surface-muted px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink">
+                  Ctrl K
+                </kbd>
+              </button>
             </div>
 
-            {/* Kanan: Cabang, Terminal, Akun & Keluar */}
-            <div className="flex shrink-0 items-center gap-2">
+            {/* Kanan: Search Mobile, Cabang, Terminal, Akun & Keluar */}
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCommandPalette(true)}
+                aria-label="Cari menu atau cabang"
+                className="flex h-11 w-11 items-center justify-center rounded-xl border border-canvas-border bg-white text-ink transition hover:border-pine lg:hidden"
+              >
+                <Search className="h-4 w-4 text-copper" aria-hidden="true" />
+              </button>
+
               <div className="flex items-center gap-1.5">
                 <label
                   htmlFor="store-switcher"
-                  className="hidden text-xs font-bold text-slate-700 lg:inline"
+                  className="hidden text-xs font-bold text-ink-muted xl:inline"
                 >
                   Cabang:
                 </label>
@@ -423,7 +484,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                       ? "Pindah cabang aktif"
                       : "Cabang terkunci sesuai penugasan peran Anda"
                   }
-                  className="min-h-11 max-w-36 rounded-xl border border-slate-300 bg-white px-2 text-xs font-bold text-slate-900 transition focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-600 sm:max-w-none sm:px-2.5"
+                  className="min-h-11 max-w-34 rounded-xl border border-canvas-border bg-white px-2 text-xs font-bold text-ink transition focus:border-pine disabled:bg-surface-muted disabled:text-ink-muted sm:max-w-none sm:px-2.5"
                 >
                   {auth.availableStores.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -442,7 +503,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                 }
                 className={`hidden min-h-11 items-center gap-2 rounded-xl border px-3 text-xs font-bold transition sm:flex ${
                   auth.device
-                    ? "border-emerald-300 bg-emerald-100/80 text-emerald-900 hover:bg-emerald-100"
+                    ? "border-emerald-300 bg-pine-tint text-pine hover:bg-emerald-100"
                     : "border-amber-300 bg-amber-100 text-amber-950 hover:bg-amber-200"
                 }`}
               >
@@ -452,29 +513,31 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                     auth.device ? "bg-emerald-700" : "bg-amber-700"
                   }`}
                 />
-                <span>
-                  {auth.device
-                    ? `Terminal: ${auth.device.deviceCode}`
-                    : "Belum Ikat Terminal"}
+                <span className="font-mono">
+                  {auth.device ? auth.device.deviceCode : "Belum Ikat"}
                 </span>
               </Link>
+
+              <div className="hidden sm:block">
+                <AmbientMotionToggle variant="light" compact />
+              </div>
 
               <button
                 type="button"
                 onClick={() => setShowChangePassword(true)}
                 aria-label={`Ubah kata sandi akun ${auth.user.fullName}`}
                 title="Ubah kata sandi akun Anda"
-                className="hidden min-h-11 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-900 sm:flex"
+                className="hidden min-h-11 items-center gap-1.5 rounded-xl border border-canvas-border bg-white px-3 text-xs font-bold text-ink transition hover:border-pine hover:bg-surface-muted sm:flex"
               >
                 <User
-                  className="h-3.5 w-3.5 text-slate-600"
+                  className="h-3.5 w-3.5 text-ink-muted"
                   aria-hidden="true"
                 />
                 <span className="hidden max-w-28 truncate xl:inline">
                   {auth.user.fullName}
                 </span>
                 <KeyRound
-                  className="h-3.5 w-3.5 text-emerald-700"
+                  className="h-3.5 w-3.5 text-copper"
                   aria-hidden="true"
                 />
               </button>
@@ -484,7 +547,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                 onClick={handleLogout}
                 disabled={loggingOut}
                 title="Keluar dari akun"
-                className="hidden min-h-11 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 transition hover:border-red-300 hover:bg-red-50 hover:text-red-700 disabled:opacity-50 sm:flex"
+                className="hidden min-h-11 items-center gap-1.5 rounded-xl border border-canvas-border bg-white px-3 text-xs font-bold text-ink transition hover:border-red-300 hover:bg-red-50 hover:text-red-700 disabled:opacity-50 sm:flex"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{loggingOut ? "Keluar..." : "Keluar"}</span>
@@ -500,7 +563,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
       {/* Bottom Navigation Bar Khusus Mobile (< md) */}
       <nav
         aria-label="Navigasi cepat mobile"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-canvas-border bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_10px_rgba(15,23,42,0.06)] md:hidden print:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-canvas-border bg-[#faf7f2] pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_10px_rgba(22,27,24,0.08)] md:hidden print:hidden"
       >
         <div className="grid grid-cols-5 gap-0.5 px-1.5 py-1">
           {(
@@ -522,8 +585,8 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                 onClick={() => setMobileMenuOpen(false)}
                 className={`flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-bold transition ${
                   isActive
-                    ? "bg-emerald-700 text-white"
-                    : "text-slate-700 active:bg-surface-muted"
+                    ? "bg-copper text-white"
+                    : "text-ink active:bg-surface-muted"
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -540,8 +603,8 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             className={`flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-bold transition ${
               mobileMenuOpen
-                ? "bg-slate-900 text-white"
-                : "text-slate-700 active:bg-surface-muted"
+                ? "bg-pine text-white"
+                : "text-ink active:bg-surface-muted"
             }`}
           >
             {mobileMenuOpen ? (
@@ -561,7 +624,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
           aria-modal="true"
           aria-labelledby="mobile-menu-title"
           id="mobile-nav-drawer"
-          className="fixed inset-0 z-40 flex flex-col justify-end bg-slate-950/60 md:hidden print:hidden"
+          className="fixed inset-0 z-40 flex flex-col justify-end bg-[#161b18]/60 md:hidden print:hidden"
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               setMobileMenuOpen(false);
@@ -569,42 +632,45 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
             }
           }}
         >
-          <div className="max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-emerald-800 bg-emerald-900 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] text-white shadow-2xl">
+          <div className="ledger-enter max-h-[85dvh] overflow-y-auto rounded-t-3xl border-t border-white/15 bg-pine px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] text-white shadow-2xl">
             <div className="mb-3 flex items-center justify-between gap-2">
               <h2
                 id="mobile-menu-title"
-                className="text-sm font-extrabold text-white"
+                className="font-display text-base font-extrabold text-white"
               >
                 Menu Aplikasi
               </h2>
-              <button
-                type="button"
-                aria-label="Tutup menu aplikasi"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  mobileMenuBtnRef.current?.focus();
-                }}
-                className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-800 text-white hover:bg-emerald-700 focus-visible:outline-white"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
+              <div className="flex items-center gap-2">
+                <AmbientMotionToggle variant="dark" compact />
+                <button
+                  type="button"
+                  aria-label="Tutup menu aplikasi"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    mobileMenuBtnRef.current?.focus();
+                  }}
+                  className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/12 text-white hover:bg-white/20 focus-visible:outline-white"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
-            <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-emerald-800 bg-emerald-950/50 px-3 py-2.5 text-xs">
+            <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-white/15 bg-pine-deep/80 px-3 py-2.5 text-xs">
               <div className="min-w-0">
                 <div className="truncate font-extrabold text-white">
                   {auth.tenant.name}
                 </div>
-                <div className="truncate text-emerald-100">
-                  {auth.user.fullName} • {auth.role}
+                <div className="truncate text-[#d8ede4]">
+                  {auth.user.fullName} · {auth.role}
                 </div>
               </div>
               <Link
                 href="/devices"
                 onClick={() => setMobileMenuOpen(false)}
-                className={`inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 text-xs font-bold focus-visible:outline-white ${
+                className={`inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 font-mono text-xs font-bold focus-visible:outline-white ${
                   auth.device
-                    ? "bg-emerald-100 text-emerald-900"
+                    ? "bg-canvas text-pine"
                     : "bg-amber-100 text-amber-950"
                 }`}
               >
@@ -614,7 +680,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
 
             <nav aria-label="Navigasi lengkap mobile" className="space-y-4">
               <div>
-                <div className="mb-1.5 px-1 text-xs font-bold text-emerald-200">
+                <div className="mb-1.5 px-1 text-xs font-bold text-[#a9d5c4]">
                   Operasional
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -623,8 +689,8 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
               </div>
 
               {mgmtItems.length > 0 && (
-                <div className="border-t border-emerald-800 pt-3">
-                  <div className="mb-1.5 px-1 text-xs font-bold text-emerald-200">
+                <div className="border-t border-dashed border-white/18 pt-3">
+                  <div className="mb-1.5 px-1 text-xs font-bold text-[#a9d5c4]">
                     Manajemen
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -633,17 +699,17 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2 border-t border-emerald-800 pt-3">
+              <div className="grid grid-cols-2 gap-2 border-t border-dashed border-white/18 pt-3">
                 <button
                   type="button"
                   onClick={() => {
                     setMobileMenuOpen(false);
                     setShowChangePassword(true);
                   }}
-                  className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-700 bg-emerald-800 text-xs font-bold text-white hover:bg-emerald-700 focus-visible:outline-white"
+                  className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 text-xs font-bold text-white hover:bg-white/20 focus-visible:outline-white"
                 >
                   <KeyRound
-                    className="h-4 w-4 text-emerald-200"
+                    className="h-4 w-4 text-[#f3b699]"
                     aria-hidden="true"
                   />
                   <span>Ubah Sandi</span>
@@ -661,6 +727,16 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
             </nav>
           </div>
         </div>
+      )}
+
+      {showCommandPalette && (
+        <CommandPaletteModal
+          auth={auth}
+          navItems={paletteNavItems}
+          onClose={() => setShowCommandPalette(false)}
+          onSwitchStore={handleStoreChange}
+          onOpenPasswordModal={() => setShowChangePassword(true)}
+        />
       )}
 
       {showChangePassword && (

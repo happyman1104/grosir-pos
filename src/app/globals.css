@@ -1,10 +1,19 @@
 @import "tailwindcss";
 
 :root {
-  --background: #e7efeb;
-  --foreground: #0f172a;
-  --surface-muted: #f2f7f4;
-  --canvas-border: #cfe0d8;
+  --background: #f5f2eb;
+  --foreground: #161b18;
+  --surface-muted: #ebe5d8;
+  --canvas-border: #dcd4c3;
+  --pine: #0b3b2e;
+  --pine-deep: #07281f;
+  --pine-tint: #e4f0eb;
+  --copper: #b84a1c;
+  --copper-hover: #9a3b14;
+  --copper-tint: #fdf0e9;
+  --copper-ink: #8c330f;
+  --ink: #161b18;
+  --ink-muted: #4b554f;
 }
 
 @theme inline {
@@ -13,13 +22,25 @@
   --color-canvas: var(--background);
   --color-surface-muted: var(--surface-muted);
   --color-canvas-border: var(--canvas-border);
+  --color-pine: var(--pine);
+  --color-pine-deep: var(--pine-deep);
+  --color-pine-tint: var(--pine-tint);
+  --color-copper: var(--copper);
+  --color-copper-hover: var(--copper-hover);
+  --color-copper-tint: var(--copper-tint);
+  --color-copper-ink: var(--copper-ink);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --font-display: var(--font-bricolage);
   --font-sans: var(--font-jakarta-sans);
   --font-mono: var(--font-ibm-plex-mono);
 }
 
 @layer base {
   body {
-    background: var(--background);
+    background-color: var(--background);
+    background-image: url("/images/grosir-motif-bg.svg");
+    background-size: 240px 240px;
     color: var(--foreground);
     font-family: var(--font-jakarta-sans), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -54,7 +75,7 @@
     cursor: not-allowed;
   }
 
-  /* Indikator fokus kontras tinggi untuk navigasi keyboard (R-32) */
+  /* Indikator fokus kontras tinggi Terracotta Copper untuk navigasi keyboard (R-32) */
   a:focus-visible,
   button:focus-visible,
   input:focus-visible,
@@ -62,9 +83,127 @@
   textarea:focus-visible,
   summary:focus-visible,
   [tabindex]:focus-visible {
-    outline: 2px solid #047857;
+    outline: 2px solid #b84a1c;
     outline-offset: 2px;
   }
+}
+
+/* Latar kanvas bermotif GrosirPOS (dus, barcode, struk, timbangan) + gerak pelan opsional */
+.bg-grosir-canvas {
+  background-color: var(--background);
+  background-image: url("/images/grosir-motif-bg.svg");
+  background-size: 240px 240px;
+  animation: grosir-motif-drift 55s linear infinite;
+}
+
+@keyframes grosir-motif-drift {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 240px 240px;
+  }
+}
+
+/* Gerak pelan ilustrasi toko grosir pada hero & panel fokus Deep Pine */
+@keyframes hero-art-drift {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.055) translate3d(-1.2%, -0.8%, 0);
+  }
+}
+
+.hero-art-drift {
+  animation: hero-art-drift 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+/* Sapuan garis laser scan barcode bertema kasir POS */
+@keyframes barcode-scan-beam {
+  0%,
+  100% {
+    transform: translateY(0%);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translateY(100%);
+    opacity: 0.45;
+  }
+}
+
+.barcode-scan-beam {
+  animation: barcode-scan-beam 2.8s ease-in-out infinite;
+}
+
+/* Efek cetak baris struk satu kali saat halaman dibuka (finite < 1s) */
+@keyframes receipt-print-row {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.receipt-print-row {
+  animation: receipt-print-row 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Hentikan seluruh animasi latar saat pengguna menekan tombol Jeda Animasi (R-39) */
+html[data-ambient-motion="paused"] .bg-grosir-canvas,
+html[data-ambient-motion="paused"] .hero-art-drift,
+html[data-ambient-motion="paused"] .barcode-scan-beam {
+  animation-play-state: paused !important;
+}
+
+/* Motif identitas Nusantara Ledger: garis putus-putus nota kasir */
+.ledger-divider {
+  border-bottom: 1px dashed #cfc5b0;
+}
+
+.ledger-divider-dark {
+  border-bottom: 1px dashed rgba(216, 237, 228, 0.25);
+}
+
+/* Transisi masuk halus untuk modal & panel fokus (MOTION 2) */
+@keyframes ledger-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ledger-enter {
+  animation: ledger-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Skeleton shimmer tenang khusus indikator pemuatan data (R-27) */
+@keyframes ledger-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-bar {
+  background: linear-gradient(
+    90deg,
+    #ebe5d8 25%,
+    #f5f2eb 50%,
+    #ebe5d8 75%
+  );
+  background-size: 200% 100%;
+  animation: ledger-shimmer 1.6s ease-in-out infinite;
 }
 
 /* Link lompat ke konten utama untuk pengguna keyboard */
@@ -74,7 +213,7 @@
   left: 16px;
   z-index: 100;
   border-radius: 0.75rem;
-  background: #0f172a;
+  background: #0b3b2e;
   color: #ffffff;
   padding: 10px 16px;
   font-size: 0.75rem;

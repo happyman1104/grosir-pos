@@ -11,7 +11,9 @@ import {
   Wallet,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import { ShiftDrawerModal } from "@/components/pos/ShiftDrawerModal";
 import type { VerifiedAuthContext } from "@/types/auth";
@@ -112,11 +114,7 @@ export default function ShiftsPage() {
     auth?.role === "OWNER" || auth?.role === "ADMIN" || auth?.role === "CASHIER";
 
   if (loading || !auth) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm font-semibold text-slate-700">
-        Memuat data shift kasir...
-      </div>
-    );
+    return <PageSkeleton label="Memuat data shift kasir..." />;
   }
 
   return (
@@ -126,25 +124,19 @@ export default function ShiftsPage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6 print:hidden"
       >
-        {/* Header Halaman */}
-        <section className="flex flex-col gap-3.5 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-xs">
-              <Wallet className="h-5 w-5" />
+        {/* Header Halaman Editorial */}
+        <section className="ledger-divider flex flex-col gap-3.5 pb-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <div className="font-mono text-xs font-bold text-copper-ink">
+              [{auth.store.code}] {auth.store.name}
             </div>
-            <div className="min-w-0">
-              <h1 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
-                Shift Kasir &amp; Rekonsiliasi Laci
-              </h1>
-              <p className="text-xs leading-relaxed text-slate-600">
-                Pantau modal awal, kas masuk/keluar operasional, dan selisih
-                uang laci untuk cabang{" "}
-                <strong>
-                  [{auth.store.code}] {auth.store.name}
-                </strong>
-                .
-              </p>
-            </div>
+            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+              Shift Kasir &amp; Rekonsiliasi Laci
+            </h1>
+            <p className="mt-1 text-xs leading-relaxed text-ink-muted sm:text-sm">
+              Pantau modal awal, kas masuk/keluar operasional, dan selisih uang
+              laci per terminal kasir.
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
@@ -152,9 +144,10 @@ export default function ShiftsPage() {
               type="button"
               onClick={() => loadShifts(true)}
               disabled={refreshing}
-              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 sm:flex-none"
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-canvas-border bg-white px-3.5 text-xs font-bold text-ink hover:border-pine hover:bg-surface-muted disabled:opacity-50 sm:flex-none"
             >
               <RefreshCw
+                aria-hidden="true"
                 className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
               />
               Muat Ulang
@@ -165,76 +158,92 @@ export default function ShiftsPage() {
                 <button
                   type="button"
                   onClick={() => setModalShift(activeShift)}
-                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-800 sm:flex-none"
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-copper px-4 text-xs font-extrabold text-white shadow-xs hover:bg-copper-hover active:scale-[0.99] sm:flex-none"
                 >
-                  <Wallet className="h-4 w-4" />
+                  <Wallet className="h-4 w-4" aria-hidden="true" />
                   Kelola / Tutup Shift
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => setModalShift(null)}
-                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-800 sm:flex-none"
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-copper px-4 text-xs font-extrabold text-white shadow-xs hover:bg-copper-hover active:scale-[0.99] sm:flex-none"
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-4 w-4" aria-hidden="true" />
                   Buka Shift Baru
                 </button>
               ))}
           </div>
         </section>
 
-        {/* Banner Shift Sedang Aktif */}
+        {/* Panel Fokus Gelap: Shift Sedang Aktif */}
         {activeShift ? (
-          <section className="rounded-2xl border border-emerald-300 bg-emerald-50/70 p-4 shadow-2xs sm:p-5">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="min-w-0 space-y-1">
+          <section className="ledger-enter relative overflow-hidden rounded-2xl bg-pine p-5 text-white shadow-sm sm:p-6">
+            <Image
+              src="/images/grosir-ledger-bg.jpg"
+              alt=""
+              width={1408}
+              height={768}
+              priority
+              sizes="100vw"
+              className="hero-art-drift pointer-events-none absolute inset-0 h-full w-full object-cover object-right opacity-25"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-linear-to-r from-[#0b3b2e]/95 via-[#0b3b2e]/88 to-[#0b3b2e]/76"
+            />
+            <div className="relative z-10 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
-                    <Unlock className="h-3 w-3" />
+                  <span className="inline-flex items-center gap-1 rounded-full bg-copper px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                    <Unlock className="h-3 w-3" aria-hidden="true" />
                     {activeShift.deviceCode
                       ? `SHIFT AKTIF (${activeShift.deviceCode})`
                       : "SHIFT SEDANG BUKA"}
                   </span>
-                  <span className="font-mono text-sm font-extrabold text-emerald-950">
+                  <span className="font-mono text-sm font-extrabold text-white">
                     {activeShift.shiftNumber}
                   </span>
                   {stats.openCount > 1 && (
-                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-900">
+                    <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold text-[#d8ede4]">
                       {stats.openCount} terminal aktif di cabang ini
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-emerald-900">
-                  Dibuka oleh <strong>{activeShift.openedByName}</strong> pada{" "}
-                  {activeShift.openedAtJakarta}
+                <p className="text-xs text-[#d8ede4]">
+                  Dibuka oleh{" "}
+                  <strong className="text-white">
+                    {activeShift.openedByName}
+                  </strong>{" "}
+                  pada {activeShift.openedAtJakarta}
                   {activeShift.deviceCode
-                    ? ` • Terminal ${activeShift.deviceCode}`
+                    ? ` · Terminal ${activeShift.deviceCode}`
                     : ""}
                 </p>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 rounded-xl border border-emerald-200 bg-white/80 p-3 text-xs sm:gap-4 lg:border-0 lg:bg-transparent lg:p-0">
+              <div className="grid grid-cols-3 gap-2 rounded-xl border border-white/15 bg-pine-deep/80 p-3 text-xs sm:gap-4 lg:min-w-88">
                 <div className="min-w-0">
-                  <div className="truncate text-[10px] font-bold uppercase text-emerald-800">
+                  <div className="truncate text-[10px] font-bold text-[#a9d5c4]">
                     Modal Awal
                   </div>
-                  <div className="mt-0.5 truncate text-xs font-extrabold tabular-nums text-slate-900 sm:text-sm">
+                  <div className="mt-0.5 truncate text-xs font-extrabold tabular-nums text-white sm:text-sm">
                     {formatRupiah(activeShift.openingCash)}
                   </div>
                 </div>
                 <div className="min-w-0">
-                  <div className="truncate text-[10px] font-bold uppercase text-emerald-800">
-                    Tunai
+                  <div className="truncate text-[10px] font-bold text-[#a9d5c4]">
+                    Tunai Masuk
                   </div>
-                  <div className="mt-0.5 truncate text-xs font-extrabold tabular-nums text-emerald-800 sm:text-sm">
+                  <div className="mt-0.5 truncate text-xs font-extrabold tabular-nums text-[#f3b699] sm:text-sm">
                     {formatRupiah(activeShift.cashSalesAmount)}
                   </div>
                 </div>
                 <div className="min-w-0">
-                  <div className="truncate text-[10px] font-bold uppercase text-emerald-800">
-                    Est. Laci
+                  <div className="truncate text-[10px] font-bold text-[#a9d5c4]">
+                    Estimasi Laci
                   </div>
-                  <div className="mt-0.5 truncate text-xs font-extrabold tabular-nums text-emerald-950 sm:text-base">
+                  <div className="font-display mt-0.5 truncate text-sm font-extrabold tabular-nums text-white sm:text-base">
                     {formatRupiah(activeShift.expectedCash)}
                   </div>
                 </div>
@@ -262,7 +271,7 @@ export default function ShiftsPage() {
               <button
                 type="button"
                 onClick={() => setModalShift(null)}
-                className="min-h-11 w-full shrink-0 rounded-xl bg-amber-700 px-4 text-xs font-extrabold text-white hover:bg-amber-800 sm:w-auto"
+                className="min-h-11 w-full shrink-0 rounded-xl bg-copper px-4 text-xs font-extrabold text-white hover:bg-copper-hover sm:w-auto"
               >
                 {auth.device
                   ? `Buka Shift (${auth.device.deviceCode})`
@@ -484,7 +493,7 @@ export default function ShiftsPage() {
               <div className="hidden overflow-x-auto lg:block">
                 <table className="w-full min-w-225 border-collapse text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                    <tr className="border-b border-canvas-border bg-surface-muted text-xs font-bold text-ink">
                       <th className="px-3 py-2.5">No. Shift &amp; Waktu</th>
                       <th className="px-3 py-2.5">Kasir</th>
                       <th className="px-3 py-2.5 text-right">Modal Awal</th>

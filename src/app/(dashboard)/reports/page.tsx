@@ -3,7 +3,6 @@
 import {
   AlertTriangle,
   Banknote,
-  BarChart3,
   Calendar,
   CreditCard,
   FileSpreadsheet,
@@ -18,6 +17,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import { ReceiptModal } from "@/components/pos/ReceiptModal";
 import type { VerifiedAuthContext } from "@/types/auth";
@@ -218,9 +218,7 @@ export default function ReportsPage() {
 
   if (loading && !auth) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm font-semibold text-slate-700">
-        Memuat laporan penjualan...
-      </div>
+      <PageSkeleton label="Menyiapkan laporan penjualan dan estimasi laba..." />
     );
   }
 
@@ -266,30 +264,28 @@ export default function ReportsPage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
       >
-        {/* Header & Tombol Ekspor Excel Murni (.xlsx) */}
-        <section className="flex flex-col gap-3.5 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-700 text-white shadow-xs sm:h-12 sm:w-12">
-              <BarChart3 className="h-5 w-5 sm:h-6 sm:w-6" />
+        {/* Header Editorial & Tombol Ekspor Excel Murni (.xlsx) */}
+        <section className="ledger-divider flex flex-col gap-3.5 pb-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <div className="font-mono text-xs font-bold text-copper-ink">
+              ANALITIK &amp; PEMBUKUAN · [{auth.store.code}] {auth.store.name}
             </div>
-            <div className="min-w-0">
-              <h1 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
-                Laporan Penjualan &amp; Estimasi Laba
-              </h1>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                Analitik omzet, HPP, margin kotor, produk terlaris, dan performa
-                kasir dengan ekspor Excel murni (<code>.xlsx</code>).
-              </p>
-            </div>
+            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+              Laporan Penjualan &amp; Estimasi Laba
+            </h1>
+            <p className="mt-1 text-xs leading-relaxed text-ink-muted sm:text-sm">
+              Analitik omzet, HPP, margin kotor, produk terlaris, dan performa
+              kasir dengan ekspor Excel murni (<code>.xlsx</code>).
+            </p>
           </div>
 
           <button
             type="button"
             disabled={exporting || loading}
             onClick={handleExportExcel}
-            className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-50 sm:w-auto"
+            className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-copper px-5 text-sm font-bold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] disabled:opacity-50 sm:w-auto"
           >
-            <FileSpreadsheet className="h-4 w-4" />
+            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
             <span>
               {exporting ? "Menyiapkan Excel..." : "Unduh Excel (.xlsx)"}
             </span>
@@ -423,75 +419,75 @@ export default function ReportsPage() {
 
         {report && (
           <>
-            {/* 4 KPI Cards */}
+            {/* 4 KPI Cards (Kartu Omzet Bersih sebagai Panel Fokus Gelap Deep Pine) */}
             <section className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
-              <div className="min-w-0 rounded-2xl border border-emerald-200 bg-white p-3.5 shadow-2xs sm:p-5">
+              <div className="ledger-enter min-w-0 rounded-2xl bg-pine p-4 text-white shadow-sm sm:p-5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
+                  <span className="text-xs font-bold text-[#d8ede4]">
                     Omzet Bersih
                   </span>
-                  <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 sm:flex sm:h-10 sm:w-10">
-                    <Wallet className="h-5 w-5" />
+                  <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-copper text-white sm:flex sm:h-10 sm:w-10">
+                    <Wallet className="h-5 w-5" aria-hidden="true" />
                   </div>
                 </div>
-                <div className="mt-2 truncate text-lg font-extrabold tabular-nums text-emerald-800 sm:mt-3 sm:text-2xl">
+                <div className="font-display mt-2 truncate text-lg font-extrabold tabular-nums text-white sm:mt-3 sm:text-2xl">
                   {formatRupiah(report.summary.netRevenue)}
                 </div>
-                <p className="mt-1 truncate text-[11px] text-slate-600 sm:text-xs">
+                <p className="mt-1 truncate text-[11px] text-[#a9d5c4] sm:text-xs">
                   Diskon: {formatRupiah(report.summary.totalDiscounts)}
                 </p>
               </div>
 
               <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
-                    Est. Laba Kotor
+                  <span className="text-xs font-bold text-ink-muted">
+                    Estimasi Laba Kotor
                   </span>
-                  <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700 sm:flex sm:h-10 sm:w-10">
-                    <TrendingUp className="h-5 w-5" />
+                  <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-pine-tint text-pine sm:flex sm:h-10 sm:w-10">
+                    <TrendingUp className="h-5 w-5" aria-hidden="true" />
                   </div>
                 </div>
                 <div className="mt-2 flex flex-wrap items-baseline gap-1.5 sm:mt-3 sm:gap-2">
-                  <span className="truncate text-lg font-extrabold tabular-nums text-slate-900 sm:text-2xl">
+                  <span className="font-display truncate text-lg font-extrabold tabular-nums text-ink sm:text-2xl">
                     {formatRupiah(report.summary.grossProfit)}
                   </span>
-                  <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-900 sm:px-2 sm:text-[11px]">
+                  <span className="rounded-md bg-pine-tint px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-pine sm:px-2 sm:text-[11px]">
                     {report.summary.grossMarginPct}%
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] text-slate-600 sm:text-xs">
+                <p className="mt-1 text-[11px] text-ink-muted sm:text-xs">
                   Omzet bersih dikurangi HPP
                 </p>
               </div>
 
               <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
-                    Est. HPP (Modal)
+                  <span className="text-xs font-bold text-ink-muted">
+                    Estimasi HPP (Modal)
                   </span>
-                  <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 sm:flex sm:h-10 sm:w-10">
-                    <Package className="h-5 w-5" />
+                  <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-muted text-pine sm:flex sm:h-10 sm:w-10">
+                    <Package className="h-5 w-5" aria-hidden="true" />
                   </div>
                 </div>
-                <div className="mt-2 truncate text-lg font-extrabold tabular-nums text-slate-900 sm:mt-3 sm:text-2xl">
+                <div className="font-display mt-2 truncate text-lg font-extrabold tabular-nums text-ink sm:mt-3 sm:text-2xl">
                   {formatRupiah(report.summary.estimatedCogs)}
                 </div>
-                <p className="mt-1 text-[11px] text-slate-600 sm:text-xs">
+                <p className="mt-1 text-[11px] text-ink-muted sm:text-xs">
                   Snapshot modal saat jual
                 </p>
               </div>
 
               <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
-                    Transaksi
+                  <span className="text-xs font-bold text-ink-muted">
+                    Transaksi Selesai
                   </span>
-                  <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-800 sm:flex sm:h-10 sm:w-10">
-                    <Receipt className="h-5 w-5" />
+                  <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-copper-tint text-copper-ink sm:flex sm:h-10 sm:w-10">
+                    <Receipt className="h-5 w-5" aria-hidden="true" />
                   </div>
                 </div>
                 <div className="mt-2 flex flex-wrap items-baseline gap-1.5 sm:mt-3 sm:gap-2">
-                  <span className="text-lg font-extrabold tabular-nums text-slate-900 sm:text-2xl">
+                  <span className="font-display text-lg font-extrabold tabular-nums text-ink sm:text-2xl">
                     {report.summary.completedTransactions}
                   </span>
                   {report.summary.voidedTransactions > 0 && (
@@ -500,7 +496,7 @@ export default function ReportsPage() {
                     </span>
                   )}
                 </div>
-                <p className="mt-1 truncate text-[11px] text-slate-600 sm:text-xs">
+                <p className="mt-1 truncate text-[11px] text-ink-muted sm:text-xs">
                   Rata-rata {formatRupiah(report.summary.averageOrderValue)}
                 </p>
               </div>
@@ -512,21 +508,21 @@ export default function ReportsPage() {
               <div className="min-w-0 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:p-5 lg:col-span-8">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <h2 className="text-sm font-extrabold text-slate-900">
-                      Tren Omzet &amp; Laba Harian
+                    <h2 className="font-display text-base font-extrabold text-ink">
+                      Pergerakan Omzet vs Laba Kotor per Hari
                     </h2>
-                    <p className="text-xs text-slate-600">
-                      {report.meta.storeName} • {report.meta.startDate} s/d{" "}
+                    <p className="font-mono text-[11px] text-ink-muted">
+                      {report.meta.storeName} · {report.meta.startDate} s/d{" "}
                       {report.meta.endDate}
                     </p>
                   </div>
                   <div className="flex items-center gap-3 text-[11px] font-bold">
-                    <span className="flex items-center gap-1.5 text-slate-700">
-                      <span className="h-2.5 w-2.5 rounded-xs bg-emerald-700" />
+                    <span className="flex items-center gap-1.5 text-ink">
+                      <span className="h-2.5 w-2.5 rounded-xs bg-pine" />
                       Omzet
                     </span>
-                    <span className="flex items-center gap-1.5 text-slate-700">
-                      <span className="h-2.5 w-2.5 rounded-xs bg-slate-800" />
+                    <span className="flex items-center gap-1.5 text-ink">
+                      <span className="h-2.5 w-2.5 rounded-xs bg-copper" />
                       Laba
                     </span>
                   </div>
@@ -560,13 +556,13 @@ export default function ReportsPage() {
                           >
                             <div className="flex h-full w-full items-end justify-center gap-1">
                               <div
-                                className="w-3.5 rounded-t-md bg-emerald-500 transition-all group-hover:bg-emerald-700"
+                                className="w-3.5 rounded-t-md bg-pine transition-all group-hover:bg-pine-deep"
                                 style={{
                                   height: `${rev > 0 ? Math.max(revPct, 4) : 2}%`,
                                 }}
                               />
                               <div
-                                className="w-2.5 rounded-t-md bg-slate-800 transition-all group-hover:bg-slate-950"
+                                className="w-2.5 rounded-t-md bg-copper transition-all group-hover:bg-copper-hover"
                                 style={{
                                   height: `${prof > 0 ? Math.max(profPct, 3) : 0}%`,
                                 }}
@@ -755,7 +751,7 @@ export default function ReportsPage() {
                       <div className="hidden overflow-x-auto lg:block">
                         <table className="w-full min-w-190 border-collapse text-left text-xs">
                           <thead>
-                            <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                            <tr className="border-b border-canvas-border bg-surface-muted text-xs font-bold text-ink">
                               <th className="px-3 py-2.5">#</th>
                               <th className="px-3 py-2.5">Produk</th>
                               <th className="px-3 py-2.5 text-right">
@@ -874,7 +870,7 @@ export default function ReportsPage() {
                       <div className="hidden overflow-x-auto lg:block">
                         <table className="w-full min-w-150 border-collapse text-left text-xs">
                           <thead>
-                            <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                            <tr className="border-b border-canvas-border bg-surface-muted text-xs font-bold text-ink">
                               <th className="px-3 py-2.5">Nama Kasir</th>
                               <th className="px-3 py-2.5 text-right">
                                 Transaksi Selesai
@@ -1045,7 +1041,7 @@ export default function ReportsPage() {
                       <div className="hidden overflow-x-auto lg:block">
                         <table className="w-full min-w-220 border-collapse text-left text-xs">
                           <thead>
-                            <tr className="border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                            <tr className="border-b border-canvas-border bg-surface-muted text-xs font-bold text-ink">
                               <th className="px-3 py-2.5">
                                 No. Struk &amp; Waktu
                               </th>

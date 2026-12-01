@@ -17,7 +17,6 @@ import {
   Phone,
   Plus,
   Printer,
-  Settings,
   ShieldCheck,
   ShoppingCart,
   Star,
@@ -36,6 +35,7 @@ import {
   type FormEvent,
 } from "react";
 import { ChangePasswordModal } from "@/components/layout/ChangePasswordModal";
+import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import { formatJakartaDateTime } from "@/lib/date";
 import type { VerifiedAuthContext } from "@/types/auth";
@@ -560,15 +560,7 @@ export default function SettingsPage() {
   }
 
   if (loading && !auth) {
-    return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex min-h-screen items-center justify-center bg-canvas text-sm font-semibold text-slate-700"
-      >
-        Memuat pengaturan toko...
-      </div>
-    );
+    return <PageSkeleton label="Memuat pengaturan toko, cabang, dan staf..." />;
   }
 
   if (!auth) return null;
@@ -626,34 +618,30 @@ export default function SettingsPage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
       >
-        {/* Header Halaman & Tab Navigasi */}
-        <section className="rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-900 text-white shadow-xs">
-                <Settings className="h-6 w-6" aria-hidden="true" />
+        {/* Header Editorial & 4 Tab Utama Nusantara Ledger */}
+        <section className="space-y-4">
+          <div className="ledger-divider flex flex-col justify-between gap-3 pb-4 sm:flex-row sm:items-end">
+            <div className="min-w-0">
+              <div className="font-mono text-xs font-bold text-copper-ink">
+                KONFIGURASI TOKO · {auth.tenant.name}
               </div>
-              <div>
-                <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
-                  Pengaturan Toko, Struk, Cabang &amp; Staf
-                </h1>
-                <p className="mt-0.5 text-xs text-slate-600">
-                  Setiap perubahan di sini langsung berlaku pada cetak struk
-                  kasir 80mm, aturan stok POS, dan hak akses tim{" "}
-                  <strong>{auth.tenant.name}</strong>.
-                </p>
-              </div>
+              <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+                Pengaturan Toko, Struk, Cabang &amp; Staf
+              </h1>
+              <p className="mt-1 text-xs leading-relaxed text-ink-muted sm:text-sm">
+                Setiap perubahan langsung berlaku pada cetak struk kasir 80mm,
+                kebijakan stok POS, dan hak akses tim.
+              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-bold text-emerald-900">
-                Kebijakan:{" "}
+              <span className="rounded-xl bg-pine px-3 py-2 font-bold text-white shadow-xs">
                 {stockPolicy === "STRICT_STOCK"
                   ? "Stok Ketat"
                   : "Stok Fleksibel"}
               </span>
-              <span className="rounded-lg border border-slate-200 bg-surface-muted px-3 py-1.5 font-bold text-slate-700">
-                Cabang Aktif: [{auth.store.code}]
+              <span className="rounded-xl border border-canvas-border bg-white px-3 py-2 font-mono font-bold text-ink">
+                [{auth.store.code}] {auth.store.name}
               </span>
             </div>
           </div>
@@ -662,7 +650,7 @@ export default function SettingsPage() {
           <div
             role="tablist"
             aria-label="Kategori pengaturan"
-            className="mt-5 grid gap-2.5 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-4"
+            className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
           >
             {(
               [
@@ -701,17 +689,17 @@ export default function SettingsPage() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => selectTab(tab.id)}
-                  className={`flex min-h-14 items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                  className={`flex min-h-14 items-start gap-3 rounded-2xl border p-3.5 text-left transition active:scale-[0.99] ${
                     active
-                      ? "border-emerald-700 bg-emerald-50 shadow-2xs ring-1 ring-emerald-700/20"
-                      : "border-slate-200 bg-surface-muted/70 hover:border-slate-300 hover:bg-white"
+                      ? "border-pine bg-pine text-white shadow-sm"
+                      : "border-canvas-border bg-white text-ink hover:border-pine"
                   }`}
                 >
                   <div
-                    className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                    className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
                       active
-                        ? "bg-emerald-700 text-white"
-                        : "bg-white text-slate-600 shadow-2xs"
+                        ? "bg-copper text-white"
+                        : "bg-surface-muted text-pine"
                     }`}
                   >
                     <Icon className="h-4 w-4" aria-hidden="true" />
@@ -719,12 +707,16 @@ export default function SettingsPage() {
                   <div className="min-w-0">
                     <div
                       className={`text-sm font-extrabold ${
-                        active ? "text-emerald-950" : "text-slate-900"
+                        active ? "text-white" : "text-ink"
                       }`}
                     >
                       {tab.label}
                     </div>
-                    <div className="mt-0.5 text-[11px] leading-snug text-slate-600">
+                    <div
+                      className={`mt-0.5 text-[11px] leading-snug ${
+                        active ? "text-[#d8ede4]" : "text-ink-muted"
+                      }`}
+                    >
                       {tab.sub}
                     </div>
                   </div>
