@@ -11,6 +11,7 @@ import {
   nowUtc,
 } from "@/lib/date";
 import { ConflictError, NotFoundError } from "@/lib/errors";
+import { runWithTransactionRetry } from "@/lib/retry";
 import type {
   CashierShiftDTO,
   ShiftCashMovementType,
@@ -160,8 +161,8 @@ function serializeShift(shift: ShiftWithRelations): CashierShiftDTO {
 
 export const shiftRepository = {
   /**
-   * Cari ID shift aktif (OPEN) untuk dikaitkan otomatis ke transaksi penjualan atau retur.
-   * Prioritaskan shift pada device yang sama, lalu fallback ke shift aktif terbaru pada cabang.
+   * Cari ID shift aktif (OPEN) secara ketat per terminal (deviceId) agar transaksi
+   * antar-meja kasir di cabang yang sama tidak pernah tercampur ke laci terminal lain.
    */
   async findOpenShiftIdInTx(
     tx: Prisma.TransactionClient,
@@ -171,31 +172,18 @@ export const shiftRepository = {
       deviceId?: string | null;
     },
   ): Promise<string | null> {
-    if (params.deviceId) {
-      const deviceShift = await tx.cashierShift.findFirst({
-        where: {
-          tenantId: params.tenantId,
-          storeId: params.storeId,
-          deviceId: params.deviceId,
-          status: "OPEN",
-        },
-        orderBy: { openedAt: "desc" },
-        select: { id: true },
-      });
-      if (deviceShift) return deviceShift.id;
-    }
-
-    const storeShift = await tx.cashierShift.findFirst({
+    const shift = await tx.cashierShift.findFirst({
       where: {
         tenantId: params.tenantId,
         storeId: params.storeId,
+        deviceId: params.deviceId ?? null,
         status: "OPEN",
       },
       orderBy: { openedAt: "desc" },
       select: { id: true },
     });
 
-    return storeShift?.id ?? null;
+    return shift?.id ?? null;
   },
 
   async getActiveShift(params: {
@@ -203,31 +191,18 @@ export const shiftRepository = {
     storeId: string;
     deviceId?: string | null;
   }): Promise<CashierShiftDTO | null> {
-    if (params.deviceId) {
-      const deviceShift = await prisma.cashierShift.findFirst({
-        where: {
-          tenantId: params.tenantId,
-          storeId: params.storeId,
-          deviceId: params.deviceId,
-          status: "OPEN",
-        },
-        include: SHIFT_INCLUDE,
-        orderBy: { openedAt: "desc" },
-      });
-      if (deviceShift) return serializeShift(deviceShift);
-    }
-
-    const storeShift = await prisma.cashierShift.findFirst({
+    const shift = await prisma.cashierShift.findFirst({
       where: {
         tenantId: params.tenantId,
         storeId: params.storeId,
+        deviceId: params.deviceId ?? null,
         status: "OPEN",
       },
       include: SHIFT_INCLUDE,
       orderBy: { openedAt: "desc" },
     });
 
-    return storeShift ? serializeShift(storeShift) : null;
+    return shift ? serializeShift(shift) : null;
   },
 
   async findById(
@@ -272,91 +247,102 @@ export const shiftRepository = {
     storeId: string;
     storeCode: string;
     deviceId: string | null;
+    deviceCode?: string | null;
     actorUserId: string;
     openingCash: string;
     openingNotes?: string | null;
     ipAddress?: string | null;
   }): Promise<CashierShiftDTO> {
-    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      // Cegah duplikasi shift OPEN pada terminal/cabang yang sama
-      const existingOpen = await tx.cashierShift.findFirst({
-        where: {
-          tenantId: input.tenantId,
-          storeId: input.storeId,
-          status: "OPEN",
-          ...(input.deviceId ? { deviceId: input.deviceId } : {}),
-        },
-        select: { id: true, shiftNumber: true },
-      });
+    return runWithTransactionRetry(
+      () =>
+        prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+          // Cegah duplikasi shift OPEN pada terminal yang sama (tetap mengizinkan terminal lain paralel)
+          const existingOpen = await tx.cashierShift.findFirst({
+            where: {
+              tenantId: input.tenantId,
+              storeId: input.storeId,
+              deviceId: input.deviceId ?? null,
+              status: "OPEN",
+            },
+            select: { id: true, shiftNumber: true },
+          });
 
-      if (existingOpen) {
-        throw new ConflictError(
-          `Shift ${existingOpen.shiftNumber} masih terbuka. Tutup shift aktif terlebih dahulu sebelum membuka shift baru.`,
-        );
-      }
+          if (existingOpen) {
+            throw new ConflictError(
+              `Shift ${existingOpen.shiftNumber} masih terbuka pada terminal ini. Tutup shift aktif terlebih dahulu sebelum membuka shift baru.`,
+            );
+          }
 
-      const now = nowUtc();
-      const dateSegment = getJakartaDateSegment(now);
-      const prefix = `SHF-${input.storeCode}-${dateSegment}-`;
+          const now = nowUtc();
+          const dateSegment = getJakartaDateSegment(now);
+          const cleanDeviceCode = input.deviceCode?.toUpperCase().trim();
+          const deviceSegment = cleanDeviceCode ? `${cleanDeviceCode}-` : "";
+          const prefix = `SHF-${input.storeCode}-${dateSegment}-${deviceSegment}`;
 
-      const lastShift = await tx.cashierShift.findFirst({
-        where: {
-          tenantId: input.tenantId,
-          shiftNumber: { startsWith: prefix },
-        },
-        orderBy: { shiftNumber: "desc" },
-        select: { shiftNumber: true },
-      });
+          const lastShift = await tx.cashierShift.findFirst({
+            where: {
+              tenantId: input.tenantId,
+              shiftNumber: { startsWith: prefix },
+            },
+            orderBy: { shiftNumber: "desc" },
+            select: { shiftNumber: true },
+          });
 
-      let nextSeq = 1;
-      if (lastShift) {
-        const suffix = lastShift.shiftNumber.slice(prefix.length);
-        const parsed = Number.parseInt(suffix, 10);
-        if (!Number.isNaN(parsed) && parsed >= 1) {
-          nextSeq = parsed + 1;
-        }
-      }
-      const shiftNumber = `${prefix}${String(nextSeq).padStart(3, "0")}`;
-      const openingCash = new Decimal(input.openingCash).toDecimalPlaces(
-        2,
-        Decimal.ROUND_HALF_UP,
-      );
+          let nextSeq = 1;
+          if (lastShift) {
+            const suffix = lastShift.shiftNumber.slice(prefix.length);
+            const parsed = Number.parseInt(suffix, 10);
+            if (!Number.isNaN(parsed) && parsed >= 1) {
+              nextSeq = parsed + 1;
+            }
+          }
+          const shiftNumber = `${prefix}${String(nextSeq).padStart(3, "0")}`;
+          const openingCash = new Decimal(input.openingCash).toDecimalPlaces(
+            2,
+            Decimal.ROUND_HALF_UP,
+          );
 
-      const created = await tx.cashierShift.create({
-        data: {
-          tenantId: input.tenantId,
-          storeId: input.storeId,
-          deviceId: input.deviceId,
-          openedByUserId: input.actorUserId,
-          shiftNumber,
-          status: "OPEN",
-          openingCash: openingCash.toFixed(2),
-          openingNotes: input.openingNotes?.trim() || null,
-          openedAt: now,
-        },
-        include: SHIFT_INCLUDE,
-      });
+          const created = await tx.cashierShift.create({
+            data: {
+              tenantId: input.tenantId,
+              storeId: input.storeId,
+              deviceId: input.deviceId,
+              openedByUserId: input.actorUserId,
+              shiftNumber,
+              status: "OPEN",
+              openingCash: openingCash.toFixed(2),
+              openingNotes: input.openingNotes?.trim() || null,
+              openedAt: now,
+            },
+            include: SHIFT_INCLUDE,
+          });
 
-      await tx.auditLog.create({
-        data: {
-          tenantId: input.tenantId,
-          storeId: input.storeId,
-          actorUserId: input.actorUserId,
-          deviceId: input.deviceId,
-          action: "SHIFT_OPENED",
-          entityType: "CASHIER_SHIFT",
-          entityId: created.id,
-          metadata: JSON.stringify({
-            shiftNumber,
-            openingCash: openingCash.toFixed(2),
-            openingNotes: created.openingNotes,
-          }),
-          ipAddress: input.ipAddress ?? null,
-        },
-      });
+          await tx.auditLog.create({
+            data: {
+              tenantId: input.tenantId,
+              storeId: input.storeId,
+              actorUserId: input.actorUserId,
+              deviceId: input.deviceId,
+              action: "SHIFT_OPENED",
+              entityType: "CASHIER_SHIFT",
+              entityId: created.id,
+              metadata: JSON.stringify({
+                shiftNumber,
+                deviceCode: cleanDeviceCode ?? null,
+                openingCash: openingCash.toFixed(2),
+                openingNotes: created.openingNotes,
+              }),
+              ipAddress: input.ipAddress ?? null,
+            },
+          });
 
-      return serializeShift(created);
-    });
+          return serializeShift(created);
+        }),
+      {
+        exhaustedMessage:
+          "Terjadi pembukaan shift bersamaan. Silakan coba klik Buka Shift sekali lagi.",
+      },
+    );
   },
 
   async addCashMovementAtomic(input: {

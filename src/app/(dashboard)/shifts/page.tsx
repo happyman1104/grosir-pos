@@ -78,6 +78,7 @@ export default function ShiftsPage() {
   }, [shifts, statusFilter]);
 
   const stats = useMemo(() => {
+    let openCount = 0;
     let closedCount = 0;
     let discrepancyCount = 0;
     let totalNetSales = new Decimal(0);
@@ -85,7 +86,9 @@ export default function ShiftsPage() {
 
     for (const s of shifts) {
       totalNetSales = totalNetSales.plus(new Decimal(s.totalSalesAmount || 0));
-      if (s.status === "CLOSED") {
+      if (s.status === "OPEN") {
+        openCount++;
+      } else if (s.status === "CLOSED") {
         closedCount++;
         const diff = new Decimal(s.cashDifference || 0);
         netDifference = netDifference.plus(diff);
@@ -97,6 +100,7 @@ export default function ShiftsPage() {
 
     return {
       totalShifts: shifts.length,
+      openCount,
       closedCount,
       discrepancyCount,
       totalNetSales: totalNetSales.toFixed(2),
@@ -187,11 +191,18 @@ export default function ShiftsPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
                     <Unlock className="h-3 w-3" />
-                    SHIFT SEDANG BUKA
+                    {activeShift.deviceCode
+                      ? `SHIFT AKTIF (${activeShift.deviceCode})`
+                      : "SHIFT SEDANG BUKA"}
                   </span>
                   <span className="font-mono text-sm font-extrabold text-emerald-950">
                     {activeShift.shiftNumber}
                   </span>
+                  {stats.openCount > 1 && (
+                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-900">
+                      {stats.openCount} terminal aktif di cabang ini
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-emerald-900">
                   Dibuka oleh <strong>{activeShift.openedByName}</strong> pada{" "}
@@ -236,11 +247,14 @@ export default function ShiftsPage() {
               <Clock className="mt-0.5 h-5 w-5 shrink-0 text-amber-800 sm:mt-0" />
               <div className="min-w-0 text-xs text-amber-950">
                 <div className="font-extrabold">
-                  Belum Ada Shift Kasir yang Terbuka
+                  {auth.device
+                    ? `Belum Ada Shift Terbuka di Terminal ${auth.device.deviceCode}`
+                    : "Belum Ada Shift Kasir yang Terbuka"}
                 </div>
                 <p className="mt-0.5 text-amber-900">
-                  Buka shift sebelum memulai transaksi harian agar uang modal
-                  awal, kas keluar, dan selisih laci tercatat rapi.
+                  {stats.openCount > 0
+                    ? `Saat ini ada ${stats.openCount} terminal lain yang sedang aktif di cabang ini. Setiap meja kasir membuka shift dan laci kas terpisah agar rekonsiliasi uang tidak tercampur.`
+                    : "Buka shift sebelum memulai transaksi harian agar uang modal awal, kas keluar, dan selisih laci tercatat rapi."}
                 </p>
               </div>
             </div>
@@ -250,7 +264,9 @@ export default function ShiftsPage() {
                 onClick={() => setModalShift(null)}
                 className="min-h-11 w-full shrink-0 rounded-xl bg-amber-700 px-4 text-xs font-extrabold text-white hover:bg-amber-800 sm:w-auto"
               >
-                Buka Shift Sekarang
+                {auth.device
+                  ? `Buka Shift (${auth.device.deviceCode})`
+                  : "Buka Shift Sekarang"}
               </button>
             )}
           </section>

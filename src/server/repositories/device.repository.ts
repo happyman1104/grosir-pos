@@ -22,11 +22,16 @@ export const deviceRepository = {
     });
   },
 
-  async findByTenantAndCode(tenantId: string, deviceCode: string) {
+  async findByStoreAndCode(
+    tenantId: string,
+    storeId: string,
+    deviceCode: string,
+  ) {
     return prisma.device.findUnique({
       where: {
-        tenantId_deviceCode: {
+        tenantId_storeId_deviceCode: {
           tenantId,
+          storeId,
           deviceCode: deviceCode.toUpperCase().trim(),
         },
       },
@@ -49,6 +54,34 @@ export const deviceRepository = {
         deviceFingerprint: input.deviceFingerprint?.trim() || null,
         lastSeenAt: nowUtc(),
         isActive: true,
+      },
+    });
+  },
+
+  async updateDevice(input: {
+    tenantId: string;
+    storeId: string;
+    deviceId: string;
+    deviceName?: string;
+    isActive?: boolean;
+  }) {
+    const existing = await prisma.device.findFirst({
+      where: {
+        id: input.deviceId,
+        tenantId: input.tenantId,
+        storeId: input.storeId,
+      },
+    });
+
+    if (!existing) return null;
+
+    return prisma.device.update({
+      where: { id: existing.id },
+      data: {
+        ...(input.deviceName !== undefined
+          ? { deviceName: input.deviceName.trim() }
+          : {}),
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
       },
     });
   },

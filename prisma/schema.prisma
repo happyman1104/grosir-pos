@@ -155,7 +155,7 @@ model Device {
   syncReceipts     SyncReceipt[]
   auditLogs        AuditLog[]
 
-  @@unique([tenantId, deviceCode])
+  @@unique([tenantId, storeId, deviceCode])
   @@index([tenantId, storeId])
   @@map("devices")
 }

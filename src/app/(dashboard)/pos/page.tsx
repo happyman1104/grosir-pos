@@ -995,7 +995,7 @@ export default function PosPage() {
       const nowIso = now.toISOString();
       const nowJakarta = formatJakartaDateTime(now);
       const timeTag = `${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
-      const localReceiptNumber = `OFFLINE-${auth.device!.deviceCode}-${timeTag}`;
+      const localReceiptNumber = `OFFLINE-${auth.store.code}-${auth.device!.deviceCode}-${timeTag}`;
       const selectedCustomer = customers.find((c) => c.id === selectedCustomerId);
 
       const previewSale: SaleDTO = {

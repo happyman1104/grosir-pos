@@ -47,14 +47,15 @@ export const deviceService = {
     }
 
     const normalizedCode = input.deviceCode.toUpperCase().trim();
-    const existing = await deviceRepository.findByTenantAndCode(
+    const existing = await deviceRepository.findByStoreAndCode(
       auth.tenant.id,
+      auth.store.id,
       normalizedCode,
     );
 
     if (existing) {
       throw new ConflictError(
-        `Kode perangkat "${normalizedCode}" sudah terdaftar pada tenant ini.`,
+        `Kode perangkat "${normalizedCode}" sudah terdaftar pada cabang [${auth.store.code}] ${auth.store.name}.`,
       );
     }
 
@@ -141,5 +142,78 @@ export const deviceService = {
     });
 
     return toSafeDevice(device);
+  },
+
+  async updateDevice(
+    auth: VerifiedAuthContext,
+    deviceId: string,
+    input: {
+      deviceName?: string;
+      isActive?: boolean;
+      ipAddress?: string | null;
+    },
+  ): Promise<SafeDeviceInfo> {
+    if (auth.role !== "OWNER" && auth.role !== "ADMIN") {
+      throw new ForbiddenError(
+        "Hanya OWNER atau ADMIN yang dapat mengubah pengaturan perangkat.",
+      );
+    }
+
+    const before = await deviceRepository.findByIdInStore(
+      auth.tenant.id,
+      auth.store.id,
+      deviceId,
+    );
+
+    if (!before) {
+      throw new NotFoundError(
+        "Perangkat tidak ditemukan pada cabang aktif ini.",
+      );
+    }
+
+    const updated = await deviceRepository.updateDevice({
+      tenantId: auth.tenant.id,
+      storeId: auth.store.id,
+      deviceId: before.id,
+      deviceName: input.deviceName,
+      isActive: input.isActive,
+    });
+
+    if (!updated) {
+      throw new NotFoundError(
+        "Perangkat tidak ditemukan pada cabang aktif ini.",
+      );
+    }
+
+    // Jika perangkat yang sedang terikat pada sesi ini dinonaktifkan, lepaskan ikatannya
+    if (input.isActive === false && auth.device?.id === updated.id) {
+      await setSessionCookie({
+        userId: auth.user.id,
+        tenantId: auth.tenant.id,
+        storeId: auth.store.id,
+        deviceId: null,
+        role: auth.role,
+      });
+    }
+
+    await authRepository.createAuditLog({
+      tenantId: auth.tenant.id,
+      storeId: auth.store.id,
+      actorUserId: auth.user.id,
+      deviceId: updated.id,
+      action: "DEVICE_UPDATED",
+      entityType: "DEVICE",
+      entityId: updated.id,
+      metadata: {
+        deviceCode: updated.deviceCode,
+        previousName: before.deviceName,
+        newName: updated.deviceName,
+        previousIsActive: before.isActive,
+        newIsActive: updated.isActive,
+      },
+      ipAddress: input.ipAddress,
+    });
+
+    return toSafeDevice(updated);
   },
 };

@@ -66,6 +66,7 @@ export const shiftService = {
       storeId: auth.store.id,
       storeCode: auth.store.code,
       deviceId: auth.device?.id ?? null,
+      deviceCode: auth.device?.deviceCode ?? null,
       actorUserId: auth.user.id,
       openingCash: input.openingCash,
       openingNotes: input.openingNotes ?? null,
