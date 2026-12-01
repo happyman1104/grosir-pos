@@ -32,6 +32,26 @@ export type StockMovementType = (typeof STOCK_MOVEMENT_TYPES)[number];
 export const SALE_STATUSES = ["COMPLETED", "VOIDED", "PARTIAL_RETURN"] as const;
 export type SaleStatus = (typeof SALE_STATUSES)[number];
 
+export const SALE_CHANNELS = ["POS", "ONLINE"] as const;
+export type SaleChannel = (typeof SALE_CHANNELS)[number];
+
+export const ONLINE_ORDER_STATUSES = [
+  "NEW",
+  "CONFIRMED",
+  "PREPARING",
+  "OUT_FOR_DELIVERY",
+  "READY_FOR_PICKUP",
+  "COMPLETED",
+  "CANCELLED",
+] as const;
+export type OnlineOrderStatus = (typeof ONLINE_ORDER_STATUSES)[number];
+
+export const FULFILLMENT_TYPES = ["DELIVERY", "PICKUP"] as const;
+export type FulfillmentType = (typeof FULFILLMENT_TYPES)[number];
+
+export const ONLINE_PAYMENT_STATUSES = ["UNPAID", "PAID"] as const;
+export type OnlinePaymentStatus = (typeof ONLINE_PAYMENT_STATUSES)[number];
+
 export const PAYMENT_STATUSES = ["PAID", "PARTIAL", "UNPAID"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 

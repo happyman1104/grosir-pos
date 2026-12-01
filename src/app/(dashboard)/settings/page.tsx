@@ -7,6 +7,9 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Copy,
+  ExternalLink,
+  Globe,
   KeyRound,
   Lock,
   Mail,
@@ -221,6 +224,15 @@ export default function SettingsPage() {
   const [storeAddress, setStoreAddress] = useState("");
   const [storeIsMain, setStoreIsMain] = useState(false);
   const [storeIsActive, setStoreIsActive] = useState(true);
+  const [storeOnlineEnabled, setStoreOnlineEnabled] = useState(false);
+  const [storeDeliveryEnabled, setStoreDeliveryEnabled] = useState(true);
+  const [storePickupEnabled, setStorePickupEnabled] = useState(true);
+  const [storeDeliveryFee, setStoreDeliveryFee] = useState("0");
+  const [storeMinOrderAmount, setStoreMinOrderAmount] = useState("0");
+  const [storeFreeDeliveryMin, setStoreFreeDeliveryMin] = useState("");
+  const [storeOnlineWhatsapp, setStoreOnlineWhatsapp] = useState("");
+  const [storeOnlinePaymentNotes, setStoreOnlinePaymentNotes] = useState("");
+  const [copiedShopLink, setCopiedShopLink] = useState(false);
   const [savingStore, setSavingStore] = useState(false);
   const [storeFormError, setStoreFormError] = useState<string | null>(null);
   const [switchingStoreId, setSwitchingStoreId] = useState<string | null>(null);
@@ -410,8 +422,35 @@ export default function SettingsPage() {
     setStoreAddress(store.address ?? "");
     setStoreIsMain(store.isMain);
     setStoreIsActive(store.isActive);
+    setStoreOnlineEnabled(store.isOnlineEnabled);
+    setStoreDeliveryEnabled(store.onlineDeliveryEnabled);
+    setStorePickupEnabled(store.onlinePickupEnabled);
+    setStoreDeliveryFee(String(Number(store.deliveryFee)));
+    setStoreMinOrderAmount(String(Number(store.minOrderAmount)));
+    setStoreFreeDeliveryMin(
+      store.freeDeliveryMinAmount
+        ? String(Number(store.freeDeliveryMinAmount))
+        : "",
+    );
+    setStoreOnlineWhatsapp(store.onlineWhatsapp ?? "");
+    setStoreOnlinePaymentNotes(store.onlinePaymentNotes ?? "");
     setStoreFormError(null);
     setShowStoreModal(true);
+  }
+
+  async function handleCopyShopLink() {
+    if (!auth || typeof window === "undefined") return;
+    const url = `${window.location.origin}/shop/${auth.tenant.slug}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedShopLink(true);
+      setTimeout(() => setCopiedShopLink(false), 2500);
+    } catch {
+      setFeedback({
+        type: "success",
+        text: `Tautan etalase toko Anda: ${url}`,
+      });
+    }
   }
 
   async function handleSaveStore(e: FormEvent<HTMLFormElement>) {
@@ -434,7 +473,18 @@ export default function SettingsPage() {
           phone: storePhone.trim() || null,
           address: storeAddress.trim() || null,
           ...(isEdit
-            ? { isMain: storeIsMain, isActive: storeIsActive }
+            ? {
+                isMain: storeIsMain,
+                isActive: storeIsActive,
+                isOnlineEnabled: storeOnlineEnabled,
+                onlineDeliveryEnabled: storeDeliveryEnabled,
+                onlinePickupEnabled: storePickupEnabled,
+                deliveryFee: storeDeliveryFee.trim() || "0",
+                minOrderAmount: storeMinOrderAmount.trim() || "0",
+                freeDeliveryMinAmount: storeFreeDeliveryMin.trim() || null,
+                onlineWhatsapp: storeOnlineWhatsapp.trim() || null,
+                onlinePaymentNotes: storeOnlinePaymentNotes.trim() || null,
+              }
             : {}),
         }),
       });
@@ -1550,6 +1600,47 @@ export default function SettingsPage() {
         {/* ================================================================= */}
         {activeTab === "stores" && (
           <section className="space-y-4">
+            {/* Banner Etalase Belanja Online (O2O) */}
+            <div className="rounded-2xl bg-pine p-5 text-white shadow-sm">
+              <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold text-[#f3b699]">
+                    <Globe className="h-4 w-4" aria-hidden="true" />
+                    <span>ETALASE BELANJA ONLINE (O2O)</span>
+                  </div>
+                  <h2 className="font-display mt-1 text-lg font-extrabold text-white">
+                    /shop/{auth.tenant.slug}
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-[#d8ede4]">
+                    {stores.filter((s) => s.isActive && s.isOnlineEnabled).length}{" "}
+                    cabang aktif menerima pesanan online. Aktifkan etalase &amp;
+                    atur ongkir pada tombol <strong>Edit Cabang</strong> di
+                    bawah.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyShopLink}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-4 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white"
+                  >
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {copiedShopLink ? "Link Tersalin!" : "Salin Link Etalase"}
+                    </span>
+                  </button>
+                  <Link
+                    href={`/shop/${auth.tenant.slug}`}
+                    target="_blank"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-copper px-4 text-xs font-extrabold text-white transition hover:bg-copper-hover focus-visible:outline-white"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Buka Etalase</span>
+                  </Link>
+                </div>
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-canvas-border bg-white p-5 shadow-2xs">
               <div>
                 <h2 className="text-base font-extrabold text-slate-900">
@@ -1673,6 +1764,18 @@ export default function SettingsPage() {
                           {hasOwnContact
                             ? "Kop struk cabang sendiri"
                             : "Kop struk ikut pusat"}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-bold ${
+                            store.isOnlineEnabled
+                              ? "bg-pine-tint text-pine"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                          {store.isOnlineEnabled
+                            ? `Etalase Online Aktif (Ongkir Rp ${Number(store.deliveryFee).toLocaleString("id-ID")})`
+                            : "Etalase Online Nonaktif"}
                         </span>
                       </div>
                     </div>
@@ -2265,13 +2368,13 @@ export default function SettingsPage() {
           aria-labelledby="store-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
         >
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+          <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-4">
               <h2
                 id="store-modal-title"
                 className="text-base font-extrabold text-slate-900"
               >
-                {editingStore ? "Edit Data Cabang" : "Tambah Cabang Baru"}
+                {editingStore ? "Edit Data Cabang & O2O" : "Tambah Cabang Baru"}
               </h2>
               <button
                 type="button"
@@ -2283,7 +2386,10 @@ export default function SettingsPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveStore} className="space-y-4 p-6">
+            <form
+              onSubmit={handleSaveStore}
+              className="space-y-4 overflow-y-auto p-6"
+            >
               {storeFormError && (
                 <div
                   role="alert"
@@ -2403,6 +2509,150 @@ export default function SettingsPage() {
                       </span>
                     )}
                   </label>
+                </div>
+              )}
+
+              {editingStore && (
+                <div className="space-y-3 rounded-xl border border-canvas-border bg-[#faf7f2] p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-pine">
+                      <Globe
+                        className="h-4 w-4 text-copper"
+                        aria-hidden="true"
+                      />
+                      <span>Pengaturan Etalase Online (O2O)</span>
+                    </div>
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-extrabold text-ink">
+                      <input
+                        type="checkbox"
+                        checked={storeOnlineEnabled}
+                        onChange={(e) =>
+                          setStoreOnlineEnabled(e.target.checked)
+                        }
+                        className="h-4 w-4 rounded border-canvas-border accent-pine"
+                      />
+                      <span>Aktifkan Online</span>
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap gap-4 text-xs font-bold text-ink">
+                    <label className="inline-flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={storeDeliveryEnabled}
+                        onChange={(e) =>
+                          setStoreDeliveryEnabled(e.target.checked)
+                        }
+                        className="h-4 w-4 rounded border-canvas-border accent-pine"
+                      />
+                      <span>Antar Kurir Toko</span>
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={storePickupEnabled}
+                        onChange={(e) =>
+                          setStorePickupEnabled(e.target.checked)
+                        }
+                        className="h-4 w-4 rounded border-canvas-border accent-pine"
+                      />
+                      <span>Ambil di Toko (Pickup)</span>
+                    </label>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div>
+                      <label
+                        htmlFor="store-delivery-fee"
+                        className="mb-1 block text-[11px] font-bold text-ink-muted"
+                      >
+                        Ongkir Flat (Rp)
+                      </label>
+                      <input
+                        id="store-delivery-fee"
+                        type="number"
+                        min="0"
+                        step="500"
+                        value={storeDeliveryFee}
+                        onChange={(e) => setStoreDeliveryFee(e.target.value)}
+                        className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3 text-sm font-bold text-ink focus:border-pine"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="store-min-order"
+                        className="mb-1 block text-[11px] font-bold text-ink-muted"
+                      >
+                        Min. Belanja Antar (Rp)
+                      </label>
+                      <input
+                        id="store-min-order"
+                        type="number"
+                        min="0"
+                        step="1000"
+                        value={storeMinOrderAmount}
+                        onChange={(e) => setStoreMinOrderAmount(e.target.value)}
+                        className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3 text-sm font-bold text-ink focus:border-pine"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="store-free-delivery"
+                        className="mb-1 block text-[11px] font-bold text-ink-muted"
+                      >
+                        Gratis Ongkir (&gt;= Rp)
+                      </label>
+                      <input
+                        id="store-free-delivery"
+                        type="number"
+                        min="0"
+                        step="5000"
+                        value={storeFreeDeliveryMin}
+                        onChange={(e) =>
+                          setStoreFreeDeliveryMin(e.target.value)
+                        }
+                        placeholder="Opsional"
+                        className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3 text-sm font-bold text-ink placeholder:font-normal focus:border-pine"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="store-online-wa"
+                      className="mb-1 block text-[11px] font-bold text-ink-muted"
+                    >
+                      Nomor WhatsApp Khusus Pesanan Online (Opsional)
+                    </label>
+                    <input
+                      id="store-online-wa"
+                      type="text"
+                      value={storeOnlineWhatsapp}
+                      onChange={(e) => setStoreOnlineWhatsapp(e.target.value)}
+                      placeholder="Kosongkan untuk ikut nomor WA cabang/pusat"
+                      className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3 text-sm text-ink focus:border-pine"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="store-payment-notes"
+                      className="mb-1 block text-[11px] font-bold text-ink-muted"
+                    >
+                      Instruksi Pembayaran Transfer / QRIS (Tampil saat
+                      Checkout)
+                    </label>
+                    <textarea
+                      id="store-payment-notes"
+                      rows={2}
+                      value={storeOnlinePaymentNotes}
+                      onChange={(e) =>
+                        setStoreOnlinePaymentNotes(e.target.value)
+                      }
+                      placeholder="Contoh: Transfer BCA 1234567890 a.n. Toko Sumber Rezeki atau minta QRIS via WA"
+                      className="w-full rounded-xl border border-canvas-border bg-white px-3 py-2 text-sm text-ink focus:border-pine"
+                    />
+                  </div>
                 </div>
               )}
 

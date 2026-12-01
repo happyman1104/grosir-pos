@@ -99,10 +99,52 @@ export const createStoreSchema = z.object({
     .optional(),
 });
 
-export const updateStoreSchema = createStoreSchema.extend({
-  isMain: z.boolean().optional(),
-  isActive: z.boolean().optional(),
-});
+const nonNegativeDecimalMoneySchema = z
+  .union([z.string(), z.number()])
+  .transform((val) => String(val).trim())
+  .refine((val) => /^\d+(\.\d{1,2})?$/.test(val) && Number(val) >= 0, {
+    message: "Nominal harus angka >= 0 (maks. 2 angka desimal).",
+  });
+
+export const updateStoreSchema = createStoreSchema
+  .extend({
+    isMain: z.boolean().optional(),
+    isActive: z.boolean().optional(),
+    isOnlineEnabled: z.boolean().optional(),
+    onlineDeliveryEnabled: z.boolean().optional(),
+    onlinePickupEnabled: z.boolean().optional(),
+    deliveryFee: nonNegativeDecimalMoneySchema.optional(),
+    minOrderAmount: nonNegativeDecimalMoneySchema.optional(),
+    freeDeliveryMinAmount: z
+      .union([nonNegativeDecimalMoneySchema, z.literal(""), z.null()])
+      .optional(),
+    onlineWhatsapp: z
+      .string()
+      .trim()
+      .max(30, "Nomor WhatsApp pesanan maksimal 30 karakter.")
+      .nullable()
+      .optional(),
+    onlinePaymentNotes: z
+      .string()
+      .trim()
+      .max(600, "Catatan pembayaran online maksimal 600 karakter.")
+      .nullable()
+      .optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.isOnlineEnabled &&
+      data.onlineDeliveryEnabled === false &&
+      data.onlinePickupEnabled === false
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["onlineDeliveryEnabled"],
+        message:
+          "Aktifkan minimal satu layanan (Antar Kurir atau Ambil di Toko) saat etalase online aktif.",
+      });
+    }
+  });
 
 export const createStaffSchema = z.object({
   fullName: z

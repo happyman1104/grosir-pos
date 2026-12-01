@@ -14,12 +14,30 @@ const positiveDecimalStringSchema = z
     message: "Angka harus lebih besar dari 0.",
   });
 
+const safeImageUrlSchema = z
+  .string()
+  .trim()
+  .max(500, "URL foto produk maksimal 500 karakter.")
+  .refine(
+    (val) =>
+      val === "" ||
+      val.startsWith("/api/uploads/products/") ||
+      val.startsWith("/images/") ||
+      /^https?:\/\/[^\s]+$/i.test(val),
+    {
+      message:
+        "URL foto harus diawali http://, https://, atau berasal dari unggahan GrosirPOS.",
+    },
+  );
+
 export const saveProductSchema = z.object({
   sku: z.string().min(2, "SKU minimal 2 karakter.").max(64),
   barcode: z.string().max(64).nullable().optional(),
   name: z.string().min(2, "Nama produk minimal 2 karakter.").max(200),
   category: z.string().max(100).optional(),
   description: z.string().nullable().optional(),
+  imageUrl: safeImageUrlSchema.nullable().optional(),
+  isOnlineVisible: z.boolean().default(true),
   baseUnit: z.string().min(1, "Satuan dasar wajib diisi.").max(32),
   isWeighable: z.boolean().default(false),
   costPrice: decimalStringSchema.default("0"),

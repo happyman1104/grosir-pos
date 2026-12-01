@@ -13,6 +13,8 @@ export interface SaveProductInput {
   name: string;
   category?: string;
   description?: string | null;
+  imageUrl?: string | null;
+  isOnlineVisible?: boolean;
   baseUnit: string;
   isWeighable: boolean;
   costPrice: string;
@@ -225,6 +227,8 @@ export const productService = {
       name: input.name,
       category: input.category ?? "UMUM",
       description: input.description?.trim() || null,
+      imageUrl: input.imageUrl?.trim() || null,
+      isOnlineVisible: input.isOnlineVisible ?? true,
       baseUnit: input.baseUnit,
       isWeighable: input.isWeighable,
       costPrice: input.costPrice,
@@ -304,6 +308,11 @@ export const productService = {
       name: input.name,
       category: input.category ?? "UMUM",
       description: input.description?.trim() || null,
+      imageUrl:
+        input.imageUrl !== undefined
+          ? input.imageUrl?.trim() || null
+          : existing.imageUrl,
+      isOnlineVisible: input.isOnlineVisible ?? existing.isOnlineVisible,
       baseUnit: input.baseUnit,
       isWeighable: input.isWeighable,
       costPrice: input.costPrice,

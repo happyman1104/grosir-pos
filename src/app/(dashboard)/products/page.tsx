@@ -3,7 +3,9 @@
 import {
   AlertTriangle,
   ArrowLeftRight,
+  Globe,
   History,
+  ImagePlus,
   Package,
   PackagePlus,
   Pencil,
@@ -11,13 +13,16 @@ import {
   Scale,
   Search,
   SlidersHorizontal,
+  Trash2,
 } from "lucide-react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
   useMemo,
   useState,
+  type ChangeEvent,
   type FormEvent,
 } from "react";
 import { PageSkeleton } from "@/components/layout/PageSkeleton";
@@ -84,6 +89,9 @@ export default function ProductsPage() {
   const [barcode, setBarcode] = useState("");
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Sembako");
+  const [imageUrl, setImageUrl] = useState("");
+  const [isOnlineVisible, setIsOnlineVisible] = useState(true);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [baseUnit, setBaseUnit] = useState("PCS");
   const [isWeighable, setIsWeighable] = useState(false);
   const [costPrice, setCostPrice] = useState("0");
@@ -189,6 +197,8 @@ export default function ProductsPage() {
     setBarcode("");
     setName("");
     setCategory("Sembako");
+    setImageUrl("");
+    setIsOnlineVisible(true);
     setBaseUnit("PCS");
     setIsWeighable(false);
     setCostPrice("0");
@@ -216,6 +226,8 @@ export default function ProductsPage() {
     setBarcode(product.barcode ?? "");
     setName(product.name);
     setCategory(product.category);
+    setImageUrl(product.imageUrl ?? "");
+    setIsOnlineVisible(product.isOnlineVisible ?? true);
     setBaseUnit(product.baseUnit);
     setIsWeighable(product.isWeighable);
     setCostPrice(String(Number(product.costPrice)));
@@ -295,6 +307,33 @@ export default function ProductsPage() {
     setPriceTiers((prev) => prev.filter((_, idx) => idx !== index));
   }
 
+  async function handleUploadImage(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setUploadingImage(true);
+    setProductModalError(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/uploads/product-image", {
+        method: "POST",
+        body: formData,
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setProductModalError(json.message ?? "Gagal mengunggah foto produk.");
+        return;
+      }
+      setImageUrl(json.data.url);
+    } catch {
+      setProductModalError("Gagal terhubung ke server saat mengunggah foto.");
+    } finally {
+      setUploadingImage(false);
+    }
+  }
+
   async function handleSaveProduct(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setSavingProduct(true);
@@ -307,6 +346,8 @@ export default function ProductsPage() {
         barcode: barcode.trim() || null,
         name,
         category,
+        imageUrl: imageUrl.trim() || null,
+        isOnlineVisible,
         baseUnit,
         isWeighable,
         costPrice,
@@ -940,14 +981,37 @@ export default function ProductsPage() {
                         </td>
 
                         <td className="px-4 py-4 align-top">
-                          <div className="font-bold text-slate-900">
-                            {p.name}
-                          </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
-                              {p.category}
-                            </span>
-                            <span>Modal: {formatRupiah(p.costPrice)}</span>
+                          <div className="flex items-start gap-3">
+                            {p.imageUrl ? (
+                              <Image
+                                src={p.imageUrl}
+                                alt={p.name}
+                                width={44}
+                                height={44}
+                                unoptimized
+                                className="h-11 w-11 shrink-0 rounded-xl border border-canvas-border object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-canvas-border bg-surface-muted font-display text-sm font-extrabold text-pine">
+                                {p.name.slice(0, 2).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900">
+                                {p.name}
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                                <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+                                  {p.category}
+                                </span>
+                                <span>Modal: {formatRupiah(p.costPrice)}</span>
+                                {!p.isOnlineVisible && (
+                                  <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                                    Kasir saja
+                                  </span>
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </td>
 
@@ -1300,6 +1364,79 @@ export default function ProductsPage() {
                   input nominal rupiah)
                 </span>
               </label>
+
+              {/* Foto Produk & Tampilan Etalase Online (O2O) */}
+              <div className="rounded-xl border border-canvas-border bg-[#faf7f2] p-3.5 sm:p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-pine">
+                    <Globe className="h-4 w-4 text-copper" aria-hidden="true" />
+                    <span>Foto Produk &amp; Etalase Online (O2O)</span>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-ink">
+                    <input
+                      type="checkbox"
+                      checked={isOnlineVisible}
+                      onChange={(e) => setIsOnlineVisible(e.target.checked)}
+                      className="h-4 w-4 rounded border-canvas-border accent-pine"
+                    />
+                    <span>Tampilkan di Etalase Online</span>
+                  </label>
+                </div>
+
+                <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
+                  {imageUrl ? (
+                    <Image
+                      src={imageUrl}
+                      alt="Pratinjau foto produk"
+                      width={72}
+                      height={72}
+                      unoptimized
+                      className="h-18 w-18 shrink-0 rounded-xl border border-canvas-border bg-white object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-18 w-18 shrink-0 items-center justify-center rounded-xl border border-dashed border-canvas-border bg-white text-ink-muted">
+                      <ImagePlus className="h-6 w-6" aria-hidden="true" />
+                    </div>
+                  )}
+
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-pine px-3.5 text-xs font-bold text-white transition hover:bg-pine-deep">
+                        <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                        <span>
+                          {uploadingImage
+                            ? "Mengunggah..."
+                            : "Unggah Foto (JPG/PNG/WEBP)"}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          disabled={uploadingImage}
+                          onChange={handleUploadImage}
+                          className="sr-only"
+                        />
+                      </label>
+                      {imageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setImageUrl("")}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3 text-xs font-bold text-red-700 hover:bg-red-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Hapus Foto</span>
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={imageUrl}
+                      onChange={(e) => setImageUrl(e.target.value)}
+                      placeholder="Atau tempel URL foto produk (https://...) maks. 500 karakter"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+              </div>
 
               {/* Multi-Satuan */}
               <div className="rounded-xl border border-slate-200 bg-surface-muted p-3.5 sm:p-4">

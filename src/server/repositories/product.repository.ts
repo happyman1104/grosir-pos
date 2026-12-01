@@ -45,6 +45,8 @@ function serializeProduct(
     name: product.name,
     category: product.category,
     description: product.description,
+    imageUrl: product.imageUrl,
+    isOnlineVisible: product.isOnlineVisible,
     baseUnit: product.baseUnit,
     isWeighable: product.isWeighable,
     costPrice: product.costPrice.toFixed(2),
@@ -219,6 +221,8 @@ export const productRepository = {
     name: string;
     category: string;
     description: string | null;
+    imageUrl: string | null;
+    isOnlineVisible: boolean;
     baseUnit: string;
     isWeighable: boolean;
     costPrice: string;
@@ -241,6 +245,8 @@ export const productRepository = {
             name: input.name.trim(),
             category: input.category.trim() || "UMUM",
             description: input.description,
+            imageUrl: input.imageUrl,
+            isOnlineVisible: input.isOnlineVisible,
             baseUnit: input.baseUnit.toUpperCase().trim(),
             isWeighable: input.isWeighable,
             costPrice: new Decimal(input.costPrice).toFixed(2),
@@ -429,6 +435,8 @@ export const productRepository = {
     name: string;
     category: string;
     description: string | null;
+    imageUrl: string | null;
+    isOnlineVisible: boolean;
     baseUnit: string;
     isWeighable: boolean;
     costPrice: string;
@@ -450,6 +458,8 @@ export const productRepository = {
           name: input.name.trim(),
           category: input.category.trim() || "UMUM",
           description: input.description,
+          imageUrl: input.imageUrl,
+          isOnlineVisible: input.isOnlineVisible,
           baseUnit: input.baseUnit.toUpperCase().trim(),
           isWeighable: input.isWeighable,
           costPrice: new Decimal(input.costPrice).toFixed(2),

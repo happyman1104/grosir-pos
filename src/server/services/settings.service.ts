@@ -171,6 +171,28 @@ export const settingsService = {
       }
     }
 
+    const nextIsOnlineEnabled =
+      input.isOnlineEnabled ?? existing.isOnlineEnabled;
+    const nextDeliveryEnabled =
+      input.onlineDeliveryEnabled ?? existing.onlineDeliveryEnabled;
+    const nextPickupEnabled =
+      input.onlinePickupEnabled ?? existing.onlinePickupEnabled;
+
+    if (nextIsOnlineEnabled && !nextDeliveryEnabled && !nextPickupEnabled) {
+      throw new AppError(
+        "Aktifkan minimal satu layanan (Antar Kurir atau Ambil di Toko) saat etalase online aktif.",
+        400,
+      );
+    }
+
+    const nextFreeDelivery =
+      input.freeDeliveryMinAmount === undefined
+        ? existing.freeDeliveryMinAmount?.toFixed(2) ?? null
+        : input.freeDeliveryMinAmount === null ||
+            input.freeDeliveryMinAmount === ""
+          ? null
+          : input.freeDeliveryMinAmount;
+
     return settingsRepository.updateStore({
       tenantId: auth.tenant.id,
       activeStoreId: auth.store.id,
@@ -183,6 +205,21 @@ export const settingsService = {
       address: input.address?.trim() || null,
       isMain: nextIsMain,
       isActive: nextIsActive,
+      isOnlineEnabled: nextIsOnlineEnabled,
+      onlineDeliveryEnabled: nextDeliveryEnabled,
+      onlinePickupEnabled: nextPickupEnabled,
+      deliveryFee: input.deliveryFee ?? existing.deliveryFee.toFixed(2),
+      minOrderAmount:
+        input.minOrderAmount ?? existing.minOrderAmount.toFixed(2),
+      freeDeliveryMinAmount: nextFreeDelivery,
+      onlineWhatsapp:
+        input.onlineWhatsapp !== undefined
+          ? input.onlineWhatsapp?.trim() || null
+          : existing.onlineWhatsapp,
+      onlinePaymentNotes:
+        input.onlinePaymentNotes !== undefined
+          ? input.onlinePaymentNotes?.trim() || null
+          : existing.onlinePaymentNotes,
       ipAddress,
     });
   },

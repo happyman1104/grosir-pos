@@ -52,21 +52,31 @@ model Tenant {
   syncReceipts          SyncReceipt[]
   syncChanges           SyncChange[]
   auditLogs             AuditLog[]
+  onlineOrders          OnlineOrder[]
+  onlineOrderItems      OnlineOrderItem[]
 
   @@map("tenants")
 }
 
 model Store {
-  id        String   @id @default(uuid()) @db.VarChar(36)
-  tenantId  String   @db.VarChar(36)
-  code      String   @db.VarChar(32)
-  name      String   @db.VarChar(150)
-  phone     String?  @db.VarChar(30)
-  address   String?  @db.Text
-  isMain    Boolean  @default(false)
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                    String   @id @default(uuid()) @db.VarChar(36)
+  tenantId              String   @db.VarChar(36)
+  code                  String   @db.VarChar(32)
+  name                  String   @db.VarChar(150)
+  phone                 String?  @db.VarChar(30)
+  address               String?  @db.Text
+  isMain                Boolean  @default(false)
+  isActive              Boolean  @default(true)
+  isOnlineEnabled       Boolean  @default(false)
+  onlineDeliveryEnabled Boolean  @default(true)
+  onlinePickupEnabled   Boolean  @default(true)
+  deliveryFee           Decimal  @default(0) @db.Decimal(15, 2)
+  minOrderAmount        Decimal  @default(0) @db.Decimal(15, 2)
+  freeDeliveryMinAmount Decimal? @db.Decimal(15, 2)
+  onlineWhatsapp        String?  @db.VarChar(30)
+  onlinePaymentNotes    String?  @db.Text
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   tenant                Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   defaultMembers        TenantMember[]        @relation("MemberDefaultStore")
@@ -84,6 +94,8 @@ model Store {
   syncReceipts          SyncReceipt[]
   syncChanges           SyncChange[]
   auditLogs             AuditLog[]
+  onlineOrders          OnlineOrder[]
+  onlineOrderItems      OnlineOrderItem[]
 
   @@unique([tenantId, code])
   @@index([tenantId])
@@ -108,6 +120,7 @@ model AppUser {
   shiftCashMovements       ShiftCashMovement[] @relation("ShiftCashMovementActor")
   processedSaleReturns     SaleReturn[]        @relation("SaleReturnActor")
   auditLogs                AuditLog[]          @relation("AuditLogActor")
+  handledOnlineOrders      OnlineOrder[]       @relation("OnlineOrderHandler")
 
   @@map("app_users")
 }
@@ -171,24 +184,27 @@ model Product {
   barcode       String?  @db.VarChar(64)
   name          String   @db.VarChar(200)
   category      String   @default("UMUM") @db.VarChar(100)
-  description   String?  @db.Text
-  baseUnit      String   @db.VarChar(32) // PCS | GRAM | ML | LITER | KG
-  isWeighable   Boolean  @default(false)
-  costPrice     Decimal  @default(0) @db.Decimal(15, 2)
-  baseSellPrice Decimal  @default(0) @db.Decimal(15, 2)
-  minStockAlert Decimal  @default(0) @db.Decimal(15, 3)
-  isActive      Boolean  @default(true)
-  version       Int      @default(1)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  description     String?  @db.Text
+  imageUrl        String?  @db.VarChar(500)
+  isOnlineVisible Boolean  @default(true)
+  baseUnit        String   @db.VarChar(32) // PCS | GRAM | ML | LITER | KG
+  isWeighable     Boolean  @default(false)
+  costPrice       Decimal  @default(0) @db.Decimal(15, 2)
+  baseSellPrice   Decimal  @default(0) @db.Decimal(15, 2)
+  minStockAlert   Decimal  @default(0) @db.Decimal(15, 3)
+  isActive        Boolean  @default(true)
+  version         Int      @default(1)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
-  tenant         Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  units          ProductUnit[]
-  priceTiers     ProductPriceTier[]
-  stockBalances  StockBalance[]
-  stockMovements StockMovement[]
-  saleItems      SaleItem[]
-  saleReturnItems SaleReturnItem[]
+  tenant           Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  units            ProductUnit[]
+  priceTiers       ProductPriceTier[]
+  stockBalances    StockBalance[]
+  stockMovements   StockMovement[]
+  saleItems        SaleItem[]
+  saleReturnItems  SaleReturnItem[]
+  onlineOrderItems OnlineOrderItem[]
 
   @@unique([tenantId, sku])
   @@unique([tenantId, barcode])
@@ -214,8 +230,9 @@ model ProductUnit {
 
   tenant     Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   product    Product            @relation(fields: [productId], references: [id], onDelete: Cascade)
-  priceTiers ProductPriceTier[]
-  saleItems  SaleItem[]
+  priceTiers       ProductPriceTier[]
+  saleItems        SaleItem[]
+  onlineOrderItems OnlineOrderItem[]
 
   @@unique([productId, unitName])
   @@unique([tenantId, barcode])
@@ -316,6 +333,8 @@ model Sale {
   cashierUserId    String    @db.VarChar(36)
   customerId       String?   @db.VarChar(36)
   receiptNumber    String    @db.VarChar(64)
+  channel          String    @default("POS") @db.VarChar(20) // POS | ONLINE
+  onlineOrderId    String?   @unique @db.VarChar(36)
   status           String    @default("COMPLETED") @db.VarChar(32) // COMPLETED | VOIDED | PARTIAL_RETURN
   paymentStatus    String    @default("PAID") @db.VarChar(32) // PAID | PARTIAL | UNPAID
   subtotal         Decimal   @db.Decimal(15, 2)
@@ -337,6 +356,7 @@ model Sale {
   shift              CashierShift?       @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   cashierUser        AppUser             @relation("SaleCashier", fields: [cashierUserId], references: [id], onDelete: Restrict)
   customer           Customer?           @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  onlineOrder        OnlineOrder?        @relation("OnlineOrderSale", fields: [onlineOrderId], references: [id], onDelete: SetNull)
   items              SaleItem[]
   payments           SalePayment[]
   returns            SaleReturn[]
@@ -545,8 +565,9 @@ model Customer {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  sales  Sale[]
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sales        Sale[]
+  onlineOrders OnlineOrder[]
 
   @@unique([tenantId, code])
   @@index([tenantId, name])
@@ -662,4 +683,84 @@ model AuditLog {
   @@index([tenantId, createdAt])
   @@index([tenantId, entityType, entityId])
   @@map("audit_logs")
+}
+
+// ==============================================================================
+// H. O2O ONLINE STOREFRONT & ORDERS
+// ==============================================================================
+
+model OnlineOrder {
+  id               String    @id @default(uuid()) @db.VarChar(36)
+  tenantId         String    @db.VarChar(36)
+  storeId          String    @db.VarChar(36)
+  customerId       String?   @db.VarChar(36)
+  handledByUserId  String?   @db.VarChar(36)
+  orderNumber      String    @unique @db.VarChar(64)
+  publicToken      String    @db.VarChar(64)
+  status           String    @default("NEW") @db.VarChar(32) // NEW | CONFIRMED | PREPARING | OUT_FOR_DELIVERY | READY_FOR_PICKUP | COMPLETED | CANCELLED
+  fulfillmentType  String    @db.VarChar(20) // DELIVERY | PICKUP
+  paymentMethod    String    @db.VarChar(32) // CASH | TRANSFER | QRIS
+  paymentStatus    String    @default("UNPAID") @db.VarChar(20) // UNPAID | PAID
+  paymentReference String?   @db.VarChar(120)
+  customerName     String    @db.VarChar(150)
+  customerPhone    String    @db.VarChar(30)
+  deliveryAddress  String?   @db.Text
+  deliveryNotes    String?   @db.Text
+  subtotal         Decimal   @db.Decimal(15, 2)
+  wholesaleSavings Decimal   @default(0) @db.Decimal(15, 2)
+  deliveryFee      Decimal   @default(0) @db.Decimal(15, 2)
+  grandTotal       Decimal   @db.Decimal(15, 2)
+  stockReserved    Boolean   @default(false)
+  cancelReason     String?   @db.VarChar(300)
+  confirmedAt      DateTime?
+  preparedAt       DateTime?
+  dispatchedAt     DateTime?
+  completedAt      DateTime?
+  cancelledAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store         Store             @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  customer      Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  handledByUser AppUser?          @relation("OnlineOrderHandler", fields: [handledByUserId], references: [id], onDelete: SetNull)
+  items         OnlineOrderItem[]
+  sale          Sale?             @relation("OnlineOrderSale")
+
+  @@index([tenantId, storeId, status, createdAt])
+  @@index([tenantId, createdAt])
+  @@index([customerId])
+  @@index([handledByUserId])
+  @@map("online_orders")
+}
+
+model OnlineOrderItem {
+  id                       String   @id @default(uuid()) @db.VarChar(36)
+  tenantId                 String   @db.VarChar(36)
+  storeId                  String   @db.VarChar(36)
+  orderId                  String   @db.VarChar(36)
+  productId                String   @db.VarChar(36)
+  productUnitId            String?  @db.VarChar(36)
+  productNameSnapshot      String   @db.VarChar(200)
+  skuSnapshot              String   @db.VarChar(64)
+  unitNameSnapshot         String   @db.VarChar(50)
+  factorToBaseSnapshot     Decimal  @db.Decimal(15, 3)
+  qty                      Decimal  @db.Decimal(15, 3)
+  qtyBase                  Decimal  @db.Decimal(15, 3)
+  regularUnitPriceSnapshot Decimal  @db.Decimal(15, 2)
+  unitPriceSnapshot        Decimal  @db.Decimal(15, 2)
+  costPriceSnapshot        Decimal  @default(0) @db.Decimal(15, 2)
+  appliedTierLabel         String?  @db.VarChar(80)
+  lineTotal                Decimal  @db.Decimal(15, 2)
+  createdAt                DateTime @default(now())
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  store       Store        @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  order       OnlineOrder  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product     Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productUnit ProductUnit? @relation(fields: [productUnitId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([tenantId, storeId, productId])
+  @@map("online_order_items")
 }

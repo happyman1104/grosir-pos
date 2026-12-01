@@ -115,6 +115,7 @@ const globalForRateLimit = globalThis as unknown as {
   loginIpLimiter?: RateLimiter;
   registerIpLimiter?: RateLimiter;
   changePasswordLimiter?: RateLimiter;
+  publicOrderIpLimiter?: RateLimiter;
 };
 
 /** Maks 8 percobaan login gagal per kombinasi IP + Email dalam 15 menit */
@@ -149,11 +150,20 @@ export const changePasswordLimiter =
     windowMs: 15 * 60 * 1000,
   });
 
+/** Maks 15 pesanan online publik per IP dalam 15 menit */
+export const publicOrderIpLimiter =
+  globalForRateLimit.publicOrderIpLimiter ??
+  createRateLimiter({
+    maxAttempts: 15,
+    windowMs: 15 * 60 * 1000,
+  });
+
 if (process.env.NODE_ENV !== "production") {
   globalForRateLimit.loginAccountLimiter = loginAccountLimiter;
   globalForRateLimit.loginIpLimiter = loginIpLimiter;
   globalForRateLimit.registerIpLimiter = registerIpLimiter;
   globalForRateLimit.changePasswordLimiter = changePasswordLimiter;
+  globalForRateLimit.publicOrderIpLimiter = publicOrderIpLimiter;
 }
 
 export function extractClientIp(headers: Headers): string {

@@ -42,6 +42,8 @@ export interface ProductCatalogItemDTO {
   name: string;
   category: string;
   description: string | null;
+  imageUrl: string | null;
+  isOnlineVisible: boolean;
   baseUnit: string;
   isWeighable: boolean;
   costPrice: string;

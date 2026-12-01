@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import Decimal from "decimal.js";
 import { prisma } from "@/infrastructure/database/prisma";
 import type { BusinessType, StockPolicy, TenantRole } from "@/types/enums";
 import type {
@@ -57,6 +58,14 @@ function serializeStore(store: {
   address: string | null;
   isMain: boolean;
   isActive: boolean;
+  isOnlineEnabled: boolean;
+  onlineDeliveryEnabled: boolean;
+  onlinePickupEnabled: boolean;
+  deliveryFee: Prisma.Decimal;
+  minOrderAmount: Prisma.Decimal;
+  freeDeliveryMinAmount: Prisma.Decimal | null;
+  onlineWhatsapp: string | null;
+  onlinePaymentNotes: string | null;
   createdAt: Date;
   updatedAt: Date;
   _count: {
@@ -72,6 +81,16 @@ function serializeStore(store: {
     address: store.address,
     isMain: store.isMain,
     isActive: store.isActive,
+    isOnlineEnabled: store.isOnlineEnabled,
+    onlineDeliveryEnabled: store.onlineDeliveryEnabled,
+    onlinePickupEnabled: store.onlinePickupEnabled,
+    deliveryFee: store.deliveryFee.toFixed(2),
+    minOrderAmount: store.minOrderAmount.toFixed(2),
+    freeDeliveryMinAmount: store.freeDeliveryMinAmount
+      ? store.freeDeliveryMinAmount.toFixed(2)
+      : null,
+    onlineWhatsapp: store.onlineWhatsapp,
+    onlinePaymentNotes: store.onlinePaymentNotes,
     deviceCount: store._count.devices,
     staffCount: store._count.defaultMembers,
     createdAt: store.createdAt.toISOString(),
@@ -300,6 +319,14 @@ export const settingsRepository = {
     address: string | null;
     isMain: boolean;
     isActive: boolean;
+    isOnlineEnabled: boolean;
+    onlineDeliveryEnabled: boolean;
+    onlinePickupEnabled: boolean;
+    deliveryFee: string;
+    minOrderAmount: string;
+    freeDeliveryMinAmount: string | null;
+    onlineWhatsapp: string | null;
+    onlinePaymentNotes: string | null;
     ipAddress?: string | null;
   }): Promise<StoreManagementDTO> {
     return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -323,6 +350,16 @@ export const settingsRepository = {
           address: input.address,
           isMain: input.isMain,
           isActive: input.isActive,
+          isOnlineEnabled: input.isOnlineEnabled,
+          onlineDeliveryEnabled: input.onlineDeliveryEnabled,
+          onlinePickupEnabled: input.onlinePickupEnabled,
+          deliveryFee: new Decimal(input.deliveryFee).toFixed(2),
+          minOrderAmount: new Decimal(input.minOrderAmount).toFixed(2),
+          freeDeliveryMinAmount: input.freeDeliveryMinAmount
+            ? new Decimal(input.freeDeliveryMinAmount).toFixed(2)
+            : null,
+          onlineWhatsapp: input.onlineWhatsapp,
+          onlinePaymentNotes: input.onlinePaymentNotes,
         },
         include: {
           _count: {
@@ -348,6 +385,8 @@ export const settingsRepository = {
             name: updated.name,
             isMain: updated.isMain,
             isActive: updated.isActive,
+            isOnlineEnabled: updated.isOnlineEnabled,
+            deliveryFee: updated.deliveryFee.toFixed(2),
           }),
           ipAddress: input.ipAddress ?? null,
         },

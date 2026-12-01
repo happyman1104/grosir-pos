@@ -18,6 +18,8 @@ function makeProduct(id: string, name: string, qty: string): ProductCatalogItemD
     name,
     category: "Sembako",
     description: null,
+    imageUrl: null,
+    isOnlineVisible: true,
     baseUnit: "PCS",
     isWeighable: false,
     costPrice: "2500.00",

@@ -1,0 +1,1420 @@
+"use client";
+
+import Decimal from "decimal.js";
+import {
+  AlertCircle,
+  Check,
+  Clock,
+  MapPin,
+  MessageCircle,
+  Minus,
+  Package,
+  Plus,
+  Search,
+  ShoppingBag,
+  ShoppingCart,
+  Store,
+  Tag,
+  Truck,
+  X,
+} from "lucide-react";
+import Image from "next/image";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
+import { AmbientMotionToggle } from "@/components/layout/AmbientMotionToggle";
+import { resolveEffectiveUnitPrice } from "@/features/inventory/pricing";
+import {
+  computeOnlineDeliveryFee,
+  normalizeWhatsappNumber,
+} from "@/features/o2o/calculations";
+import type { FulfillmentType, PaymentMethod } from "@/types/enums";
+import type {
+  PublicProductDTO,
+  PublicStorefrontResponseDTO,
+} from "@/types/o2o";
+
+interface CartLine {
+  key: string; // `${productId}::${productUnitId}`
+  productId: string;
+  productUnitId: string;
+  qty: string;
+}
+
+function formatRupiah(value: string | number): string {
+  const num = Number(value);
+  if (Number.isNaN(num)) return "Rp 0";
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(num);
+}
+
+export default function PublicStorefrontPage() {
+  const params = useParams<{ tenantSlug: string }>();
+  const router = useRouter();
+  const tenantSlug = String(params?.tenantSlug ?? "");
+
+  const [storefront, setStorefront] =
+    useState<PublicStorefrontResponseDTO | null>(null);
+  const [selectedStoreId, setSelectedStoreId] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Filter & pilihan satuan per produk
+  const [search, setSearch] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("SEMUA");
+  const [onlyWholesale, setOnlyWholesale] = useState(false);
+  const [selectedUnitByProduct, setSelectedUnitByProduct] = useState<
+    Record<string, string>
+  >({});
+
+  // Keranjang lokal per toko + cabang
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [showCheckout, setShowCheckout] = useState(false);
+  const [showTrackLookup, setShowTrackLookup] = useState(false);
+  const [trackCodeInput, setTrackCodeInput] = useState("");
+
+  // Form checkout
+  const [fulfillmentType, setFulfillmentType] =
+    useState<FulfillmentType>("DELIVERY");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [deliveryNotes, setDeliveryNotes] = useState("");
+  const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+
+  const loadStorefront = useCallback(
+    async (storeId?: string) => {
+      if (!tenantSlug) return;
+      setLoading(true);
+      setErrorMsg(null);
+      try {
+        const query = storeId
+          ? `?storeId=${encodeURIComponent(storeId)}`
+          : "";
+        const res = await fetch(
+          `/api/public/shops/${encodeURIComponent(tenantSlug)}${query}`,
+        );
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          setStorefront(null);
+          setErrorMsg(
+            json.message ?? "Etalase toko tidak dapat dimuat saat ini.",
+          );
+          return;
+        }
+        const data = json.data as PublicStorefrontResponseDTO;
+        setStorefront(data);
+        setSelectedStoreId(data.activeStore.id);
+
+        // Set default fulfillment sesuai layanan aktif cabang
+        if (data.activeStore.onlineDeliveryEnabled) {
+          setFulfillmentType("DELIVERY");
+        } else if (data.activeStore.onlinePickupEnabled) {
+          setFulfillmentType("PICKUP");
+        }
+
+        // Muat keranjang tersimpan untuk cabang ini
+        try {
+          const saved = window.localStorage.getItem(
+            `grosirpos_cart_${data.tenant.slug}_${data.activeStore.id}`,
+          );
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) setCart(parsed);
+          } else {
+            setCart([]);
+          }
+        } catch {
+          setCart([]);
+        }
+      } catch {
+        setErrorMsg("Tidak dapat terhubung ke server. Periksa koneksi Anda.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [tenantSlug],
+  );
+
+  useEffect(() => {
+    loadStorefront();
+  }, [loadStorefront]);
+
+  // Simpan keranjang ke localStorage
+  useEffect(() => {
+    if (!storefront) return;
+    try {
+      window.localStorage.setItem(
+        `grosirpos_cart_${storefront.tenant.slug}_${storefront.activeStore.id}`,
+        JSON.stringify(cart),
+      );
+    } catch {
+      // Abaikan jika storage terbatas
+    }
+  }, [cart, storefront]);
+
+  // Tutup drawer dengan Escape
+  useEffect(() => {
+    if (!showCheckout && !showTrackLookup) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setShowCheckout(false);
+        setShowTrackLookup(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showCheckout, showTrackLookup]);
+
+  const productMap = useMemo(() => {
+    const map = new Map<string, PublicProductDTO>();
+    for (const p of storefront?.products ?? []) {
+      map.set(p.id, p);
+    }
+    return map;
+  }, [storefront]);
+
+  function getSelectedUnitId(product: PublicProductDTO): string {
+    const picked = selectedUnitByProduct[product.id];
+    if (picked && product.units.some((u) => u.id === picked)) return picked;
+    const def = product.units.find((u) => u.isDefaultSaleUnit);
+    return def?.id ?? product.units[0]?.id ?? "";
+  }
+
+  function updateCartQty(
+    product: PublicProductDTO,
+    unitId: string,
+    nextQty: number,
+  ) {
+    const key = `${product.id}::${unitId}`;
+    if (nextQty <= 0) {
+      setCart((prev) => prev.filter((item) => item.key !== key));
+      return;
+    }
+
+    const formatted = product.isWeighable
+      ? String(Number(nextQty.toFixed(3)))
+      : String(Math.max(1, Math.round(nextQty)));
+
+    setCart((prev) => {
+      const idx = prev.findIndex((i) => i.key === key);
+      if (idx === -1) {
+        return [
+          ...prev,
+          { key, productId: product.id, productUnitId: unitId, qty: formatted },
+        ];
+      }
+      const next = [...prev];
+      next[idx] = { ...next[idx], qty: formatted };
+      return next;
+    });
+  }
+
+  // Hitung rincian keranjang real-time dengan mesin harga grosir yang sama dengan POS
+  const computedCart = useMemo(() => {
+    if (!storefront) {
+      return {
+        lines: [] as Array<{
+          key: string;
+          product: PublicProductDTO;
+          unit: PublicProductDTO["units"][number];
+          qty: string;
+          regularPrice: string;
+          unitPrice: string;
+          appliedTierLabel: string | null;
+          lineTotal: string;
+          lineSavings: string;
+        }>,
+        totalItemsCount: 0,
+        subtotal: new Decimal(0),
+        wholesaleSavings: new Decimal(0),
+        deliveryFee: new Decimal(0),
+        isFreeDeliveryApplied: false,
+        amountToFreeDelivery: null as Decimal | null,
+        grandTotal: new Decimal(0),
+      };
+    }
+
+    const lines = [];
+    let subtotal = new Decimal(0);
+    let wholesaleSavings = new Decimal(0);
+
+    for (const c of cart) {
+      const product = productMap.get(c.productId);
+      if (!product) continue;
+      const unit = product.units.find((u) => u.id === c.productUnitId);
+      if (!unit) continue;
+
+      const qtyDec = new Decimal(c.qty || "0");
+      if (qtyDec.lte(0)) continue;
+
+      const resolved = resolveEffectiveUnitPrice({
+        unit: { id: unit.id, sellPrice: unit.sellPrice },
+        qty: qtyDec.toString(),
+        priceTiers: product.priceTiers.map((t) => ({
+          ...t,
+          productId: product.id,
+        })),
+        storeId: storefront.activeStore.id,
+      });
+
+      const regularPrice = new Decimal(unit.sellPrice);
+      const lineTotal = resolved.unitPrice
+        .mul(qtyDec)
+        .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+      const regularLine = regularPrice
+        .mul(qtyDec)
+        .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+      const lineSavings = Decimal.max(
+        new Decimal(0),
+        regularLine.minus(lineTotal),
+      );
+
+      subtotal = subtotal.plus(lineTotal);
+      wholesaleSavings = wholesaleSavings.plus(lineSavings);
+
+      lines.push({
+        key: c.key,
+        product,
+        unit,
+        qty: qtyDec.toString(),
+        regularPrice: regularPrice.toFixed(2),
+        unitPrice: resolved.unitPrice.toFixed(2),
+        appliedTierLabel: resolved.appliedTierLabel,
+        lineTotal: lineTotal.toFixed(2),
+        lineSavings: lineSavings.toFixed(2),
+      });
+    }
+
+    const deliveryCalc = computeOnlineDeliveryFee({
+      fulfillmentType,
+      subtotal: subtotal.toFixed(2),
+      baseDeliveryFee: storefront.activeStore.deliveryFee,
+      freeDeliveryMinAmount: storefront.activeStore.freeDeliveryMinAmount,
+    });
+
+    const grandTotal = subtotal.plus(deliveryCalc.deliveryFee).toDecimalPlaces(2);
+
+    return {
+      lines,
+      totalItemsCount: lines.length,
+      subtotal,
+      wholesaleSavings,
+      deliveryFee: deliveryCalc.deliveryFee,
+      isFreeDeliveryApplied: deliveryCalc.isFreeDeliveryApplied,
+      amountToFreeDelivery: deliveryCalc.amountToFreeDelivery,
+      grandTotal,
+    };
+  }, [cart, storefront, productMap, fulfillmentType]);
+
+  const filteredProducts = useMemo(() => {
+    if (!storefront) return [];
+    const q = search.trim().toLowerCase();
+    return storefront.products.filter((p) => {
+      if (selectedCategory !== "SEMUA" && p.category !== selectedCategory) {
+        return false;
+      }
+      if (onlyWholesale && p.priceTiers.length === 0) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
+      );
+    });
+  }, [storefront, search, selectedCategory, onlyWholesale]);
+
+  async function handleCheckoutSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!storefront || computedCart.lines.length === 0) return;
+
+    setSubmittingOrder(true);
+    setCheckoutError(null);
+    try {
+      const res = await fetch(
+        `/api/public/shops/${encodeURIComponent(storefront.tenant.slug)}/orders`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            storeId: storefront.activeStore.id,
+            fulfillmentType,
+            paymentMethod,
+            customerName,
+            customerPhone,
+            deliveryAddress:
+              fulfillmentType === "DELIVERY" ? deliveryAddress : "",
+            deliveryNotes,
+            items: computedCart.lines.map((line) => ({
+              productId: line.product.id,
+              productUnitId: line.unit.id,
+              qty: line.qty,
+            })),
+          }),
+        },
+      );
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setCheckoutError(
+          json.issues?.[0]?.message ??
+            json.message ??
+            "Pesanan gagal dikirim. Periksa kembali data Anda.",
+        );
+        return;
+      }
+
+      const order = json.data;
+      setCart([]);
+      setShowCheckout(false);
+      const tokenQuery = order.publicToken
+        ? `?t=${encodeURIComponent(order.publicToken)}`
+        : "";
+      router.push(
+        `/track/${encodeURIComponent(order.orderNumber)}${tokenQuery}`,
+      );
+    } catch {
+      setCheckoutError("Gagal terhubung ke server. Silakan coba lagi.");
+    } finally {
+      setSubmittingOrder(false);
+    }
+  }
+
+  function handleTrackLookupSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const cleaned = trackCodeInput.trim().toUpperCase();
+    if (!cleaned) return;
+    setShowTrackLookup(false);
+    router.push(`/track/${encodeURIComponent(cleaned)}`);
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-grosir-canvas px-4 py-12">
+        <div className="mx-auto max-w-6xl space-y-5">
+          <div className="skeleton-bar h-36 w-full rounded-2xl" />
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[1, 2, 3, 4].map((n) => (
+              <div key={n} className="skeleton-bar h-64 rounded-2xl" />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (errorMsg || !storefront) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-grosir-canvas px-4 py-12 text-ink">
+        <div className="w-full max-w-md rounded-2xl border border-canvas-border bg-white p-7 text-center shadow-sm">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-copper-tint text-copper-ink">
+            <Store className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h1 className="font-display mt-4 text-xl font-extrabold text-ink">
+            Etalase Belum Tersedia
+          </h1>
+          <p className="mt-2 text-sm text-ink-muted">
+            {errorMsg ?? "Toko yang Anda tuju tidak ditemukan."}
+          </p>
+          <Link
+            href="/"
+            className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-pine px-5 text-xs font-extrabold text-white transition hover:bg-pine-deep"
+          >
+            Kembali ke Beranda GrosirPOS
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const activeStore = storefront.activeStore;
+  const storeWaNormalized = normalizeWhatsappNumber(
+    activeStore.onlineWhatsapp ||
+      activeStore.phone ||
+      storefront.tenant.phone,
+  );
+  const minOrderDec = new Decimal(activeStore.minOrderAmount || "0");
+  const deliveryBelowMin =
+    fulfillmentType === "DELIVERY" && computedCart.subtotal.lt(minOrderDec);
+
+  return (
+    <div className="min-h-screen bg-grosir-canvas pb-28 text-ink">
+      <a href="#etalase-katalog" className="skip-link">
+        Lompat ke daftar produk
+      </a>
+
+      {/* Header Sticky Deep Pine */}
+      <header className="sticky top-0 z-30 border-b border-pine-deep bg-pine text-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2.5 px-3 py-2.5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-copper text-white shadow-xs">
+              <Store className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <div className="font-display truncate text-sm font-extrabold leading-tight text-white sm:text-base">
+                {storefront.tenant.name}
+              </div>
+              <div className="truncate text-[11px] font-semibold text-[#d8ede4]">
+                [{activeStore.code}] {activeStore.name}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {storefront.stores.length > 1 && (
+              <select
+                aria-label="Pilih cabang toko"
+                value={selectedStoreId}
+                onChange={(e) => loadStorefront(e.target.value)}
+                className="min-h-11 max-w-36 rounded-xl border border-white/20 bg-pine-deep px-2.5 text-xs font-bold text-white focus-visible:outline-white sm:max-w-none"
+              >
+                {storefront.stores.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    [{st.code}] {st.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowTrackLookup(true)}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white"
+            >
+              <Package className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Lacak Pesanan</span>
+            </button>
+
+            <AmbientMotionToggle variant="dark" compact />
+
+            <button
+              type="button"
+              onClick={() => setShowCheckout(true)}
+              className="relative hidden min-h-11 items-center gap-2 rounded-xl bg-copper px-4 text-xs font-extrabold text-white transition hover:bg-copper-hover focus-visible:outline-white md:inline-flex"
+            >
+              <ShoppingCart className="h-4 w-4" aria-hidden="true" />
+              <span>Keranjang</span>
+              {computedCart.totalItemsCount > 0 && (
+                <span className="rounded-md bg-white px-1.5 py-0.5 font-mono text-[11px] font-extrabold text-copper-ink">
+                  {computedCart.totalItemsCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Banner Editorial Toko */}
+      <section className="relative overflow-hidden border-b border-pine-deep bg-pine text-white">
+        <Image
+          src="/images/grosir-ledger-bg.jpg"
+          alt=""
+          width={1408}
+          height={768}
+          priority
+          sizes="100vw"
+          className="hero-art-drift pointer-events-none absolute inset-0 h-full w-full object-cover object-right opacity-35"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-linear-to-r from-[#0b3b2e]/96 via-[#0b3b2e]/88 to-[#0b3b2e]/70"
+        />
+
+        <div className="relative z-10 mx-auto flex max-w-6xl flex-col justify-between gap-4 px-4 py-6 sm:px-6 sm:py-8 lg:flex-row lg:items-end">
+          <div className="max-w-2xl">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold text-[#f3b699]">
+              <span>BELANJA ONLINE LANGSUNG DARI TOKO</span>
+              <span aria-hidden="true">·</span>
+              <span>STOK ASLI KASIR</span>
+            </div>
+            <h1 className="font-display mt-1.5 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+              {storefront.tenant.tagline ||
+                `Pesan kebutuhan harian & grosir dari ${storefront.tenant.name}`}
+            </h1>
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-semibold text-[#d8ede4]">
+              {(activeStore.address || storefront.tenant.address) && (
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin
+                    className="h-3.5 w-3.5 shrink-0 text-[#f3b699]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {activeStore.address || storefront.tenant.address}
+                  </span>
+                </span>
+              )}
+              {storefront.tenant.operatingHours && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock
+                    className="h-3.5 w-3.5 shrink-0 text-[#f3b699]"
+                    aria-hidden="true"
+                  />
+                  <span>{storefront.tenant.operatingHours}</span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {activeStore.onlineDeliveryEnabled && (
+              <div className="rounded-xl border border-white/15 bg-pine-deep/85 px-3.5 py-2 text-xs">
+                <div className="flex items-center gap-1.5 font-extrabold text-white">
+                  <Truck
+                    className="h-3.5 w-3.5 text-[#f3b699]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {Number(activeStore.deliveryFee) === 0
+                      ? "Gratis Ongkir Kurir Toko"
+                      : `Ongkir ${formatRupiah(activeStore.deliveryFee)}`}
+                  </span>
+                </div>
+                {activeStore.freeDeliveryMinAmount &&
+                  Number(activeStore.deliveryFee) > 0 && (
+                    <div className="mt-0.5 text-[11px] text-[#d8ede4]">
+                      Gratis ongkir belanja &ge;{" "}
+                      {formatRupiah(activeStore.freeDeliveryMinAmount)}
+                    </div>
+                  )}
+              </div>
+            )}
+
+            {activeStore.onlinePickupEnabled && (
+              <div className="rounded-xl border border-white/15 bg-pine-deep/85 px-3.5 py-2 text-xs font-extrabold text-white">
+                <span className="inline-flex items-center gap-1.5">
+                  <ShoppingBag
+                    className="h-3.5 w-3.5 text-[#f3b699]"
+                    aria-hidden="true"
+                  />
+                  <span>Bisa Ambil di Toko</span>
+                </span>
+              </div>
+            )}
+
+            {storeWaNormalized && (
+              <a
+                href={`https://wa.me/${storeWaNormalized}?text=${encodeURIComponent(`Halo ${storefront.tenant.name} (${activeStore.name}), saya ingin bertanya tentang produk di etalase online.`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-white px-3.5 text-xs font-extrabold text-pine transition hover:bg-canvas focus-visible:outline-white"
+              >
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                <span>Chat WA</span>
+              </a>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Filter Pencarian & Kategori */}
+      <main
+        id="etalase-katalog"
+        tabIndex={-1}
+        className="mx-auto max-w-6xl space-y-5 px-3 py-5 sm:px-6"
+      >
+        <div className="space-y-3 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-4">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-muted"
+              />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari beras, minyak goreng, mie instan, gula..."
+                className="min-h-11 w-full rounded-xl border border-canvas-border bg-[#faf7f2] pr-4 pl-10 text-sm text-ink placeholder:text-ink-muted focus:border-pine focus:bg-white"
+              />
+            </div>
+
+            <button
+              type="button"
+              aria-pressed={onlyWholesale}
+              onClick={() => setOnlyWholesale((prev) => !prev)}
+              className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
+                onlyWholesale
+                  ? "border-copper bg-copper text-white"
+                  : "border-canvas-border bg-white text-ink hover:border-pine"
+              }`}
+            >
+              <Tag className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Ada Harga Grosir</span>
+            </button>
+          </div>
+
+          {/* Chip Kategori Horizontal Scrollable */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {["SEMUA", ...storefront.categories].map((cat) => {
+              const active = selectedCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`min-h-10 shrink-0 rounded-xl px-3.5 text-xs font-bold transition ${
+                    active
+                      ? "bg-pine text-white"
+                      : "border border-canvas-border bg-[#faf7f2] text-ink hover:border-pine"
+                  }`}
+                >
+                  {cat === "SEMUA" ? "Semua Produk" : cat}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Grid Katalog Produk */}
+        {filteredProducts.length === 0 ? (
+          <div className="rounded-2xl border border-canvas-border bg-white p-10 text-center">
+            <Package
+              className="mx-auto h-10 w-10 text-ink-muted"
+              aria-hidden="true"
+            />
+            <h2 className="font-display mt-3 text-base font-extrabold text-ink">
+              Produk tidak ditemukan
+            </h2>
+            <p className="mt-1 text-xs text-ink-muted">
+              Coba kata kunci lain atau pilih kategori &ldquo;Semua Produk&rdquo;.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {filteredProducts.map((product) => {
+              const activeUnitId = getSelectedUnitId(product);
+              const activeUnit =
+                product.units.find((u) => u.id === activeUnitId) ??
+                product.units[0];
+              const cartKey = `${product.id}::${activeUnit.id}`;
+              const inCart = cart.find((c) => c.key === cartKey);
+              const cartQtyNum = Number(inCart?.qty ?? "0");
+
+              // Cek apakah unit terpilih punya tier grosir
+              const unitTiers = product.priceTiers.filter(
+                (t) => !t.productUnitId || t.productUnitId === activeUnit.id,
+              );
+              const lowestTier = unitTiers.reduce<
+                (typeof unitTiers)[number] | null
+              >((best, cur) => {
+                if (!best) return cur;
+                return Number(cur.price) < Number(best.price) ? cur : best;
+              }, null);
+
+              // Hitung stok maksimal dalam satuan terpilih
+              const availBase = new Decimal(product.availableQtyBase);
+              const factor = new Decimal(activeUnit.factorToBase);
+              const maxInUnit = product.isWeighable
+                ? availBase.div(factor).toDecimalPlaces(2, Decimal.ROUND_DOWN)
+                : availBase.div(factor).floor();
+              const canBuyUnit = maxInUnit.gt(0);
+
+              const liveResolved = resolveEffectiveUnitPrice({
+                unit: { id: activeUnit.id, sellPrice: activeUnit.sellPrice },
+                qty: cartQtyNum > 0 ? String(cartQtyNum) : "1",
+                priceTiers: product.priceTiers.map((t) => ({
+                  ...t,
+                  productId: product.id,
+                })),
+                storeId: activeStore.id,
+              });
+
+              return (
+                <article
+                  key={product.id}
+                  className="flex flex-col justify-between overflow-hidden rounded-2xl border border-canvas-border bg-white shadow-2xs transition hover:border-pine/50"
+                >
+                  <div>
+                    {/* Area Foto Produk */}
+                    <div className="relative aspect-4/3 w-full overflow-hidden border-b border-canvas-border bg-[#faf7f2]">
+                      {product.imageUrl ? (
+                        <Image
+                          src={product.imageUrl}
+                          alt={product.name}
+                          fill
+                          unoptimized
+                          sizes="(min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+                          className="object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full flex-col items-center justify-center bg-linear-to-br from-[#ebe5d8] to-[#f5f2eb] p-4 text-center">
+                          <span className="font-display text-3xl font-extrabold text-pine/80">
+                            {product.name.slice(0, 2).toUpperCase()}
+                          </span>
+                          <span className="mt-1 text-[11px] font-bold text-ink-muted">
+                            {product.category}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1">
+                        <span className="rounded-lg bg-white/95 px-2 py-0.5 text-[10px] font-extrabold text-ink shadow-2xs">
+                          {product.category}
+                        </span>
+                        {lowestTier && (
+                          <span className="rounded-lg bg-copper px-2 py-0.5 text-[10px] font-extrabold text-white shadow-2xs">
+                            Harga Grosir
+                          </span>
+                        )}
+                      </div>
+
+                      {!canBuyUnit && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-ink/55">
+                          <span className="rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-ink">
+                            Stok Habis
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Informasi Produk & Pilih Satuan */}
+                    <div className="p-4">
+                      <h2 className="line-clamp-2 min-h-10 text-sm font-extrabold leading-snug text-ink">
+                        {product.name}
+                      </h2>
+
+                      {/* Pemilih Satuan Multi-Unit */}
+                      {product.units.length > 1 && (
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {product.units.map((u) => {
+                            const picked = u.id === activeUnit.id;
+                            return (
+                              <button
+                                key={u.id}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedUnitByProduct((prev) => ({
+                                    ...prev,
+                                    [product.id]: u.id,
+                                  }))
+                                }
+                                className={`min-h-8 rounded-lg border px-2.5 text-[11px] font-bold transition ${
+                                  picked
+                                    ? "border-pine bg-pine text-white"
+                                    : "border-canvas-border bg-[#faf7f2] text-ink hover:border-pine"
+                                }`}
+                              >
+                                {u.unitName}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Harga & Info Grosir */}
+                      <div className="mt-3">
+                        <div className="flex items-baseline gap-2">
+                          <span className="font-display text-lg font-extrabold tabular-nums text-pine">
+                            {formatRupiah(liveResolved.unitPrice.toFixed(2))}
+                          </span>
+                          <span className="text-xs font-semibold text-ink-muted">
+                            / {activeUnit.unitName}
+                          </span>
+                        </div>
+
+                        {liveResolved.appliedTierLabel &&
+                          liveResolved.unitPrice.lt(
+                            new Decimal(activeUnit.sellPrice),
+                          ) && (
+                            <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
+                              <span className="text-ink-muted line-through">
+                                {formatRupiah(activeUnit.sellPrice)}
+                              </span>
+                              <span className="rounded bg-copper-tint px-1.5 py-0.5 font-extrabold text-copper-ink">
+                                {liveResolved.appliedTierLabel}
+                              </span>
+                            </div>
+                          )}
+
+                        {lowestTier && !liveResolved.appliedTierLabel && (
+                          <div className="mt-1.5 rounded-lg border border-[#e6cbbd] bg-copper-tint px-2.5 py-1 text-[11px] font-bold text-copper-ink">
+                            Beli &ge; {Number(lowestTier.minQty)}{" "}
+                            {activeUnit.unitName}:{" "}
+                            <span className="tabular-nums">
+                              {formatRupiah(lowestTier.price)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Aksi Keranjang */}
+                  <div className="border-t border-dashed border-[#dcd4c3] px-4 py-3">
+                    <div className="mb-2 flex items-center justify-between text-[11px] font-semibold text-ink-muted">
+                      <span>
+                        Tersedia:{" "}
+                        <strong className="tabular-nums text-ink">
+                          {maxInUnit.toString()} {activeUnit.unitName}
+                        </strong>
+                      </span>
+                      {Number(activeUnit.factorToBase) > 1 && (
+                        <span className="font-mono text-[10px]">
+                          1 {activeUnit.unitName} ={" "}
+                          {Number(activeUnit.factorToBase)} {product.baseUnit}
+                        </span>
+                      )}
+                    </div>
+
+                    {cartQtyNum > 0 ? (
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-pine bg-pine-tint p-1">
+                        <button
+                          type="button"
+                          aria-label={`Kurangi ${product.name}`}
+                          onClick={() =>
+                            updateCartQty(
+                              product,
+                              activeUnit.id,
+                              cartQtyNum - (product.isWeighable ? 0.5 : 1),
+                            )
+                          }
+                          className="flex h-10 w-10 items-center justify-center rounded-lg bg-white text-pine shadow-2xs transition hover:bg-canvas"
+                        >
+                          <Minus className="h-4 w-4" aria-hidden="true" />
+                        </button>
+
+                        {product.isWeighable ? (
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0.1"
+                            max={maxInUnit.toNumber()}
+                            aria-label={`Jumlah ${product.name}`}
+                            value={inCart?.qty ?? ""}
+                            onChange={(e) => {
+                              const parsed = Number(e.target.value);
+                              if (!Number.isNaN(parsed)) {
+                                updateCartQty(
+                                  product,
+                                  activeUnit.id,
+                                  Math.min(maxInUnit.toNumber(), parsed),
+                                );
+                              }
+                            }}
+                            className="w-16 rounded-lg bg-white py-1.5 text-center font-mono text-sm font-extrabold text-ink"
+                          />
+                        ) : (
+                          <span className="font-mono text-sm font-extrabold tabular-nums text-pine">
+                            {cartQtyNum} {activeUnit.unitName}
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          aria-label={`Tambah ${product.name}`}
+                          disabled={cartQtyNum >= maxInUnit.toNumber()}
+                          onClick={() =>
+                            updateCartQty(
+                              product,
+                              activeUnit.id,
+                              Math.min(
+                                maxInUnit.toNumber(),
+                                cartQtyNum + (product.isWeighable ? 0.5 : 1),
+                              ),
+                            )
+                          }
+                          className="flex h-10 w-10 items-center justify-center rounded-lg bg-pine text-white transition hover:bg-pine-deep disabled:opacity-40"
+                        >
+                          <Plus className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!canBuyUnit}
+                        onClick={() =>
+                          updateCartQty(
+                            product,
+                            activeUnit.id,
+                            product.isWeighable
+                              ? Math.min(1, maxInUnit.toNumber())
+                              : 1,
+                          )
+                        }
+                        className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-copper px-4 text-xs font-extrabold text-white transition hover:bg-copper-hover active:scale-[0.99] disabled:bg-surface-muted disabled:text-ink-muted"
+                      >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        <span>
+                          {canBuyUnit ? "Tambah ke Keranjang" : "Stok Habis"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {/* Bar Keranjang Mengambang Bawah (Mobile & Desktop) */}
+      {computedCart.totalItemsCount > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-canvas-border bg-[#faf7f2] px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(22,27,24,0.12)]">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-ink-muted">
+                <span>{computedCart.totalItemsCount} item di keranjang</span>
+                {computedCart.wholesaleSavings.gt(0) && (
+                  <span className="rounded bg-copper-tint px-1.5 py-0.5 text-[11px] font-extrabold text-copper-ink">
+                    Hemat {formatRupiah(computedCart.wholesaleSavings.toFixed(0))}
+                  </span>
+                )}
+              </div>
+              <div className="font-display text-lg font-extrabold tabular-nums text-pine">
+                {formatRupiah(computedCart.subtotal.toFixed(0))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCheckoutError(null);
+                setShowCheckout(true);
+              }}
+              className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-xl bg-copper px-5 text-sm font-extrabold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99]"
+            >
+              <ShoppingCart className="h-4 w-4" aria-hidden="true" />
+              <span>Lanjut Pesan</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Checkout Ringkas */}
+      {showCheckout && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="checkout-modal-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#161b18]/65 sm:items-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowCheckout(false);
+          }}
+        >
+          <div className="ledger-enter flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-canvas-border bg-white shadow-2xl sm:rounded-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-canvas-border bg-pine px-5 py-4 text-white">
+              <div>
+                <h2
+                  id="checkout-modal-title"
+                  className="font-display text-base font-extrabold text-white"
+                >
+                  Konfirmasi Pesanan ({activeStore.name})
+                </h2>
+                <p className="text-xs text-[#d8ede4]">
+                  {storefront.tenant.name} · Harga grosir otomatis aktif
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup keranjang"
+                onClick={() => setShowCheckout(false)}
+                className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/12 text-white hover:bg-white/20 focus-visible:outline-white"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleCheckoutSubmit}
+              className="flex-1 space-y-5 overflow-y-auto p-5"
+            >
+              {checkoutError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs font-bold text-red-700"
+                >
+                  <AlertCircle
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>{checkoutError}</span>
+                </div>
+              )}
+
+              {/* Daftar Item Keranjang */}
+              {computedCart.lines.length === 0 ? (
+                <div className="rounded-xl border border-canvas-border bg-[#faf7f2] p-6 text-center text-xs font-semibold text-ink-muted">
+                  Keranjang belanja masih kosong.
+                </div>
+              ) : (
+                <div className="divide-y divide-dashed divide-[#dcd4c3] rounded-xl border border-canvas-border bg-[#faf7f2] px-4">
+                  {computedCart.lines.map((line) => (
+                    <div
+                      key={line.key}
+                      className="flex items-start justify-between gap-3 py-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-ink">
+                          {line.product.name}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                          <span>
+                            {line.qty} {line.unit.unitName} ×{" "}
+                            <strong className="text-pine">
+                              {formatRupiah(line.unitPrice)}
+                            </strong>
+                          </span>
+                          {line.appliedTierLabel && (
+                            <span className="rounded bg-copper-tint px-1.5 py-0.5 font-extrabold text-copper-ink">
+                              {line.appliedTierLabel}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="text-xs font-extrabold tabular-nums text-ink">
+                          {formatRupiah(line.lineTotal)}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Hapus ${line.product.name}`}
+                          onClick={() =>
+                            updateCartQty(line.product, line.unit.id, 0)
+                          }
+                          className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted hover:bg-red-50 hover:text-red-700"
+                        >
+                          <X className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Pilihan Layanan: Antar Kurir vs Ambil di Toko */}
+              <div className="space-y-2">
+                <div className="text-xs font-extrabold text-ink">
+                  1. Pilih Layanan Pengambilan
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {activeStore.onlineDeliveryEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => setFulfillmentType("DELIVERY")}
+                      className={`flex min-h-14 items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                        fulfillmentType === "DELIVERY"
+                          ? "border-pine bg-pine-tint"
+                          : "border-canvas-border bg-white hover:border-pine/50"
+                      }`}
+                    >
+                      <Truck
+                        className="mt-0.5 h-4 w-4 shrink-0 text-pine"
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <div className="text-xs font-extrabold text-ink">
+                          Antar Kurir Toko
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-ink-muted">
+                          {Number(activeStore.deliveryFee) === 0
+                            ? "Gratis ongkir"
+                            : `Ongkir ${formatRupiah(activeStore.deliveryFee)}`}
+                        </div>
+                      </div>
+                    </button>
+                  )}
+
+                  {activeStore.onlinePickupEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => setFulfillmentType("PICKUP")}
+                      className={`flex min-h-14 items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                        fulfillmentType === "PICKUP"
+                          ? "border-pine bg-pine-tint"
+                          : "border-canvas-border bg-white hover:border-pine/50"
+                      }`}
+                    >
+                      <ShoppingBag
+                        className="mt-0.5 h-4 w-4 shrink-0 text-pine"
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <div className="text-xs font-extrabold text-ink">
+                          Ambil di Toko (Pickup)
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-ink-muted">
+                          Tanpa ongkir · Siap diambil di kasir
+                        </div>
+                      </div>
+                    </button>
+                  )}
+                </div>
+
+                {fulfillmentType === "DELIVERY" &&
+                  computedCart.amountToFreeDelivery &&
+                  computedCart.amountToFreeDelivery.gt(0) && (
+                    <div className="rounded-xl border border-[#e6cbbd] bg-copper-tint px-3.5 py-2 text-xs font-bold text-copper-ink">
+                      Tambah belanja{" "}
+                      {formatRupiah(
+                        computedCart.amountToFreeDelivery.toFixed(0),
+                      )}{" "}
+                      lagi untuk Gratis Ongkir!
+                    </div>
+                  )}
+
+                {fulfillmentType === "DELIVERY" &&
+                  computedCart.isFreeDeliveryApplied && (
+                    <div className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-pine-tint px-3.5 py-2 text-xs font-bold text-pine">
+                      <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>Gratis ongkir berlaku untuk pesanan ini.</span>
+                    </div>
+                  )}
+
+                {deliveryBelowMin && (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900">
+                    Minimal belanja untuk Antar Kurir adalah{" "}
+                    {formatRupiah(minOrderDec.toFixed(0))}.
+                  </div>
+                )}
+              </div>
+
+              {/* Data Pemesan */}
+              <div className="space-y-3">
+                <div className="text-xs font-extrabold text-ink">
+                  2. Data Pemesan &amp; Pengiriman
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="o2o-cust-name"
+                      className="mb-1 block text-xs font-bold text-ink-muted"
+                    >
+                      Nama Lengkap / Warung *
+                    </label>
+                    <input
+                      id="o2o-cust-name"
+                      type="text"
+                      required
+                      minLength={2}
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder="Contoh: Ibu Siti / Warung Barokah"
+                      className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3.5 text-sm text-ink focus:border-pine"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="o2o-cust-phone"
+                      className="mb-1 block text-xs font-bold text-ink-muted"
+                    >
+                      Nomor WhatsApp Aktif *
+                    </label>
+                    <input
+                      id="o2o-cust-phone"
+                      type="tel"
+                      required
+                      minLength={8}
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      placeholder="0812xxxxxxxx"
+                      className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3.5 text-sm text-ink focus:border-pine"
+                    />
+                  </div>
+                </div>
+
+                {fulfillmentType === "DELIVERY" && (
+                  <div>
+                    <label
+                      htmlFor="o2o-cust-addr"
+                      className="mb-1 block text-xs font-bold text-ink-muted"
+                    >
+                      Alamat Lengkap Pengiriman *
+                    </label>
+                    <textarea
+                      id="o2o-cust-addr"
+                      rows={2}
+                      required
+                      minLength={6}
+                      value={deliveryAddress}
+                      onChange={(e) => setDeliveryAddress(e.target.value)}
+                      placeholder="Jalan, nomor rumah/warung, RT/RW, dan patokan terdekat"
+                      className="w-full rounded-xl border border-canvas-border bg-white px-3.5 py-2.5 text-sm text-ink focus:border-pine"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="o2o-cust-notes"
+                    className="mb-1 block text-xs font-bold text-ink-muted"
+                  >
+                    Catatan Tambahan (Opsional)
+                  </label>
+                  <input
+                    id="o2o-cust-notes"
+                    type="text"
+                    value={deliveryNotes}
+                    onChange={(e) => setDeliveryNotes(e.target.value)}
+                    placeholder="Contoh: Bawa kembalian Rp 100.000 / antar sore"
+                    className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3.5 text-sm text-ink focus:border-pine"
+                  />
+                </div>
+              </div>
+
+              {/* Metode Pembayaran */}
+              <div className="space-y-2.5">
+                <div className="text-xs font-extrabold text-ink">
+                  3. Metode Pembayaran
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      {
+                        value: "CASH",
+                        label:
+                          fulfillmentType === "DELIVERY"
+                            ? "COD (Tunai)"
+                            : "Bayar di Toko",
+                      },
+                      { value: "QRIS", label: "QRIS Toko" },
+                      { value: "TRANSFER", label: "Transfer" },
+                    ] as const
+                  ).map((pm) => (
+                    <button
+                      key={pm.value}
+                      type="button"
+                      onClick={() => setPaymentMethod(pm.value)}
+                      className={`min-h-11 rounded-xl border px-2.5 text-xs font-extrabold transition ${
+                        paymentMethod === pm.value
+                          ? "border-pine bg-pine text-white"
+                          : "border-canvas-border bg-white text-ink hover:border-pine"
+                      }`}
+                    >
+                      {pm.label}
+                    </button>
+                  ))}
+                </div>
+
+                {paymentMethod !== "CASH" && activeStore.onlinePaymentNotes && (
+                  <div className="rounded-xl border border-canvas-border bg-[#faf7f2] p-3 text-xs text-ink">
+                    <div className="font-extrabold text-pine">
+                      Instruksi Pembayaran Toko:
+                    </div>
+                    <p className="mt-1 whitespace-pre-line text-ink-muted">
+                      {activeStore.onlinePaymentNotes}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Ringkasan Total Deep Pine */}
+              <div className="rounded-2xl bg-pine p-4 text-white">
+                <div className="space-y-1.5 text-xs text-[#d8ede4]">
+                  <div className="flex justify-between">
+                    <span>Subtotal Belanja</span>
+                    <strong className="tabular-nums text-white">
+                      {formatRupiah(computedCart.subtotal.toFixed(0))}
+                    </strong>
+                  </div>
+                  {computedCart.wholesaleSavings.gt(0) && (
+                    <div className="flex justify-between">
+                      <span>Hemat Harga Grosir</span>
+                      <strong className="tabular-nums text-[#f3b699]">
+                        -{formatRupiah(computedCart.wholesaleSavings.toFixed(0))}
+                      </strong>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span>Ongkos Kirim</span>
+                    <strong className="tabular-nums text-white">
+                      {computedCart.deliveryFee.eq(0)
+                        ? "Gratis"
+                        : formatRupiah(computedCart.deliveryFee.toFixed(0))}
+                    </strong>
+                  </div>
+                </div>
+                <div className="mt-3 flex items-baseline justify-between border-t border-dashed border-white/20 pt-3">
+                  <span className="text-xs font-bold text-[#d8ede4]">
+                    Total Pembayaran
+                  </span>
+                  <span className="font-display text-2xl font-extrabold tabular-nums text-white">
+                    {formatRupiah(computedCart.grandTotal.toFixed(0))}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={
+                  submittingOrder ||
+                  computedCart.lines.length === 0 ||
+                  deliveryBelowMin
+                }
+                className="min-h-12 w-full rounded-xl bg-copper px-5 text-sm font-extrabold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] disabled:bg-surface-muted disabled:text-ink-muted"
+              >
+                {submittingOrder
+                  ? "Mengirim Pesanan ke Toko..."
+                  : "Kirim Pesanan Sekarang"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Cari Kode Lacak Pesanan */}
+      {showTrackLookup && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="track-lookup-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#161b18]/65 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowTrackLookup(false);
+          }}
+        >
+          <div className="ledger-enter w-full max-w-md rounded-2xl border border-canvas-border bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                id="track-lookup-title"
+                className="font-display text-base font-extrabold text-ink"
+              >
+                Lacak Status Pesanan
+              </h2>
+              <button
+                type="button"
+                aria-label="Tutup"
+                onClick={() => setShowTrackLookup(false)}
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-muted"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-ink-muted">
+              Masukkan nomor pesanan Anda (contoh: ORD-PST-261201-7K3M).
+            </p>
+            <form onSubmit={handleTrackLookupSubmit} className="mt-4 space-y-3">
+              <input
+                type="text"
+                required
+                value={trackCodeInput}
+                onChange={(e) =>
+                  setTrackCodeInput(e.target.value.toUpperCase())
+                }
+                placeholder="ORD-..."
+                className="min-h-11 w-full rounded-xl border border-canvas-border bg-[#faf7f2] px-3.5 font-mono text-sm font-bold text-ink focus:border-pine focus:bg-white"
+              />
+              <button
+                type="submit"
+                className="min-h-11 w-full rounded-xl bg-pine px-4 text-xs font-extrabold text-white transition hover:bg-pine-deep"
+              >
+                Cek Status Pesanan
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

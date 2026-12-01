@@ -113,6 +113,12 @@ Sebelum melanjutkan pengembangan ke fase berikutnya, patuhi keputusan yang telah
 * **Transfer Stok Antar Cabang Atomik** (`POST /api/inventory/transfer`, khusus `OWNER`/`ADMIN`) dengan *Optimistic Locking* di cabang asal & tujuan, pencatatan 2 baris ledger (`TRANSFER_OUT` & `TRANSFER_IN`), `SyncChange` kedua cabang, Audit Log `STOCK_TRANSFERRED`, dan modal UI transfer di `/products`.
 * **Script Demo Seeder Terisolasi (`npm run db:seed:demo` / `scripts/seed-demo.ts`)**: menyiapkan tenant demo terpisah (`agen-berkah-demo`) lengkap dengan 2 cabang, 3 akun peran, 8 produk sembako multi-satuan & tier grosir, 5 pelanggan warung, shift kasir, transfer stok, dan histori 7 hari penjualan tanpa menyentuh data toko asli.
 
+### ✅ Fase O2O-A — Etalase Belanja Online (`/shop/[tenantSlug]`), Lacak Pesanan & Dashboard Pesanan (`/orders`)
+* **Skema & Migrasi O2O (`20261201133000_add_o2o_storefront_and_orders`)**: penambahan `Product.imageUrl`, `Product.isOnlineVisible`, pengaturan O2O per cabang pada `Store` (`isOnlineEnabled`, `onlineDeliveryEnabled`, `onlinePickupEnabled`, `deliveryFee`, `minOrderAmount`, `freeDeliveryMinAmount`, `onlineWhatsapp`, `onlinePaymentNotes`), `Sale.channel` (`POS` / `ONLINE`) + `Sale.onlineOrderId`, serta tabel `OnlineOrder` dan `OnlineOrderItem`.
+* **Upload Foto Produk & Pengaturan Cabang**: endpoint upload `POST /api/uploads/product-image` (validasi magic bytes JPG/PNG/WEBP maks. 2 MB) + penayangan `GET /api/uploads/products/[tenantId]/[filename]`, dukungan tempel URL gambar, toggle visibilitas online di `/products`, dan saklar etalase online + salin link di `/settings`.
+* **Etalase Belanja Publik & Lacak Pesanan**: halaman *mobile-first* `/shop/[tenantSlug]` (pilihan cabang, multi-satuan, harga grosir bertingkat otomatis, stok tersedia `qtyOnHand - reservedQty`, checkout Delivery/Pickup, COD/QRIS/Transfer, integrasi WhatsApp) dan `/track/[orderNumber]` (pelacakan progres status dengan perlindungan privasi berbasis token).
+* **Dashboard Pesanan Online (`/orders`) & Badge Notifikasi**: kelola alur `NEW -> CONFIRMED` (tahan stok atomik di `StockBalance.reservedQty`) `-> PREPARING -> OUT_FOR_DELIVERY / READY_FOR_PICKUP -> COMPLETED` (konversi atomik ke `Sale`, potong stok asli, kaitkan/buat `Customer`, masuk Shift Kasir aktif atau terminal virtual `ONLINE-WEB`, cetak slip 80mm, serta badge pesanan baru di `WorkspaceShell`).
+
 ---
 
 ## 4. Struktur Direktori Proyek

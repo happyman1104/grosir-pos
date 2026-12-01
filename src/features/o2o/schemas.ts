@@ -1,0 +1,161 @@
+import { z } from "zod";
+import {
+  FULFILLMENT_TYPES,
+  ONLINE_ORDER_STATUSES,
+  ONLINE_PAYMENT_STATUSES,
+  PAYMENT_METHODS,
+} from "@/types/enums";
+
+const decimalStringSchema = z
+  .union([z.string(), z.number()])
+  .transform((val) => String(val).trim())
+  .refine((val) => /^\d+(\.\d{1,3})?$/.test(val) && Number(val) > 0, {
+    message: "Jumlah barang harus angka positif (maks. 3 angka desimal).",
+  });
+
+const nonNegativeMoneySchema = z
+  .union([z.string(), z.number()])
+  .transform((val) => String(val).trim())
+  .refine((val) => /^\d+(\.\d{1,2})?$/.test(val) && Number(val) >= 0, {
+    message: "Nominal harus angka >= 0 (maks. 2 angka desimal).",
+  });
+
+export const publicCheckoutItemSchema = z.object({
+  productId: z.string().uuid("ID produk tidak valid."),
+  productUnitId: z.string().uuid("ID satuan produk tidak valid."),
+  qty: decimalStringSchema,
+});
+
+export const publicCheckoutSchema = z
+  .object({
+    storeId: z.string().uuid("Cabang tujuan wajib dipilih."),
+    fulfillmentType: z.enum(FULFILLMENT_TYPES),
+    paymentMethod: z.enum(PAYMENT_METHODS),
+    customerName: z
+      .string()
+      .trim()
+      .min(2, "Nama pemesan minimal 2 karakter.")
+      .max(150, "Nama pemesan maksimal 150 karakter."),
+    customerPhone: z
+      .string()
+      .trim()
+      .min(8, "Nomor WhatsApp minimal 8 digit.")
+      .max(30, "Nomor WhatsApp maksimal 30 karakter.")
+      .refine((v) => /^[0-9+\-\s()]+$/.test(v), {
+        message: "Format nomor WhatsApp tidak valid.",
+      }),
+    deliveryAddress: z
+      .string()
+      .trim()
+      .max(600, "Alamat pengiriman maksimal 600 karakter.")
+      .optional()
+      .or(z.literal("")),
+    deliveryNotes: z
+      .string()
+      .trim()
+      .max(400, "Catatan pesanan maksimal 400 karakter.")
+      .optional()
+      .or(z.literal("")),
+    items: z
+      .array(publicCheckoutItemSchema)
+      .min(1, "Keranjang belanja masih kosong.")
+      .max(80, "Maksimal 80 item per pesanan online."),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.fulfillmentType === "DELIVERY" &&
+      (!data.deliveryAddress || data.deliveryAddress.trim().length < 6)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["deliveryAddress"],
+        message:
+          "Alamat lengkap wajib diisi (minimal 6 karakter) untuk layanan Antar Kurir.",
+      });
+    }
+  });
+
+export const updateOrderStatusSchema = z.object({
+  nextStatus: z.enum([
+    "CONFIRMED",
+    "PREPARING",
+    "OUT_FOR_DELIVERY",
+    "READY_FOR_PICKUP",
+  ]),
+  paymentStatus: z.enum(ONLINE_PAYMENT_STATUSES).optional(),
+  paymentReference: z
+    .string()
+    .trim()
+    .max(120, "Referensi pembayaran maksimal 120 karakter.")
+    .optional()
+    .or(z.literal("")),
+});
+
+export const completeOnlineOrderSchema = z.object({
+  paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+  paymentReference: z
+    .string()
+    .trim()
+    .max(120, "Referensi pembayaran maksimal 120 karakter.")
+    .optional()
+    .or(z.literal("")),
+  notes: z
+    .string()
+    .trim()
+    .max(300, "Catatan penyelesaian maksimal 300 karakter.")
+    .optional()
+    .or(z.literal("")),
+});
+
+export const cancelOnlineOrderSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(3, "Alasan pembatalan minimal 3 karakter.")
+    .max(300, "Alasan pembatalan maksimal 300 karakter."),
+});
+
+export const listOnlineOrdersQuerySchema = z.object({
+  status: z.enum([...ONLINE_ORDER_STATUSES, "ALL"] as const).optional(),
+  search: z.string().trim().max(120).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+export const storeOnlineConfigSchema = z
+  .object({
+    isOnlineEnabled: z.boolean().optional(),
+    onlineDeliveryEnabled: z.boolean().optional(),
+    onlinePickupEnabled: z.boolean().optional(),
+    deliveryFee: nonNegativeMoneySchema.optional(),
+    minOrderAmount: nonNegativeMoneySchema.optional(),
+    freeDeliveryMinAmount: z
+      .union([nonNegativeMoneySchema, z.literal(""), z.null()])
+      .optional(),
+    onlineWhatsapp: z.string().trim().max(30).optional().or(z.literal("")),
+    onlinePaymentNotes: z
+      .string()
+      .trim()
+      .max(600)
+      .optional()
+      .or(z.literal("")),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.isOnlineEnabled &&
+      data.onlineDeliveryEnabled === false &&
+      data.onlinePickupEnabled === false
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["onlineDeliveryEnabled"],
+        message:
+          "Aktifkan minimal satu layanan (Antar Kurir atau Ambil di Toko) saat etalase online aktif.",
+      });
+    }
+  });
+
+export type PublicCheckoutInput = z.infer<typeof publicCheckoutSchema>;
+export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
+export type CompleteOnlineOrderInput = z.infer<typeof completeOnlineOrderSchema>;
+export type CancelOnlineOrderInput = z.infer<typeof cancelOnlineOrderSchema>;
+export type StoreOnlineConfigInput = z.infer<typeof storeOnlineConfigSchema>;

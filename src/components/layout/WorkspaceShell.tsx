@@ -15,6 +15,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  ShoppingBag,
   ShoppingCart,
   Store,
   User,
@@ -62,6 +63,13 @@ const NAV_ITEMS: NavItem[] = [
     managerOnly: false,
     group: "ops",
     highlight: true,
+  },
+  {
+    href: "/orders",
+    label: "Pesanan Online",
+    icon: ShoppingBag,
+    managerOnly: false,
+    group: "ops",
   },
   {
     href: "/shifts",
@@ -126,6 +134,31 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [newOnlineOrderCount, setNewOnlineOrderCount] = useState(0);
+
+  // Polling ringan jumlah pesanan online baru (O2O) agar kasir & owner langsung tahu
+  useEffect(() => {
+    let active = true;
+    async function pollNewOrders() {
+      if (typeof document !== "undefined" && document.hidden) return;
+      try {
+        const res = await fetch("/api/orders?summaryOnly=true");
+        if (!res.ok) return;
+        const json = await res.json();
+        if (active && json.success) {
+          setNewOnlineOrderCount(Number(json.data?.newCount ?? 0));
+        }
+      } catch {
+        // Abaikan saat sedang offline
+      }
+    }
+    pollNewOrders();
+    const timer = window.setInterval(pollNewOrders, 30000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [auth.store.id]);
 
   // Otomatis ringkas sidebar saat membuka /pos agar ruang katalog & keranjang maksimal,
   // dan perluas kembali pada halaman manajemen lainnya.
@@ -259,7 +292,24 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                 : "text-[#a9d5c4] group-hover:text-white"
           }`}
         />
-        {!isCompact && <span className="truncate">{item.label}</span>}
+        {!isCompact && (
+          <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+            <span className="truncate">{item.label}</span>
+            {item.href === "/orders" && newOnlineOrderCount > 0 && (
+              <span className="shrink-0 rounded-md bg-copper px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white">
+                {newOnlineOrderCount}
+              </span>
+            )}
+          </span>
+        )}
+        {isCompact && item.href === "/orders" && newOnlineOrderCount > 0 && (
+          <span
+            aria-label={`${newOnlineOrderCount} pesanan online baru`}
+            className="absolute top-1.5 right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-copper px-1 font-mono text-[9px] font-extrabold text-white"
+          >
+            {newOnlineOrderCount}
+          </span>
+        )}
       </Link>
     );
   }
@@ -455,8 +505,20 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
               </button>
             </div>
 
-            {/* Kanan: Search Mobile, Cabang, Terminal, Akun & Keluar */}
+            {/* Kanan: Search Mobile, Badge Pesanan Baru, Cabang, Terminal, Akun & Keluar */}
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              {newOnlineOrderCount > 0 && (
+                <Link
+                  href="/orders"
+                  title={`${newOnlineOrderCount} pesanan online baru menunggu konfirmasi`}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-copper px-2.5 text-xs font-extrabold text-white transition hover:bg-copper-hover sm:px-3"
+                >
+                  <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="font-mono">{newOnlineOrderCount}</span>
+                  <span className="hidden xl:inline">Pesanan Baru</span>
+                </Link>
+              )}
+
               <button
                 type="button"
                 onClick={() => setShowCommandPalette(true)}

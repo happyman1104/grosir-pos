@@ -1,0 +1,142 @@
+import type {
+  BusinessType,
+  FulfillmentType,
+  OnlineOrderStatus,
+  OnlinePaymentStatus,
+  PaymentMethod,
+} from "@/types/enums";
+
+export interface PublicStoreOptionDTO {
+  id: string;
+  code: string;
+  name: string;
+  phone: string | null;
+  address: string | null;
+  isMain: boolean;
+  isOnlineEnabled: boolean;
+  onlineDeliveryEnabled: boolean;
+  onlinePickupEnabled: boolean;
+  deliveryFee: string;
+  minOrderAmount: string;
+  freeDeliveryMinAmount: string | null;
+  onlineWhatsapp: string | null;
+  onlinePaymentNotes: string | null;
+}
+
+export interface PublicProductUnitDTO {
+  id: string;
+  unitName: string;
+  factorToBase: string;
+  sellPrice: string;
+  isBaseUnit: boolean;
+  isDefaultSaleUnit: boolean;
+}
+
+export interface PublicProductPriceTierDTO {
+  id: string;
+  productUnitId: string | null;
+  storeId: string | null;
+  minQty: string;
+  maxQty: string | null;
+  price: string;
+  tierLabel: string | null;
+  isActive: boolean;
+}
+
+export interface PublicProductDTO {
+  id: string;
+  sku: string;
+  name: string;
+  category: string;
+  description: string | null;
+  imageUrl: string | null;
+  baseUnit: string;
+  isWeighable: boolean;
+  availableQtyBase: string;
+  inStock: boolean;
+  units: PublicProductUnitDTO[];
+  priceTiers: PublicProductPriceTierDTO[];
+}
+
+export interface PublicStorefrontResponseDTO {
+  tenant: {
+    id: string;
+    name: string;
+    slug: string;
+    businessType: BusinessType;
+    tagline: string | null;
+    city: string | null;
+    address: string | null;
+    phone: string | null;
+    operatingHours: string | null;
+  };
+  stores: PublicStoreOptionDTO[];
+  activeStore: PublicStoreOptionDTO;
+  categories: string[];
+  products: PublicProductDTO[];
+}
+
+export interface OnlineOrderItemDTO {
+  id: string;
+  productId: string;
+  productUnitId: string | null;
+  productName: string;
+  sku: string;
+  unitName: string;
+  factorToBase: string;
+  qty: string;
+  qtyBase: string;
+  regularUnitPrice: string;
+  unitPrice: string;
+  appliedTierLabel: string | null;
+  lineTotal: string;
+}
+
+export interface OnlineOrderDTO {
+  id: string;
+  orderNumber: string;
+  publicToken?: string;
+  status: OnlineOrderStatus;
+  fulfillmentType: FulfillmentType;
+  paymentMethod: PaymentMethod;
+  paymentStatus: OnlinePaymentStatus;
+  paymentReference: string | null;
+  storeId: string;
+  storeCode: string;
+  storeName: string;
+  storeAddress: string | null;
+  storeWhatsapp: string | null;
+  storePaymentNotes: string | null;
+  tenantName: string;
+  tenantSlug: string;
+  customerId: string | null;
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress: string | null;
+  deliveryNotes: string | null;
+  subtotal: string;
+  wholesaleSavings: string;
+  deliveryFee: string;
+  grandTotal: string;
+  stockReserved: boolean;
+  cancelReason: string | null;
+  handledByName: string | null;
+  linkedSaleId: string | null;
+  linkedReceiptNumber: string | null;
+  createdAt: string;
+  createdAtJakarta: string;
+  confirmedAtJakarta: string | null;
+  preparedAtJakarta: string | null;
+  dispatchedAtJakarta: string | null;
+  completedAtJakarta: string | null;
+  cancelledAtJakarta: string | null;
+  items: OnlineOrderItemDTO[];
+}
+
+export interface OnlineOrderListStatsDTO {
+  newCount: number;
+  inProgressCount: number;
+  readyOrDeliveryCount: number;
+  completedCount: number;
+  cancelledCount: number;
+}

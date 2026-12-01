@@ -29,6 +29,14 @@ export interface StoreManagementDTO {
   address: string | null;
   isMain: boolean;
   isActive: boolean;
+  isOnlineEnabled: boolean;
+  onlineDeliveryEnabled: boolean;
+  onlinePickupEnabled: boolean;
+  deliveryFee: string;
+  minOrderAmount: string;
+  freeDeliveryMinAmount: string | null;
+  onlineWhatsapp: string | null;
+  onlinePaymentNotes: string | null;
   deviceCount: number;
   staffCount: number;
   createdAt: string;
