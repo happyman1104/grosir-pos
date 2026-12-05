@@ -38,8 +38,14 @@ export interface OfflineSaleQueueItem {
   previewSale: SaleDTO;
 }
 
-export function buildScopeKey(tenantId: string, storeId: string): string {
-  return `${tenantId}:${storeId}`;
+export function buildScopeKey(
+  tenantId: string,
+  storeId: string,
+  userId?: string,
+): string {
+  return userId
+    ? `${tenantId}:${storeId}:${userId}`
+    : `${tenantId}:${storeId}`;
 }
 
 /**
@@ -178,14 +184,58 @@ function runTx<T>(
   return openOfflineDb().then(
     (db) =>
       new Promise<T>((resolve, reject) => {
-        const tx = db.transaction(storeName, mode);
+        let result: T;
+        let settled = false;
+        const finishReject = (err: unknown) => {
+          if (settled) return;
+          settled = true;
+          db.close();
+          reject(
+            err instanceof Error
+              ? err
+              : new Error("Transaksi IndexedDB gagal."),
+          );
+        };
+
+        let tx: IDBTransaction;
+        try {
+          tx = db.transaction(storeName, mode);
+        } catch (err) {
+          finishReject(err);
+          return;
+        }
+
         const store = tx.objectStore(storeName);
-        const req = executor(store);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () =>
-          reject(req.error ?? new Error("Transaksi IndexedDB gagal."));
-        tx.oncomplete = () => db.close();
-        tx.onerror = () => db.close();
+        let req: IDBRequest<T>;
+        try {
+          req = executor(store);
+        } catch (err) {
+          finishReject(err);
+          return;
+        }
+
+        req.onsuccess = () => {
+          result = req.result;
+        };
+        req.onerror = () => {
+          finishReject(req.error ?? new Error("Transaksi IndexedDB gagal."));
+        };
+        tx.oncomplete = () => {
+          if (settled) return;
+          settled = true;
+          db.close();
+          resolve(result);
+        };
+        tx.onerror = () => {
+          finishReject(
+            tx.error ?? req.error ?? new Error("Transaksi IndexedDB gagal."),
+          );
+        };
+        tx.onabort = () => {
+          finishReject(
+            tx.error ?? new Error("Transaksi IndexedDB dibatalkan."),
+          );
+        };
       }),
   );
 }
@@ -268,15 +318,66 @@ export const offlineDb = {
     >,
   ): Promise<void> {
     if (!isIndexedDbSupported()) return;
-    const existing = await runTx<OfflineSaleQueueItem | undefined>(
-      STORE_OUTBOX,
-      "readonly",
-      (store) => store.get(operationId),
-    );
-    if (!existing) return;
-    await runTx(STORE_OUTBOX, "readwrite", (store) =>
-      store.put({ ...existing, ...patch }),
-    );
+    const db = await openOfflineDb();
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const finishReject = (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        db.close();
+        reject(
+          err instanceof Error
+            ? err
+            : new Error("Gagal memperbarui antrean offline di IndexedDB."),
+        );
+      };
+
+      let tx: IDBTransaction;
+      try {
+        tx = db.transaction(STORE_OUTBOX, "readwrite");
+      } catch (err) {
+        finishReject(err);
+        return;
+      }
+
+      const store = tx.objectStore(STORE_OUTBOX);
+      const getReq = store.get(operationId);
+
+      getReq.onsuccess = () => {
+        const existing = getReq.result as OfflineSaleQueueItem | undefined;
+        if (!existing) return;
+        const putReq = store.put({ ...existing, ...patch });
+        putReq.onerror = () => {
+          finishReject(
+            putReq.error ??
+              new Error("Gagal menyimpan pembaruan antrean offline."),
+          );
+        };
+      };
+      getReq.onerror = () => {
+        finishReject(
+          getReq.error ?? new Error("Gagal membaca antrean offline."),
+        );
+      };
+
+      tx.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        finishReject(
+          tx.error ?? new Error("Transaksi pembaruan antrean offline gagal."),
+        );
+      };
+      tx.onabort = () => {
+        finishReject(
+          tx.error ??
+            new Error("Transaksi pembaruan antrean offline dibatalkan."),
+        );
+      };
+    });
   },
 
   async removeOutboxItem(operationId: string): Promise<void> {
@@ -284,5 +385,21 @@ export const offlineDb = {
     await runTx(STORE_OUTBOX, "readwrite", (store) =>
       store.delete(operationId),
     );
+  },
+
+  async clearLocalAuthCaches(): Promise<void> {
+    if (!isIndexedDbSupported()) return;
+    try {
+      await runTx(STORE_META, "readwrite", (store) =>
+        store.delete("lastActiveScopeKey"),
+      );
+    } catch {
+      // Abaikan jika store meta belum ada
+    }
+    try {
+      await runTx(STORE_CATALOG, "readwrite", (store) => store.clear());
+    } catch {
+      // Abaikan jika store catalog belum ada
+    }
   },
 };

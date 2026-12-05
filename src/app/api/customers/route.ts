@@ -2,11 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createCustomerSchema } from "@/features/customers/schemas";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { customerService } from "@/server/services/customer.service";
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await requireAuthContext();
+    const auth = await requireAuthContext({
+      allowedRoles: ["OWNER", "ADMIN", "CASHIER"],
+    });
     const { searchParams } = new URL(request.url);
     const search = searchParams.get("search") ?? undefined;
     const includeInactive = searchParams.get("includeInactive") === "true";
@@ -34,8 +37,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const parsed = createCustomerSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const created = await customerService.createCustomer(
       auth,

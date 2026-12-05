@@ -42,6 +42,11 @@ export async function getVerifiedAuthContext(): Promise<VerifiedAuthContext | nu
     return null;
   }
 
+  // Revokasi sesi otomatis jika kata sandi akun sudah diubah atau direset
+  if ((session.tokenVersion ?? 1) !== user.tokenVersion) {
+    return null;
+  }
+
   const activeMemberships = user.memberships.filter((m) => m.tenant.isActive);
   const currentMembership = activeMemberships.find(
     (m) => m.tenantId === session.tenantId,
@@ -55,10 +60,12 @@ export async function getVerifiedAuthContext(): Promise<VerifiedAuthContext | nu
   const tenantStores = currentMembership.tenant.stores;
   const canSwitchStore = role === "OWNER" || role === "ADMIN";
 
-  const accessibleStores =
-    !canSwitchStore && currentMembership.defaultStoreId
+  // Fail-closed: peran non-manajer tanpa defaultStoreId aktif tidak mendapat akses cabang apa pun
+  const accessibleStores = canSwitchStore
+    ? tenantStores
+    : currentMembership.defaultStoreId
       ? tenantStores.filter((s) => s.id === currentMembership.defaultStoreId)
-      : tenantStores;
+      : [];
 
   const activeStore = accessibleStores.find((s) => s.id === session.storeId);
   if (!activeStore) {
@@ -91,10 +98,11 @@ export async function getVerifiedAuthContext(): Promise<VerifiedAuthContext | nu
   const memberships: SafeTenantMembership[] = activeMemberships.map((m) => {
     const mRole = m.role as TenantRole;
     const mCanSwitch = mRole === "OWNER" || mRole === "ADMIN";
-    const mStores =
-      !mCanSwitch && m.defaultStoreId
+    const mStores = mCanSwitch
+      ? m.tenant.stores
+      : m.defaultStoreId
         ? m.tenant.stores.filter((s) => s.id === m.defaultStoreId)
-        : m.tenant.stores;
+        : [];
 
     return {
       tenantId: m.tenant.id,
@@ -109,6 +117,7 @@ export async function getVerifiedAuthContext(): Promise<VerifiedAuthContext | nu
         phone: s.phone,
         address: s.address,
         isMain: s.isMain,
+        isOnlineEnabled: s.isOnlineEnabled,
       })),
     };
   });
@@ -131,6 +140,10 @@ export async function getVerifiedAuthContext(): Promise<VerifiedAuthContext | nu
       receiptFooter: currentMembership.tenant.receiptFooter,
       showStoreContactOnReceipt:
         currentMembership.tenant.showStoreContactOnReceipt,
+      taxEnabled: currentMembership.tenant.taxEnabled,
+      taxRatePct: currentMembership.tenant.taxRatePct.toFixed(2),
+      cashierMaxDiscountPct:
+        currentMembership.tenant.cashierMaxDiscountPct.toFixed(2),
     },
     store: {
       id: activeStore.id,
@@ -139,9 +152,11 @@ export async function getVerifiedAuthContext(): Promise<VerifiedAuthContext | nu
       phone: activeStore.phone,
       address: activeStore.address,
       isMain: activeStore.isMain,
+      isOnlineEnabled: activeStore.isOnlineEnabled,
     },
     device: verifiedDevice,
     role,
+    hasSupervisorPin: Boolean(currentMembership.pinHash),
     canSwitchStore,
     availableStores: accessibleStores.map((s) => ({
       id: s.id,

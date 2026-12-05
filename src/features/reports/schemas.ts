@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getJakartaDateString } from "@/lib/date";
+import { getJakartaDateString, isValidCalendarDate } from "@/lib/date";
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -8,10 +8,18 @@ export const salesReportQuerySchema = z
     startDate: z
       .string()
       .regex(DATE_REGEX, "Format tanggal mulai harus YYYY-MM-DD.")
+      .refine(
+        isValidCalendarDate,
+        "Tanggal mulai bukan tanggal kalender yang valid.",
+      )
       .optional(),
     endDate: z
       .string()
       .regex(DATE_REGEX, "Format tanggal akhir harus YYYY-MM-DD.")
+      .refine(
+        isValidCalendarDate,
+        "Tanggal akhir bukan tanggal kalender yang valid.",
+      )
       .optional(),
     scope: z.enum(["CURRENT_STORE", "ALL_STORES"]).optional().default("CURRENT_STORE"),
   })

@@ -1,6 +1,10 @@
 import Decimal from "decimal.js";
 import { convertToBaseQty } from "@/features/inventory/pricing";
-import type { TransferStockInput } from "@/features/inventory/schemas";
+import {
+  MANUAL_ADJUSTMENT_MOVEMENT_TYPES,
+  type ManualAdjustmentMovementType,
+  type TransferStockInput,
+} from "@/features/inventory/schemas";
 import { AppError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { inventoryRepository } from "@/server/repositories/inventory.repository";
 import { productRepository } from "@/server/repositories/product.repository";
@@ -14,6 +18,10 @@ const INCOMING_MOVEMENT_TYPES: readonly StockMovementType[] = [
   "ADJUSTMENT_IN",
   "TRANSFER_IN",
 ];
+
+const MANUAL_ADJUSTMENT_TYPE_SET = new Set<string>(
+  MANUAL_ADJUSTMENT_MOVEMENT_TYPES,
+);
 
 export const inventoryService = {
   async recordStockAdjustment(
@@ -29,6 +37,15 @@ export const inventoryService = {
       ipAddress?: string | null;
     },
   ) {
+    if (!MANUAL_ADJUSTMENT_TYPE_SET.has(input.movementType)) {
+      throw new AppError(
+        `Jenis mutasi "${input.movementType}" tidak dapat dicatat melalui penyesuaian manual.`,
+        400,
+      );
+    }
+
+    const movementType = input.movementType as ManualAdjustmentMovementType;
+
     const product = await productRepository.findById(
       auth.tenant.id,
       auth.store.id,
@@ -58,7 +75,7 @@ export const inventoryService = {
     }
 
     const absBaseQty = convertToBaseQty(inputQty.toString(), factorToBase);
-    const isIncoming = INCOMING_MOVEMENT_TYPES.includes(input.movementType);
+    const isIncoming = INCOMING_MOVEMENT_TYPES.includes(movementType);
     const signedDeltaBase = isIncoming ? absBaseQty : absBaseQty.negated();
 
     const conversionNote =
@@ -74,13 +91,13 @@ export const inventoryService = {
       stockPolicy: auth.tenant.stockPolicy,
       productId: product.id,
       qtyDeltaBase: signedDeltaBase.toFixed(3),
-      movementType: input.movementType,
+      movementType,
       unitCost: input.unitCost ?? null,
       updateProductCost: input.updateProductCost ?? true,
       referenceType:
-        input.movementType === "PURCHASE_IN"
+        movementType === "PURCHASE_IN"
           ? "PURCHASE"
-          : input.movementType === "OPENING_STOCK"
+          : movementType === "OPENING_STOCK"
             ? "INITIAL"
             : "ADJUSTMENT",
       actorUserId: auth.user.id,

@@ -36,6 +36,9 @@ export default async function DashboardPage() {
     redirect("/login?reason=expired");
   }
 
+  const isStockKeeper = auth.role === "STOCK_KEEPER";
+  const canViewFinancialSummary = !isStockKeeper;
+
   const [
     totalProducts,
     shortageCount,
@@ -53,6 +56,7 @@ export default async function DashboardPage() {
         tenantId: auth.tenant.id,
         storeId: auth.store.id,
         hasShortage: true,
+        product: { isActive: true },
       },
     }),
     prisma.device.count({
@@ -65,31 +69,37 @@ export default async function DashboardPage() {
     prisma.customer.count({
       where: { tenantId: auth.tenant.id, isActive: true },
     }),
-    prisma.sale.count({
-      where: {
-        tenantId: auth.tenant.id,
-        storeId: auth.store.id,
-        status: { in: ["COMPLETED", "PARTIAL_RETURN"] },
-      },
-    }),
-    saleRepository.getDailySummary({
-      tenantId: auth.tenant.id,
-      storeId: auth.store.id,
-    }),
-    prisma.cashierShift.findFirst({
-      where: {
-        tenantId: auth.tenant.id,
-        storeId: auth.store.id,
-        status: "OPEN",
-      },
-      orderBy: { openedAt: "desc" },
-      select: {
-        id: true,
-        shiftNumber: true,
-        openingCash: true,
-        openedByUser: { select: { fullName: true } },
-      },
-    }),
+    canViewFinancialSummary
+      ? prisma.sale.count({
+          where: {
+            tenantId: auth.tenant.id,
+            storeId: auth.store.id,
+            status: { in: ["COMPLETED", "PARTIAL_RETURN"] },
+          },
+        })
+      : Promise.resolve(0),
+    canViewFinancialSummary
+      ? saleRepository.getDailySummary({
+          tenantId: auth.tenant.id,
+          storeId: auth.store.id,
+        })
+      : Promise.resolve(null),
+    canViewFinancialSummary
+      ? prisma.cashierShift.findFirst({
+          where: {
+            tenantId: auth.tenant.id,
+            storeId: auth.store.id,
+            status: "OPEN",
+          },
+          orderBy: { openedAt: "desc" },
+          select: {
+            id: true,
+            shiftNumber: true,
+            openingCash: true,
+            openedByUser: { select: { fullName: true } },
+          },
+        })
+      : Promise.resolve(null),
   ]);
 
   const policyLabel =
@@ -130,7 +140,8 @@ export default async function DashboardPage() {
     },
   ];
   const completedSteps = setupSteps.filter((s) => s.done).length;
-  const showSetupGuide = completedSteps < setupSteps.length;
+  const showSetupGuide =
+    canViewFinancialSummary && completedSteps < setupSteps.length;
 
   return (
     <WorkspaceShell auth={auth}>
@@ -157,23 +168,38 @@ export default async function DashboardPage() {
           </div>
 
           <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-            <Link
-              href="/pos"
-              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-copper px-4 text-xs font-extrabold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] sm:px-5 sm:text-sm"
-            >
-              <ShoppingCart className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Buka Kasir</span>
-            </Link>
-            <Link
-              href="/products"
-              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-canvas-border bg-white px-3.5 text-xs font-bold text-ink transition hover:border-pine hover:bg-surface-muted sm:px-4 sm:text-sm"
-            >
-              <Package
-                className="h-4 w-4 shrink-0 text-pine"
-                aria-hidden="true"
-              />
-              <span>Produk &amp; Stok</span>
-            </Link>
+            {canViewFinancialSummary ? (
+              <>
+                <Link
+                  href="/pos"
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-copper px-4 text-xs font-extrabold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] sm:px-5 sm:text-sm"
+                >
+                  <ShoppingCart
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>Buka Kasir</span>
+                </Link>
+                <Link
+                  href="/products"
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-canvas-border bg-white px-3.5 text-xs font-bold text-ink transition hover:border-pine hover:bg-surface-muted sm:px-4 sm:text-sm"
+                >
+                  <Package
+                    className="h-4 w-4 shrink-0 text-pine"
+                    aria-hidden="true"
+                  />
+                  <span>Produk &amp; Stok</span>
+                </Link>
+              </>
+            ) : (
+              <Link
+                href="/products"
+                className="col-span-2 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-copper px-5 text-xs font-extrabold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] sm:col-span-1 sm:text-sm"
+              >
+                <Package className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Kelola Produk &amp; Stok</span>
+              </Link>
+            )}
           </div>
         </section>
 
@@ -194,86 +220,151 @@ export default async function DashboardPage() {
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 bg-linear-to-r from-[#0b3b2e]/95 via-[#0b3b2e]/88 to-[#0b3b2e]/74"
             />
-            <div className="relative z-10">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-[#d8ede4]">
-                  Omzet Bersih Hari Ini ({auth.store.code})
-                </h2>
-                <span className="rounded-lg bg-white/12 px-2.5 py-1 font-mono text-xs font-bold text-white">
-                  {todaySales.completedTransactions} struk selesai
-                  {todaySales.voidedTransactions > 0
-                    ? ` · ${todaySales.voidedTransactions} void`
-                    : ""}
-                </span>
-              </div>
-
-              <div className="font-display mt-3 text-3xl font-extrabold tabular-nums tracking-tight text-white sm:text-4xl lg:text-[2.75rem]">
-                {formatRupiah(todaySales.grossRevenue)}
-              </div>
-
-              <div className="mt-5 grid grid-cols-2 gap-3 border-t border-dashed border-white/20 pt-4">
-                <div>
-                  <div className="text-xs font-semibold text-[#a9d5c4]">
-                    Tunai Masuk (Bersih)
-                  </div>
-                  <div className="mt-1 text-lg font-extrabold tabular-nums text-white">
-                    {formatRupiah(todaySales.cashReceived)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs font-semibold text-[#a9d5c4]">
-                    QRIS &amp; Transfer
-                  </div>
-                  <div className="mt-1 text-lg font-extrabold tabular-nums text-white">
-                    {formatRupiah(todaySales.nonCashReceived)}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Strip Status Shift Kasir */}
-            <div
-              className={`relative z-10 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
-                activeShift
-                  ? "border-white/15 bg-pine-deep/80 text-white"
-                  : "border-amber-300/60 bg-amber-50 text-amber-950"
-              }`}
-            >
-              <div className="flex items-center gap-2.5 text-xs">
-                <Wallet
-                  aria-hidden="true"
-                  className={`h-4 w-4 shrink-0 ${
-                    activeShift ? "text-[#f3b699]" : "text-amber-800"
-                  }`}
-                />
-                {activeShift ? (
-                  <div>
-                    <strong className="font-mono">
-                      Shift Aktif: {activeShift.shiftNumber}
-                    </strong>{" "}
-                    <span className="text-[#d8ede4]">
-                      (Kasir: {activeShift.openedByUser.fullName}, modal awal{" "}
-                      {formatRupiah(activeShift.openingCash.toFixed(2))})
+            {canViewFinancialSummary && todaySales ? (
+              <>
+                <div className="relative z-10">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-[#d8ede4]">
+                      Omzet Bersih Hari Ini ({auth.store.code})
+                    </h2>
+                    <span className="rounded-lg bg-white/12 px-2.5 py-1 font-mono text-xs font-bold text-white">
+                      {todaySales.completedTransactions} struk selesai
+                      {todaySales.voidedTransactions > 0
+                        ? ` · ${todaySales.voidedTransactions} void`
+                        : ""}
                     </span>
                   </div>
-                ) : (
-                  <div>
-                    <strong>Shift kasir belum dibuka.</strong> Buka shift dulu
-                    agar setoran laci harian cocok.
+
+                  <div className="font-display mt-3 text-3xl font-extrabold tabular-nums tracking-tight text-white sm:text-4xl lg:text-[2.75rem]">
+                    {formatRupiah(todaySales.grossRevenue)}
                   </div>
-                )}
-              </div>
-              <Link
-                href="/shifts"
-                className={`inline-flex min-h-11 w-full items-center justify-center rounded-xl px-4 text-xs font-bold transition sm:w-auto ${
-                  activeShift
-                    ? "bg-white text-pine hover:bg-canvas"
-                    : "bg-copper text-white hover:bg-copper-hover"
-                }`}
-              >
-                {activeShift ? "Kelola Shift" : "Buka Shift"}
-              </Link>
-            </div>
+
+                  <div className="mt-5 grid grid-cols-2 gap-3 border-t border-dashed border-white/20 pt-4">
+                    <div>
+                      <div className="text-xs font-semibold text-[#a9d5c4]">
+                        Tunai Masuk (Bersih)
+                      </div>
+                      <div className="mt-1 text-lg font-extrabold tabular-nums text-white">
+                        {formatRupiah(todaySales.cashReceived)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold text-[#a9d5c4]">
+                        QRIS &amp; Transfer
+                      </div>
+                      <div className="mt-1 text-lg font-extrabold tabular-nums text-white">
+                        {formatRupiah(todaySales.nonCashReceived)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Strip Status Shift Kasir */}
+                <div
+                  className={`relative z-10 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
+                    activeShift
+                      ? "border-white/15 bg-pine-deep/80 text-white"
+                      : "border-amber-300/60 bg-amber-50 text-amber-950"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 text-xs">
+                    <Wallet
+                      aria-hidden="true"
+                      className={`h-4 w-4 shrink-0 ${
+                        activeShift ? "text-[#f3b699]" : "text-amber-800"
+                      }`}
+                    />
+                    {activeShift ? (
+                      <div>
+                        <strong className="font-mono">
+                          Shift Aktif: {activeShift.shiftNumber}
+                        </strong>{" "}
+                        <span className="text-[#d8ede4]">
+                          (Kasir: {activeShift.openedByUser.fullName}, modal
+                          awal{" "}
+                          {formatRupiah(activeShift.openingCash.toFixed(2))})
+                        </span>
+                      </div>
+                    ) : (
+                      <div>
+                        <strong>Shift kasir belum dibuka.</strong> Buka shift
+                        dulu agar setoran laci harian cocok.
+                      </div>
+                    )}
+                  </div>
+                  <Link
+                    href="/shifts"
+                    className={`inline-flex min-h-11 w-full items-center justify-center rounded-xl px-4 text-xs font-bold transition sm:w-auto ${
+                      activeShift
+                        ? "bg-white text-pine hover:bg-canvas"
+                        : "bg-copper text-white hover:bg-copper-hover"
+                    }`}
+                  >
+                    {activeShift ? "Kelola Shift" : "Buka Shift"}
+                  </Link>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="relative z-10">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-[#d8ede4]">
+                      Ringkasan Gudang &amp; Persediaan ({auth.store.code})
+                    </h2>
+                    <span className="rounded-lg bg-white/12 px-2.5 py-1 font-mono text-xs font-bold text-white">
+                      {auth.role}
+                    </span>
+                  </div>
+
+                  <div className="font-display mt-3 text-3xl font-extrabold tabular-nums tracking-tight text-white sm:text-4xl lg:text-[2.75rem]">
+                    {totalProducts} Produk Aktif
+                  </div>
+
+                  <div className="mt-5 grid grid-cols-2 gap-3 border-t border-dashed border-white/20 pt-4">
+                    <div>
+                      <div className="text-xs font-semibold text-[#a9d5c4]">
+                        Produk Stok Minus
+                      </div>
+                      <div className="mt-1 text-lg font-extrabold tabular-nums text-white">
+                        {shortageCount} produk
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold text-[#a9d5c4]">
+                        Terminal Aktif Cabang
+                      </div>
+                      <div className="mt-1 text-lg font-extrabold tabular-nums text-white">
+                        {activeDevicesCount} perangkat
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="relative z-10 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/15 bg-pine-deep/80 px-4 py-3 text-white">
+                  <div className="flex items-center gap-2.5 text-xs">
+                    <Package
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0 text-[#f3b699]"
+                    />
+                    <div>
+                      <strong className="font-mono">
+                        Kontrol Persediaan Cabang
+                      </strong>{" "}
+                      <span className="text-[#d8ede4]">
+                        Catat barang masuk, penyesuaian opname, dan pantau kartu
+                        stok harian.
+                      </span>
+                    </div>
+                  </div>
+                  <Link
+                    href="/products"
+                    className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-white px-4 text-xs font-bold text-pine transition hover:bg-canvas sm:w-auto"
+                  >
+                    Buka Katalog &amp; Stok
+                  </Link>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Kolom Kanan (5/12): Status Tindakan Operasional (Garis Nota Dashed) */}

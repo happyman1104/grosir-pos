@@ -59,11 +59,19 @@ export const inventoryRepository = {
           const qtyBefore = new Decimal(
             existingBalance?.qtyOnHand.toString() ?? "0",
           );
+          const reservedQty = new Decimal(
+            existingBalance?.reservedQty.toString() ?? "0",
+          );
           const qtyAfter = qtyBefore.plus(delta).toDecimalPlaces(3);
 
-          if (input.stockPolicy === "STRICT_STOCK" && qtyAfter.isNegative()) {
+          if (
+            input.stockPolicy === "STRICT_STOCK" &&
+            delta.isNegative() &&
+            qtyAfter.minus(reservedQty).isNegative()
+          ) {
+            const freeQty = Decimal.max(0, qtyBefore.minus(reservedQty));
             throw new AppError(
-              `Stok tidak mencukupi. Sisa stok saat ini: ${qtyBefore.toFixed(3)} ${product.baseUnit}.`,
+              `Stok bebas tidak mencukupi. Sisa stok bebas saat ini: ${freeQty.toFixed(3)} ${product.baseUnit}.`,
               400,
               "INSUFFICIENT_STOCK",
             );
@@ -85,6 +93,7 @@ export const inventoryRepository = {
               where: {
                 tenantId: input.tenantId,
                 productId: product.id,
+                qtyOnHand: { gt: 0 },
               },
               _sum: { qtyOnHand: true },
             });
@@ -334,11 +343,23 @@ export const inventoryRepository = {
           const srcBefore = new Decimal(
             sourceBalance?.qtyOnHand.toString() ?? "0",
           );
+          const srcReserved = new Decimal(
+            sourceBalance?.reservedQty.toString() ?? "0",
+          );
           const srcAfter = srcBefore.minus(transferQtyBase).toDecimalPlaces(3);
+          const srcAvailableBefore = Decimal.max(
+            new Decimal(0),
+            srcBefore.minus(srcReserved),
+          ).toDecimalPlaces(3);
 
-          if (input.stockPolicy === "STRICT_STOCK" && srcAfter.isNegative()) {
+          if (
+            input.stockPolicy === "STRICT_STOCK" &&
+            srcAfter.minus(srcReserved).isNegative()
+          ) {
             throw new AppError(
-              `Stok cabang [${sourceStore.code}] tidak mencukupi untuk transfer. Tersedia: ${srcBefore.toFixed(3)} ${product.baseUnit}.`,
+              srcReserved.gt(0)
+                ? `Stok bebas cabang [${sourceStore.code}] tidak mencukupi untuk transfer. Fisik: ${srcBefore.toFixed(3)}, Dipesan online: ${srcReserved.toFixed(3)}, Tersedia bebas: ${srcAvailableBefore.toFixed(3)} ${product.baseUnit}.`
+                : `Stok cabang [${sourceStore.code}] tidak mencukupi untuk transfer. Tersedia: ${srcBefore.toFixed(3)} ${product.baseUnit}.`,
               400,
               "INSUFFICIENT_STOCK",
             );
@@ -349,25 +370,24 @@ export const inventoryRepository = {
           );
           const dstAfter = dstBefore.plus(transferQtyBase).toDecimalPlaces(3);
 
-          // 1. Update cabang asal (Optimistic Lock)
-          let savedSrc;
-          if (sourceBalance) {
-            const res = await tx.stockBalance.updateMany({
-              where: { id: sourceBalance.id, version: sourceBalance.version },
-              data: {
-                qtyOnHand: srcAfter.toFixed(3),
-                hasShortage: srcAfter.isNegative(),
-                version: { increment: 1 },
-              },
-            });
-            if (res.count === 0) {
-              throw new OptimisticLockError();
+          const applySourceUpdate = async () => {
+            if (sourceBalance) {
+              const res = await tx.stockBalance.updateMany({
+                where: { id: sourceBalance.id, version: sourceBalance.version },
+                data: {
+                  qtyOnHand: srcAfter.toFixed(3),
+                  hasShortage: srcAfter.isNegative(),
+                  version: { increment: 1 },
+                },
+              });
+              if (res.count === 0) {
+                throw new OptimisticLockError();
+              }
+              return tx.stockBalance.findUniqueOrThrow({
+                where: { id: sourceBalance.id },
+              });
             }
-            savedSrc = await tx.stockBalance.findUniqueOrThrow({
-              where: { id: sourceBalance.id },
-            });
-          } else {
-            savedSrc = await tx.stockBalance.create({
+            return tx.stockBalance.create({
               data: {
                 tenantId: input.tenantId,
                 storeId: sourceStore.id,
@@ -378,27 +398,26 @@ export const inventoryRepository = {
                 version: 1,
               },
             });
-          }
+          };
 
-          // 2. Update cabang tujuan (Optimistic Lock)
-          let savedDst;
-          if (targetBalance) {
-            const res = await tx.stockBalance.updateMany({
-              where: { id: targetBalance.id, version: targetBalance.version },
-              data: {
-                qtyOnHand: dstAfter.toFixed(3),
-                hasShortage: dstAfter.isNegative(),
-                version: { increment: 1 },
-              },
-            });
-            if (res.count === 0) {
-              throw new OptimisticLockError();
+          const applyTargetUpdate = async () => {
+            if (targetBalance) {
+              const res = await tx.stockBalance.updateMany({
+                where: { id: targetBalance.id, version: targetBalance.version },
+                data: {
+                  qtyOnHand: dstAfter.toFixed(3),
+                  hasShortage: dstAfter.isNegative(),
+                  version: { increment: 1 },
+                },
+              });
+              if (res.count === 0) {
+                throw new OptimisticLockError();
+              }
+              return tx.stockBalance.findUniqueOrThrow({
+                where: { id: targetBalance.id },
+              });
             }
-            savedDst = await tx.stockBalance.findUniqueOrThrow({
-              where: { id: targetBalance.id },
-            });
-          } else {
-            savedDst = await tx.stockBalance.create({
+            return tx.stockBalance.create({
               data: {
                 tenantId: input.tenantId,
                 storeId: targetStore.id,
@@ -409,11 +428,22 @@ export const inventoryRepository = {
                 version: 1,
               },
             });
+          };
+
+          // 1 & 2. Perbarui saldo kedua cabang dalam urutan ID kanonis (cegah deadlock transfer dua arah)
+          let savedSrc;
+          let savedDst;
+          if (sourceStore.id.localeCompare(targetStore.id) <= 0) {
+            savedSrc = await applySourceUpdate();
+            savedDst = await applyTargetUpdate();
+          } else {
+            savedDst = await applyTargetUpdate();
+            savedSrc = await applySourceUpdate();
           }
 
           const transferRefId = randomUUID();
           const noteSuffix = input.notes?.trim()
-            ? ` — ${input.notes.trim()}`
+            ? ` - ${input.notes.trim()}`
             : "";
           const unitSummary = `${input.inputQty} ${input.unitLabel}`;
 

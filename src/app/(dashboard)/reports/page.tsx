@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import { ReceiptModal } from "@/components/pos/ReceiptModal";
@@ -89,8 +89,10 @@ export default function ReportsPage() {
   const [report, setReport] = useState<SalesReportDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<DetailTab>("products");
+  const reportAbortRef = useRef<AbortController | null>(null);
 
   // Modal Struk Detail
   const [activeReceipt, setActiveReceipt] = useState<SaleDTO | null>(null);
@@ -98,52 +100,95 @@ export default function ReportsPage() {
 
   const fetchReport = useCallback(
     async (nextStart: string, nextEnd: string, nextScope: ReportScope) => {
+      reportAbortRef.current?.abort();
+      const controller = new AbortController();
+      reportAbortRef.current = controller;
+
       setLoading(true);
       setError(null);
       try {
-        const meRes = await fetch("/api/auth/me");
-        if (!meRes.ok) {
-          router.push("/login");
-          return;
-        }
-        const meJson = await meRes.json();
-        const verifiedAuth = meJson.data as VerifiedAuthContext;
-        setAuth(verifiedAuth);
-
-        if (verifiedAuth.role !== "OWNER" && verifiedAuth.role !== "ADMIN") {
-          return;
-        }
-
         const qs = new URLSearchParams({
           startDate: nextStart,
           endDate: nextEnd,
           scope: nextScope,
         });
-        const repRes = await fetch(`/api/reports/sales?${qs.toString()}`);
-        const repJson = await repRes.json();
+        const repRes = await fetch(`/api/reports/sales?${qs.toString()}`, {
+          signal: controller.signal,
+        });
 
-        if (!repRes.ok || !repJson.success) {
+        if (repRes.status === 401) {
+          router.push("/login");
+          return;
+        }
+
+        const repJson = await repRes.json().catch(() => null);
+        if (!repRes.ok || !repJson?.success) {
           setError(
-            repJson.issues?.[0]?.message ??
-              repJson.message ??
+            repJson?.issues?.[0]?.message ??
+              repJson?.message ??
               "Gagal memuat laporan penjualan.",
           );
           return;
         }
 
         setReport(repJson.data);
-      } catch {
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") {
+          return;
+        }
         setError("Gagal terhubung ke server.");
       } finally {
-        setLoading(false);
+        if (reportAbortRef.current === controller) {
+          setLoading(false);
+        }
       }
     },
     [router],
   );
 
+  const loadInitial = useCallback(async () => {
+    setLoading(true);
+    setAuthError(null);
+    try {
+      const meRes = await fetch("/api/auth/me");
+      if (meRes.status === 401 || meRes.status === 403) {
+        router.push("/login");
+        return;
+      }
+
+      const meJson = await meRes.json().catch(() => null);
+      if (!meRes.ok || !meJson?.success) {
+        setAuthError(
+          meJson?.message ??
+            "Terjadi gangguan server saat memuat sesi pengguna. Silakan coba lagi.",
+        );
+        setLoading(false);
+        return;
+      }
+
+      const verifiedAuth = meJson.data as VerifiedAuthContext;
+      setAuth(verifiedAuth);
+
+      if (verifiedAuth.role !== "OWNER" && verifiedAuth.role !== "ADMIN") {
+        setLoading(false);
+        return;
+      }
+
+      await fetchReport(startDate, endDate, scope);
+    } catch {
+      setAuthError(
+        "Gagal terhubung ke server. Periksa koneksi jaringan Anda lalu coba lagi.",
+      );
+      setLoading(false);
+    }
+  }, [router, fetchReport]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
-    fetchReport(startDate, endDate, scope);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    loadInitial();
+    return () => {
+      reportAbortRef.current?.abort();
+    };
+  }, [loadInitial]);
 
   function applyPreset(preset: "TODAY" | "7D" | "30D" | "MONTH") {
     const today = getJakartaDateOffset(0);
@@ -196,13 +241,18 @@ export default function ReportsPage() {
   }
 
   async function handleViewReceipt(saleId: string) {
+    setError(null);
     setLoadingReceiptId(saleId);
     try {
       const res = await fetch(`/api/sales/${saleId}`);
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setActiveReceipt(json.data);
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setError(json?.message ?? "Gagal memuat detail struk transaksi.");
+        return;
       }
+      setActiveReceipt(json.data);
+    } catch {
+      setError("Gagal terhubung ke server saat memuat detail struk transaksi.");
     } finally {
       setLoadingReceiptId(null);
     }
@@ -219,6 +269,36 @@ export default function ReportsPage() {
   if (loading && !auth) {
     return (
       <PageSkeleton label="Menyiapkan laporan penjualan dan estimasi laba..." />
+    );
+  }
+
+  if (!auth && authError) {
+    return (
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto flex min-h-[70dvh] max-w-lg items-center justify-center px-4 py-12"
+      >
+        <div
+          role="alert"
+          className="w-full rounded-2xl border border-red-200 bg-white p-6 text-center shadow-2xs"
+        >
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-red-50 text-red-700">
+            <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h1 className="mt-3 text-base font-extrabold text-slate-900">
+            Gagal Memuat Halaman Laporan
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-600">{authError}</p>
+          <button
+            type="button"
+            onClick={loadInitial}
+            className="mt-5 min-h-11 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white transition hover:bg-emerald-800"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      </main>
     );
   }
 
@@ -435,6 +515,10 @@ export default function ReportsPage() {
                 </div>
                 <p className="mt-1 truncate text-[11px] text-[#a9d5c4] sm:text-xs">
                   Diskon: {formatRupiah(report.summary.totalDiscounts)}
+                  {Number(report.summary.returnsTotal ?? 0) > 0 &&
+                    ` | Retur: -${formatRupiah(report.summary.returnsTotal ?? "0")}`}
+                  {Number(report.summary.deliveryFeeTotal ?? 0) > 0 &&
+                    ` | Ongkir: ${formatRupiah(report.summary.deliveryFeeTotal ?? "0")}`}
                 </p>
               </div>
 
@@ -610,11 +694,17 @@ export default function ReportsPage() {
                         <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
                           <div
                             className={`h-full rounded-full ${meta.barColor}`}
-                            style={{ width: `${Number(item.percentage)}%` }}
+                            style={{
+                              width: `${Math.max(0, Math.min(100, Number(item.percentage) || 0))}%`,
+                            }}
                           />
                         </div>
                         <div className="flex justify-between text-[11px] text-slate-600">
-                          <span>{item.transactionCount} struk</span>
+                          <span>
+                            {item.transactionCount} struk
+                            {Number(item.refundAmount ?? 0) > 0 &&
+                              ` (Retur: -${formatRupiah(item.refundAmount ?? "0")})`}
+                          </span>
                           <span className="font-bold">{item.percentage}%</span>
                         </div>
                       </div>
@@ -642,7 +732,11 @@ export default function ReportsPage() {
                       },
                       {
                         id: "transactions",
-                        label: `Detail Transaksi (${report.transactions.length})`,
+                        label:
+                          report.transactionsTruncated &&
+                          report.transactionsTotal
+                            ? `Detail Transaksi (${report.transactions.length}/${report.transactionsTotal})`
+                            : `Detail Transaksi (${report.transactions.length})`,
                         icon: Receipt,
                       },
                     ] as const
@@ -920,6 +1014,26 @@ export default function ReportsPage() {
               {/* TAB DETAIL TRANSAKSI */}
               {detailTab === "transactions" && (
                 <>
+                  {report.transactionsTruncated && (
+                    <div
+                      role="status"
+                      className="mb-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900"
+                    >
+                      <AlertTriangle
+                        className="h-4 w-4 shrink-0 text-amber-700"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        Menampilkan {report.transactions.length} transaksi
+                        terbaru dari{" "}
+                        {(
+                          report.transactionsTotal ??
+                          report.summary.totalTransactions
+                        ).toLocaleString("id-ID")}{" "}
+                        transaksi. Unduh Excel untuk data lengkap.
+                      </span>
+                    </div>
+                  )}
                   {report.transactions.length === 0 ? (
                     <div className="py-10 text-center text-xs font-semibold text-slate-600">
                       Belum ada transaksi pada periode ini.

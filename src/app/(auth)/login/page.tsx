@@ -33,10 +33,27 @@ export default function LoginPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const reason = new URLSearchParams(window.location.search).get("reason");
-    if (reason === "expired") {
-      setSessionExpired(true);
-    }
-  }, []);
+    if (reason !== "expired") return;
+
+    let cancelled = false;
+    fetch("/api/auth/me")
+      .then((res) => {
+        if (cancelled) return;
+        if (res.ok) {
+          router.replace("/dashboard");
+          return;
+        }
+        setSessionExpired(true);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSessionExpired(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

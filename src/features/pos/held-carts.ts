@@ -50,3 +50,21 @@ export function saveHeldCarts(
     // Abaikan jika quota storage browser penuh
   }
 }
+
+export function clearAllHeldCarts(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith(STORAGE_PREFIX)) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      window.localStorage.removeItem(k);
+    }
+  } catch {
+    // Abaikan jika storage tidak dapat diakses
+  }
+}

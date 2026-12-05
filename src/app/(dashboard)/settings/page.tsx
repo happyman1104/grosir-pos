@@ -14,12 +14,14 @@ import {
   Lock,
   Mail,
   MapPin,
+  MessageCircle,
   Minus,
   MonitorSmartphone,
   Pencil,
   Phone,
   Plus,
   Printer,
+  QrCode,
   ShieldCheck,
   ShoppingCart,
   Star,
@@ -40,6 +42,12 @@ import {
 import { ChangePasswordModal } from "@/components/layout/ChangePasswordModal";
 import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
+import { StorefrontQrModal } from "@/components/o2o/StorefrontQrModal";
+import {
+  normalizeWhatsappNumber,
+  resolveStoreWhatsapp,
+  type StoreWhatsappSource,
+} from "@/features/o2o/calculations";
 import { formatJakartaDateTime } from "@/lib/date";
 import type { VerifiedAuthContext } from "@/types/auth";
 import type { BusinessType, StockPolicy, TenantRole } from "@/types/enums";
@@ -50,6 +58,13 @@ import type {
 } from "@/types/settings";
 
 type SettingsTab = "profile" | "stores" | "staff" | "security";
+
+const STORE_WHATSAPP_SOURCE_LABELS: Record<StoreWhatsappSource, string> = {
+  STORE_ONLINE_WA: "WA khusus cabang",
+  STORE_PHONE: "Dari telepon cabang",
+  TENANT_PHONE: "Mengikuti Profil Usaha",
+  NONE: "Belum ada nomor WA seluler",
+};
 
 const BUSINESS_TYPE_DESCRIPTIONS: Record<BusinessType, string> = {
   HYBRID:
@@ -129,7 +144,7 @@ const RBAC_MATRIX: {
     STOCK_KEEPER: false,
   },
   {
-    capability: "Void Struk & Retur Sebagian",
+    capability: "Void Struk & Retur Langsung (Tanpa PIN Supervisor)",
     OWNER: true,
     ADMIN: true,
     CASHIER: false,
@@ -195,6 +210,9 @@ export default function SettingsPage() {
   const [receiptFooter, setReceiptFooter] = useState("");
   const [showStoreContactOnReceipt, setShowStoreContactOnReceipt] =
     useState(true);
+  const [taxEnabled, setTaxEnabled] = useState(false);
+  const [taxRatePct, setTaxRatePct] = useState("11");
+  const [cashierMaxDiscountPct, setCashierMaxDiscountPct] = useState("0");
   const [savingTenant, setSavingTenant] = useState(false);
 
   const syncProfileFormFrom = useCallback((tp: TenantProfileDTO) => {
@@ -211,6 +229,11 @@ export default function SettingsPage() {
     setTenantOperatingHours(tp.operatingHours ?? "");
     setReceiptFooter(tp.receiptFooter ?? "");
     setShowStoreContactOnReceipt(tp.showStoreContactOnReceipt ?? true);
+    setTaxEnabled(Boolean(tp.taxEnabled));
+    setTaxRatePct(String(Number(tp.taxRatePct ?? "11")));
+    setCashierMaxDiscountPct(
+      String(Number(tp.cashierMaxDiscountPct ?? "0")),
+    );
   }, []);
 
   // Modal Tambah / Edit Cabang
@@ -233,6 +256,7 @@ export default function SettingsPage() {
   const [storeOnlineWhatsapp, setStoreOnlineWhatsapp] = useState("");
   const [storeOnlinePaymentNotes, setStoreOnlinePaymentNotes] = useState("");
   const [copiedShopLink, setCopiedShopLink] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
   const [savingStore, setSavingStore] = useState(false);
   const [storeFormError, setStoreFormError] = useState<string | null>(null);
   const [switchingStoreId, setSwitchingStoreId] = useState<string | null>(null);
@@ -247,8 +271,19 @@ export default function SettingsPage() {
   const [staffRole, setStaffRole] = useState<TenantRole>("CASHIER");
   const [staffStoreId, setStaffStoreId] = useState("");
   const [staffIsActive, setStaffIsActive] = useState(true);
+  const [staffSupervisorPin, setStaffSupervisorPin] = useState("");
+  const [staffClearSupervisorPin, setStaffClearSupervisorPin] = useState(false);
   const [savingStaff, setSavingStaff] = useState(false);
   const [staffFormError, setStaffFormError] = useState<string | null>(null);
+
+  // Pengaturan PIN Supervisor Saya (Tab Keamanan)
+  const [myPinCurrentPassword, setMyPinCurrentPassword] = useState("");
+  const [mySupervisorPin, setMySupervisorPin] = useState("");
+  const [savingMyPin, setSavingMyPin] = useState(false);
+  const [myPinFeedback, setMyPinFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   function selectTab(tab: SettingsTab) {
     setActiveTab(tab);
@@ -286,12 +321,21 @@ export default function SettingsPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showStoreModal, showStaffModal]);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const meRes = await fetch("/api/auth/me");
+      if (meRes.status === 401 || meRes.status === 403) {
+        router.push("/login?reason=expired");
+        return;
+      }
       if (!meRes.ok) {
-        router.push("/login");
+        setLoadError(
+          `Server sedang mengalami gangguan (HTTP ${meRes.status}). Silakan coba muat ulang.`,
+        );
         return;
       }
       const meJson = await meRes.json();
@@ -325,6 +369,10 @@ export default function SettingsPage() {
       if (staffRes.ok && staffJson.success) {
         setStaff(staffJson.data ?? []);
       }
+    } catch {
+      setLoadError(
+        "Gagal terhubung ke server. Periksa koneksi internet lalu coba muat ulang.",
+      );
     } finally {
       setLoading(false);
     }
@@ -377,6 +425,9 @@ export default function SettingsPage() {
           operatingHours: tenantOperatingHours.trim() || null,
           receiptFooter: receiptFooter.trim() || null,
           showStoreContactOnReceipt,
+          taxEnabled,
+          taxRatePct: taxRatePct.trim() || "0",
+          cashierMaxDiscountPct: cashierMaxDiscountPct.trim() || "0",
         }),
       });
       const json = await res.json();
@@ -512,6 +563,7 @@ export default function SettingsPage() {
   async function handleSwitchToStore(targetStoreId: string) {
     if (!auth) return;
     setSwitchingStoreId(targetStoreId);
+    setFeedback(null);
     try {
       const res = await fetch("/api/auth/switch-context", {
         method: "POST",
@@ -523,7 +575,18 @@ export default function SettingsPage() {
       });
       if (res.ok) {
         window.location.reload();
+        return;
       }
+      const json = await res.json().catch(() => null);
+      setFeedback({
+        type: "error",
+        text: json?.message ?? "Gagal berpindah cabang.",
+      });
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Tidak dapat terhubung ke server saat berpindah cabang.",
+      });
     } finally {
       setSwitchingStoreId(null);
     }
@@ -538,6 +601,8 @@ export default function SettingsPage() {
     setStaffRole("CASHIER");
     setStaffStoreId(auth?.store.id ?? activeStores[0]?.id ?? "");
     setStaffIsActive(true);
+    setStaffSupervisorPin("");
+    setStaffClearSupervisorPin(false);
     setStaffFormError(null);
     setShowStaffModal(true);
   }
@@ -551,13 +616,130 @@ export default function SettingsPage() {
     setStaffRole(member.role);
     setStaffStoreId(member.defaultStoreId ?? "");
     setStaffIsActive(member.isActive);
+    setStaffSupervisorPin("");
+    setStaffClearSupervisorPin(false);
     setStaffFormError(null);
     setShowStaffModal(true);
+  }
+
+  async function handleSaveMySupervisorPin(
+    e: FormEvent<HTMLFormElement>,
+  ) {
+    e.preventDefault();
+    setMyPinFeedback(null);
+    const cleanedPin = mySupervisorPin.replace(/\D/g, "");
+    if (cleanedPin.length !== 6) {
+      setMyPinFeedback({
+        type: "error",
+        text: "PIN Supervisor harus tepat 6 digit angka.",
+      });
+      return;
+    }
+    if (!myPinCurrentPassword) {
+      setMyPinFeedback({
+        type: "error",
+        text: "Masukkan kata sandi akun Anda untuk konfirmasi.",
+      });
+      return;
+    }
+
+    setSavingMyPin(true);
+    try {
+      const res = await fetch("/api/auth/set-pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: myPinCurrentPassword,
+          pin: cleanedPin,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setMyPinFeedback({
+          type: "error",
+          text:
+            json.issues?.[0]?.message ??
+            json.message ??
+            "Gagal menyimpan PIN Supervisor.",
+        });
+        return;
+      }
+      setMyPinCurrentPassword("");
+      setMySupervisorPin("");
+      setMyPinFeedback({
+        type: "success",
+        text: json.message ?? "PIN Supervisor berhasil disimpan.",
+      });
+      await loadAll();
+    } catch {
+      setMyPinFeedback({
+        type: "error",
+        text: "Gagal terhubung ke server.",
+      });
+    } finally {
+      setSavingMyPin(false);
+    }
+  }
+
+  async function handleClearMySupervisorPin() {
+    setMyPinFeedback(null);
+    if (!myPinCurrentPassword) {
+      setMyPinFeedback({
+        type: "error",
+        text: "Masukkan kata sandi akun Anda terlebih dahulu untuk menghapus PIN.",
+      });
+      return;
+    }
+    setSavingMyPin(true);
+    try {
+      const res = await fetch("/api/auth/set-pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: myPinCurrentPassword,
+          clearPin: true,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setMyPinFeedback({
+          type: "error",
+          text: json.message ?? "Gagal menghapus PIN Supervisor.",
+        });
+        return;
+      }
+      setMyPinCurrentPassword("");
+      setMySupervisorPin("");
+      setMyPinFeedback({
+        type: "success",
+        text: json.message ?? "PIN Supervisor berhasil dihapus.",
+      });
+      await loadAll();
+    } catch {
+      setMyPinFeedback({
+        type: "error",
+        text: "Gagal terhubung ke server.",
+      });
+    } finally {
+      setSavingMyPin(false);
+    }
   }
 
   async function handleSaveStaff(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setStaffFormError(null);
+    const cleanedSupervisorPin = staffSupervisorPin.replace(/\D/g, "");
+    const canHavePin = staffRole === "OWNER" || staffRole === "ADMIN";
+    if (
+      canHavePin &&
+      !staffClearSupervisorPin &&
+      cleanedSupervisorPin.length > 0 &&
+      cleanedSupervisorPin.length !== 6
+    ) {
+      setStaffFormError("PIN Supervisor harus tepat 6 digit angka.");
+      return;
+    }
+
     setSavingStaff(true);
     try {
       const isEdit = Boolean(editingStaff);
@@ -574,6 +756,11 @@ export default function SettingsPage() {
             defaultStoreId: staffStoreId || null,
             isActive: staffIsActive,
             ...(staffPassword.trim() ? { newPassword: staffPassword } : {}),
+            ...(canHavePin && staffClearSupervisorPin
+              ? { clearSupervisorPin: true }
+              : canHavePin && cleanedSupervisorPin.length === 6
+                ? { supervisorPin: cleanedSupervisorPin }
+                : {}),
           }
         : {
             fullName: staffFullName.trim(),
@@ -582,6 +769,9 @@ export default function SettingsPage() {
             password: staffPassword,
             role: staffRole,
             defaultStoreId: staffStoreId || null,
+            ...(canHavePin && cleanedSupervisorPin.length === 6
+              ? { supervisorPin: cleanedSupervisorPin }
+              : {}),
           };
 
       const res = await fetch(endpoint, {
@@ -613,7 +803,27 @@ export default function SettingsPage() {
     return <PageSkeleton label="Memuat pengaturan toko, cabang, dan staf..." />;
   }
 
-  if (!auth) return null;
+  if (!auth) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+        <div className="w-full max-w-md rounded-2xl border border-canvas-border bg-white p-6 text-center shadow-sm">
+          <h1 className="text-base font-extrabold text-slate-900">
+            Gagal Memuat Pengaturan Toko
+          </h1>
+          <p className="mt-2 text-xs text-slate-600">
+            {loadError ?? "Terjadi kendala saat memuat pengaturan."}
+          </p>
+          <button
+            type="button"
+            onClick={loadAll}
+            className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-emerald-800 px-5 text-xs font-bold text-white hover:bg-emerald-900"
+          >
+            Coba Muat Ulang
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (!isManager) {
     return (
@@ -661,12 +871,36 @@ export default function SettingsPage() {
 
   const activeStaffCount = staff.filter((m) => m.isActive).length;
 
+  const tenantWaNormalized = normalizeWhatsappNumber(tenantProfile?.phone);
+  const storesWithCustomWa = stores.filter((store) => {
+    if (!store.isOnlineEnabled) return false;
+    const resolved = resolveStoreWhatsapp({
+      storeOnlineWhatsapp: store.onlineWhatsapp,
+      storePhone: store.phone,
+      tenantPhone: tenantProfile?.phone,
+    });
+    return (
+      resolved.source !== "TENANT_PHONE" &&
+      resolved.normalized !== null &&
+      resolved.normalized !== tenantWaNormalized
+    );
+  });
+
+  const modalResolvedWa = resolveStoreWhatsapp({
+    storeOnlineWhatsapp,
+    storePhone,
+    tenantPhone: tenantProfile?.phone ?? tenantPhone,
+  });
+  const modalOnlineWaInvalid =
+    Boolean(storeOnlineWhatsapp.trim()) &&
+    normalizeWhatsappNumber(storeOnlineWhatsapp) === null;
+
   return (
     <WorkspaceShell auth={auth}>
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
+        className={`mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6 ${showQrModal ? "print:hidden" : ""}`}
       >
         {/* Header Editorial & 4 Tab Utama Nusantara Ledger */}
         <section className="space-y-4">
@@ -951,6 +1185,21 @@ export default function SettingsPage() {
                           <dd className="mt-0.5 font-bold text-slate-900">
                             {tenantProfile.phone || "Belum diisi"}
                           </dd>
+                          {storesWithCustomWa.length > 0 && (
+                            <div className="mt-2 rounded-lg border border-canvas-border bg-[#faf7f2] p-2.5 text-[11px] leading-snug text-ink-muted">
+                              <div>
+                                {storesWithCustomWa.length} cabang online
+                                memakai nomor WA cabang sendiri.
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => selectTab("stores")}
+                                className="mt-1.5 inline-flex min-h-11 items-center rounded-lg border border-canvas-border bg-white px-3 text-[11px] font-extrabold text-pine transition hover:bg-pine-tint"
+                              >
+                                Kelola di Tab Cabang
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-start gap-2">
@@ -1040,6 +1289,36 @@ export default function SettingsPage() {
                             {tenantProfile.stockPolicy === "STRICT_STOCK"
                               ? "Stok Ketat (Tolak Jual Jika Habis)"
                               : "Stok Fleksibel (Izinkan Minus + Flag)"}
+                          </span>
+                        </dd>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                        <dt className="font-semibold text-slate-600">
+                          Pajak Penjualan (PPN Eksklusif)
+                        </dt>
+                        <dd>
+                          <span
+                            className={`rounded-lg px-2.5 py-1 font-extrabold ${
+                              tenantProfile.taxEnabled
+                                ? "bg-emerald-50 text-emerald-900"
+                                : "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {tenantProfile.taxEnabled
+                              ? `Aktif (${Number(tenantProfile.taxRatePct)}%)`
+                              : "Nonaktif"}
+                          </span>
+                        </dd>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                        <dt className="font-semibold text-slate-600">
+                          Batas Diskon Kasir (Tanpa PIN Supervisor)
+                        </dt>
+                        <dd>
+                          <span className="rounded-lg bg-amber-50 px-2.5 py-1 font-extrabold text-amber-900">
+                            {Number(tenantProfile.cashierMaxDiscountPct) > 0
+                              ? `Maks. ${Number(tenantProfile.cashierMaxDiscountPct)}%`
+                              : "0% (Semua diskon butuh PIN Supervisor)"}
                           </span>
                         </dd>
                       </div>
@@ -1432,6 +1711,84 @@ export default function SettingsPage() {
                     </div>
                   </div>
 
+                  {/* Grup 5: Pajak PPN & Kontrol Diskon Kasir */}
+                  <div className="space-y-3 rounded-xl border border-canvas-border bg-surface-muted/70 p-4">
+                    <div className="text-xs font-extrabold text-slate-900">
+                      5. Pajak Penjualan (PPN Eksklusif) &amp; Kontrol Diskon Kasir
+                    </div>
+
+                    <label className="flex min-h-11 items-start gap-2.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-800">
+                      <input
+                        type="checkbox"
+                        disabled={!isOwner}
+                        checked={taxEnabled}
+                        onChange={(e) => setTaxEnabled(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-emerald-700"
+                      />
+                      <span>
+                        <strong className="block text-slate-900">
+                          Aktifkan Pajak Penjualan (PPN Eksklusif)
+                        </strong>
+                        <span className="text-[11px] text-slate-600">
+                          Dihitung otomatis di atas subtotal setelah diskon dan
+                          ditampilkan pada layar POS serta struk 80mm.
+                        </span>
+                      </span>
+                    </label>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="tenant-tax-rate"
+                          className="mb-1.5 block text-xs font-bold text-slate-700"
+                        >
+                          Tarif PPN (%)
+                        </label>
+                        <input
+                          id="tenant-tax-rate"
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.01"
+                          disabled={!isOwner || !taxEnabled}
+                          value={taxRatePct}
+                          onChange={(e) => setTaxRatePct(e.target.value)}
+                          className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-500"
+                        />
+                        <p className="mt-1 text-[11px] text-slate-600">
+                          Tarif standar Indonesia saat ini 11% (dapat diubah 0%
+                          sampai 100%).
+                        </p>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="tenant-cashier-max-discount"
+                          className="mb-1.5 block text-xs font-bold text-slate-700"
+                        >
+                          Batas Diskon Kasir Tanpa PIN (%)
+                        </label>
+                        <input
+                          id="tenant-cashier-max-discount"
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.01"
+                          disabled={!isOwner}
+                          value={cashierMaxDiscountPct}
+                          onChange={(e) =>
+                            setCashierMaxDiscountPct(e.target.value)
+                          }
+                          className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 disabled:text-slate-500"
+                        />
+                        <p className="mt-1 text-[11px] text-slate-600">
+                          Isi 0 jika setiap diskon dari kasir wajib otorisasi
+                          PIN Supervisor (OWNER/ADMIN).
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Aksi Simpan & Batal */}
                   <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-200 pt-4">
                     <button
@@ -1538,17 +1895,54 @@ export default function SettingsPage() {
                   </div>
 
                   <div className="space-y-1 py-2 text-[11px]">
+                    {taxEnabled && Number(taxRatePct) > 0 && (
+                      <>
+                        <div className="flex justify-between text-[10px] text-slate-700">
+                          <span>Subtotal</span>
+                          <span>Rp 612.000</span>
+                        </div>
+                        <div className="flex justify-between text-[10px] text-slate-700">
+                          <span>PPN ({Number(taxRatePct)}%)</span>
+                          <span>
+                            Rp{" "}
+                            {Math.round(
+                              (612000 * Number(taxRatePct)) / 100,
+                            ).toLocaleString("id-ID")}
+                          </span>
+                        </div>
+                      </>
+                    )}
                     <div className="flex justify-between text-xs font-extrabold">
                       <span>TOTAL</span>
-                      <span>Rp 612.000</span>
+                      <span>
+                        Rp{" "}
+                        {(
+                          612000 +
+                          (taxEnabled && Number(taxRatePct) > 0
+                            ? Math.round((612000 * Number(taxRatePct)) / 100)
+                            : 0)
+                        ).toLocaleString("id-ID")}
+                      </span>
                     </div>
                     <div className="flex justify-between text-[10px] text-slate-700">
                       <span>Tunai</span>
-                      <span>Rp 650.000</span>
+                      <span>Rp 700.000</span>
                     </div>
                     <div className="flex justify-between text-[10px] font-bold">
                       <span>Kembalian</span>
-                      <span>Rp 38.000</span>
+                      <span>
+                        Rp{" "}
+                        {Math.max(
+                          0,
+                          700000 -
+                            (612000 +
+                              (taxEnabled && Number(taxRatePct) > 0
+                                ? Math.round(
+                                    (612000 * Number(taxRatePct)) / 100,
+                                  )
+                                : 0)),
+                        ).toLocaleString("id-ID")}
+                      </span>
                     </div>
                   </div>
 
@@ -1621,12 +2015,20 @@ export default function SettingsPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
+                    onClick={() => setShowQrModal(true)}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-4 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white"
+                  >
+                    <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>QR Poster &amp; WA</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleCopyShopLink}
                     className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-4 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white"
                   >
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>
-                      {copiedShopLink ? "Link Tersalin!" : "Salin Link Etalase"}
+                      {copiedShopLink ? "Link Tersalin!" : "Salin Link"}
                     </span>
                   </button>
                   <Link
@@ -1676,6 +2078,11 @@ export default function SettingsPage() {
                 const hasOwnContact = Boolean(
                   store.phone?.trim() || store.address?.trim(),
                 );
+                const resolvedWa = resolveStoreWhatsapp({
+                  storeOnlineWhatsapp: store.onlineWhatsapp,
+                  storePhone: store.phone,
+                  tenantPhone: tenantProfile?.phone,
+                });
                 return (
                   <div
                     key={store.id}
@@ -1737,6 +2144,17 @@ export default function SettingsPage() {
                           />
                           <span>
                             {store.address ?? "Mengikuti alamat pusat"}
+                          </span>
+                        </div>
+                        <div className="flex items-start gap-2">
+                          <MessageCircle
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-pine"
+                            aria-hidden="true"
+                          />
+                          <span className="font-semibold text-ink">
+                            {resolvedWa.raw
+                              ? `WA Etalase: ${resolvedWa.raw} (${STORE_WHATSAPP_SOURCE_LABELS[resolvedWa.source]})`
+                              : "WA Etalase: Belum ada nomor HP/WA aktif"}
                           </span>
                         </div>
                       </div>
@@ -1927,6 +2345,15 @@ export default function SettingsPage() {
                             >
                               {roleMeta.label}
                             </span>
+                            {member.hasSupervisorPin && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                                <KeyRound
+                                  className="h-3 w-3"
+                                  aria-hidden="true"
+                                />
+                                PIN Aktif
+                              </span>
+                            )}
                           </div>
                           <div className="mt-2 border-t border-slate-100 pt-2">
                             <div className="text-[11px] font-bold text-slate-600">
@@ -2031,11 +2458,22 @@ export default function SettingsPage() {
                           </td>
 
                           <td className="px-3 py-3.5 align-top">
-                            <span
-                              className={`inline-flex rounded-md px-2.5 py-0.5 text-[11px] font-extrabold ${roleMeta.badgeClass}`}
-                            >
-                              {roleMeta.label}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`inline-flex rounded-md px-2.5 py-0.5 text-[11px] font-extrabold ${roleMeta.badgeClass}`}
+                              >
+                                {roleMeta.label}
+                              </span>
+                              {member.hasSupervisorPin && (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                                  <KeyRound
+                                    className="h-3 w-3"
+                                    aria-hidden="true"
+                                  />
+                                  PIN Aktif
+                                </span>
+                              )}
+                            </div>
                           </td>
 
                           <td className="px-3 py-3.5 align-top text-xs font-semibold text-slate-700">
@@ -2248,6 +2686,18 @@ export default function SettingsPage() {
                   <span className="text-slate-600">Peran Aktif</span>
                   <strong className="text-emerald-800">{auth.role}</strong>
                 </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-600">PIN Supervisor</span>
+                  <strong
+                    className={
+                      auth.hasSupervisorPin
+                        ? "text-emerald-800"
+                        : "text-amber-800"
+                    }
+                  >
+                    {auth.hasSupervisorPin ? "Aktif (6 Digit)" : "Belum Diatur"}
+                  </strong>
+                </div>
               </div>
 
               <div className="mt-5 flex flex-wrap gap-2.5">
@@ -2267,6 +2717,103 @@ export default function SettingsPage() {
                   <span>Lihat Audit Log</span>
                 </Link>
               </div>
+
+              {/* Pengaturan PIN Supervisor 6 Digit */}
+              <form
+                onSubmit={handleSaveMySupervisorPin}
+                className="mt-6 space-y-3 rounded-xl border border-slate-200 bg-surface-muted/70 p-4"
+              >
+                <div>
+                  <h3 className="text-xs font-extrabold text-slate-900">
+                    PIN Supervisor Saya (6 Digit)
+                  </h3>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
+                    Digunakan di layar Kasir (POS) untuk menyetujui diskon di
+                    atas batas kasir, void struk, atau retur barang tanpa perlu
+                    logout dari akun kasir.
+                  </p>
+                </div>
+
+                {myPinFeedback && (
+                  <div
+                    role={myPinFeedback.type === "error" ? "alert" : "status"}
+                    className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+                      myPinFeedback.type === "success"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                        : "border-red-200 bg-red-50 text-red-800"
+                    }`}
+                  >
+                    {myPinFeedback.text}
+                  </div>
+                )}
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="my-pin-password"
+                      className="mb-1 block text-[11px] font-bold text-slate-700"
+                    >
+                      Kata Sandi Akun Anda *
+                    </label>
+                    <input
+                      id="my-pin-password"
+                      type="password"
+                      required
+                      value={myPinCurrentPassword}
+                      onChange={(e) => setMyPinCurrentPassword(e.target.value)}
+                      placeholder="Verifikasi sandi login"
+                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-emerald-700"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="my-supervisor-pin"
+                      className="mb-1 block text-[11px] font-bold text-slate-700"
+                    >
+                      PIN Baru (6 Digit Angka)
+                    </label>
+                    <input
+                      id="my-supervisor-pin"
+                      type="password"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={6}
+                      value={mySupervisorPin}
+                      onChange={(e) =>
+                        setMySupervisorPin(
+                          e.target.value.replace(/\D/g, "").slice(0, 6),
+                        )
+                      }
+                      placeholder="******"
+                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 font-mono text-sm font-bold tracking-[0.35em] text-slate-900 focus:border-emerald-700"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={savingMyPin || mySupervisorPin.length !== 6}
+                    className="inline-flex min-h-11 items-center rounded-xl bg-pine px-4 text-xs font-extrabold text-white transition hover:bg-pine-hover disabled:opacity-50"
+                  >
+                    {savingMyPin
+                      ? "Menyimpan..."
+                      : auth.hasSupervisorPin
+                        ? "Perbarui PIN Supervisor"
+                        : "Simpan PIN Supervisor"}
+                  </button>
+                  {auth.hasSupervisorPin && (
+                    <button
+                      type="button"
+                      disabled={savingMyPin}
+                      onClick={() => void handleClearMySupervisorPin()}
+                      className="inline-flex min-h-11 items-center rounded-xl border border-red-200 bg-white px-4 text-xs font-bold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                    >
+                      Hapus PIN
+                    </button>
+                  )}
+                </div>
+              </form>
             </div>
 
             {/* Ringkasan Kesiapan Operasional */}
@@ -2629,9 +3176,33 @@ export default function SettingsPage() {
                       type="text"
                       value={storeOnlineWhatsapp}
                       onChange={(e) => setStoreOnlineWhatsapp(e.target.value)}
-                      placeholder="Kosongkan untuk ikut nomor WA cabang/pusat"
+                      placeholder="Kosongkan agar otomatis ikut nomor WA cabang/Profil Usaha"
                       className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3 text-sm text-ink focus:border-pine"
                     />
+                    {modalOnlineWaInvalid && (
+                      <p className="mt-1.5 text-[11px] font-bold text-copper-ink">
+                        Nomor WA khusus belum valid sebagai nomor seluler (contoh:
+                        0812...). Sistem akan memakai nomor cadangan yang valid.
+                      </p>
+                    )}
+                    <div className="mt-2 rounded-lg border border-canvas-border bg-white px-3 py-2 text-[11px] leading-snug text-ink-muted">
+                      {modalResolvedWa.raw ? (
+                        <span>
+                          Nomor aktif saat pelanggan klik Chat WA:{" "}
+                          <strong className="font-mono text-ink">
+                            {modalResolvedWa.raw}
+                          </strong>{" "}
+                          (wa.me/{modalResolvedWa.normalized}) ·{" "}
+                          {STORE_WHATSAPP_SOURCE_LABELS[modalResolvedWa.source]}
+                        </span>
+                      ) : (
+                        <span>
+                          Belum ada nomor WA seluler yang valid (telepon kabel
+                          seperti 021-... dilewati). Isi nomor HP 08... di sini
+                          atau di Profil Usaha.
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div>
@@ -2827,6 +3398,20 @@ export default function SettingsPage() {
                     {!requiresStoreSelection && (
                       <option value="">Semua Cabang (Default Utama)</option>
                     )}
+                    {staffStoreId &&
+                      !activeStores.some((s) => s.id === staffStoreId) &&
+                      (() => {
+                        const inactiveStore = stores.find(
+                          (s) => s.id === staffStoreId,
+                        );
+                        return (
+                          <option value={staffStoreId} disabled>
+                            {inactiveStore
+                              ? `[${inactiveStore.code}] ${inactiveStore.name} (Nonaktif - pilih cabang aktif)`
+                              : "Cabang sebelumnya nonaktif - pilih cabang aktif"}
+                          </option>
+                        );
+                      })()}
                     {activeStores.map((s) => (
                       <option key={s.id} value={s.id}>
                         [{s.code}] {s.name}
@@ -2866,6 +3451,57 @@ export default function SettingsPage() {
                   className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-emerald-700"
                 />
               </div>
+
+              {(staffRole === "OWNER" || staffRole === "ADMIN") && (
+                <div className="space-y-2.5 rounded-xl border border-slate-200 bg-surface-muted/70 p-3.5">
+                  <div>
+                    <label
+                      htmlFor="staff-supervisor-pin-input"
+                      className="mb-1 flex items-center gap-1.5 text-xs font-bold text-slate-700"
+                    >
+                      <KeyRound
+                        className="h-3.5 w-3.5 text-amber-700"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {editingStaff?.hasSupervisorPin
+                          ? "Ganti PIN Supervisor (6 digit, kosongkan jika tetap)"
+                          : "PIN Supervisor 6 Digit (opsional)"}
+                      </span>
+                    </label>
+                    <input
+                      id="staff-supervisor-pin-input"
+                      type="password"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={6}
+                      disabled={staffClearSupervisorPin}
+                      value={staffSupervisorPin}
+                      onChange={(e) =>
+                        setStaffSupervisorPin(
+                          e.target.value.replace(/\D/g, "").slice(0, 6),
+                        )
+                      }
+                      placeholder="6 digit angka"
+                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 font-mono text-sm font-bold tracking-[0.35em] text-slate-900 focus:border-emerald-700 disabled:bg-slate-100"
+                    />
+                  </div>
+                  {editingStaff?.hasSupervisorPin && (
+                    <label className="flex items-center gap-2 text-xs font-semibold text-red-700">
+                      <input
+                        type="checkbox"
+                        checked={staffClearSupervisorPin}
+                        onChange={(e) => {
+                          setStaffClearSupervisorPin(e.target.checked);
+                          if (e.target.checked) setStaffSupervisorPin("");
+                        }}
+                        className="h-4 w-4 rounded border-slate-300 accent-red-600"
+                      />
+                      Hapus PIN Supervisor akun ini
+                    </label>
+                  )}
+                </div>
+              )}
 
               {editingStaff && (
                 <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-surface-muted px-3.5 py-3 text-xs font-bold text-slate-800">
@@ -2908,6 +3544,19 @@ export default function SettingsPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {showQrModal && (
+        <StorefrontQrModal
+          tenantSlug={auth.tenant.slug}
+          tenantName={tenantProfile?.name ?? auth.tenant.name}
+          tagline={tenantProfile?.tagline ?? auth.tenant.tagline}
+          city={tenantProfile?.city ?? null}
+          activeOnlineStoreCount={
+            stores.filter((s) => s.isActive && s.isOnlineEnabled).length
+          }
+          onClose={() => setShowQrModal(false)}
+        />
       )}
 
       {showChangePassword && (

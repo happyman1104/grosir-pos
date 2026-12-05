@@ -189,6 +189,64 @@ describe("Retur Sebagian — calculatePartialReturn", () => {
       }),
     ).toThrow(/melebihi sisa/);
   });
+
+  it("mengecualikan deliveryFee dari perhitungan refund dan batas maksimum retur pesanan online", () => {
+    const deliveryOrderItems = [
+      {
+        saleItemId: "33333333-3333-4333-8333-333333333333",
+        productId: "prod-a",
+        productNameSnapshot: "Minyak Goreng 2L",
+        skuSnapshot: "MIN-2L",
+        unitNameSnapshot: "Pcs",
+        factorToBaseSnapshot: "1.000",
+        qty: "1.000",
+        unitPriceSnapshot: "25000.00",
+        costPriceSnapshot: "21000.00",
+        lineTotal: "25000.00",
+        alreadyReturnedQty: "0.000",
+      },
+      {
+        saleItemId: "44444444-4444-4444-8444-444444444444",
+        productId: "prod-b",
+        productNameSnapshot: "Gula 1Kg",
+        skuSnapshot: "GUL-1K",
+        unitNameSnapshot: "Pcs",
+        factorToBaseSnapshot: "1.000",
+        qty: "1.000",
+        unitPriceSnapshot: "25000.00",
+        costPriceSnapshot: "20000.00",
+        lineTotal: "25000.00",
+        alreadyReturnedQty: "0.000",
+      },
+    ];
+
+    const partial = calculatePartialReturn({
+      saleSubtotal: "50000.00",
+      saleGrandTotal: "60000.00",
+      saleDeliveryFee: "10000.00",
+      previousRefundTotal: "0.00",
+      saleItems: deliveryOrderItems,
+      requestedItems: [
+        { saleItemId: "33333333-3333-4333-8333-333333333333", qty: "1" },
+      ],
+    });
+    expect(partial.refundTotal.toFixed(2)).toBe("25000.00");
+    expect(partial.items[0].refundAmount.toFixed(2)).toBe("25000.00");
+
+    const full = calculatePartialReturn({
+      saleSubtotal: "50000.00",
+      saleGrandTotal: "60000.00",
+      saleDeliveryFee: "10000.00",
+      previousRefundTotal: "0.00",
+      saleItems: deliveryOrderItems,
+      requestedItems: [
+        { saleItemId: "33333333-3333-4333-8333-333333333333", qty: "1" },
+        { saleItemId: "44444444-4444-4444-8444-444444444444", qty: "1" },
+      ],
+    });
+    expect(full.isFullRemainingReturn).toBe(true);
+    expect(full.refundTotal.toFixed(2)).toBe("50000.00");
+  });
 });
 
 describe("Validasi Zod Shift & Retur", () => {

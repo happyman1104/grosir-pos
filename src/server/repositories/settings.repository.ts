@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import Decimal from "decimal.js";
 import { prisma } from "@/infrastructure/database/prisma";
+import { AppError } from "@/lib/errors";
 import type { BusinessType, StockPolicy, TenantRole } from "@/types/enums";
 import type {
   StaffMemberDTO,
@@ -24,6 +25,9 @@ function serializeTenant(tenant: {
   operatingHours: string | null;
   receiptFooter: string | null;
   showStoreContactOnReceipt: boolean;
+  taxEnabled: boolean;
+  taxRatePct: Prisma.Decimal;
+  cashierMaxDiscountPct: Prisma.Decimal;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -44,6 +48,9 @@ function serializeTenant(tenant: {
     operatingHours: tenant.operatingHours,
     receiptFooter: tenant.receiptFooter,
     showStoreContactOnReceipt: tenant.showStoreContactOnReceipt,
+    taxEnabled: tenant.taxEnabled,
+    taxRatePct: tenant.taxRatePct.toFixed(2),
+    cashierMaxDiscountPct: tenant.cashierMaxDiscountPct.toFixed(2),
     isActive: tenant.isActive,
     createdAt: tenant.createdAt.toISOString(),
     updatedAt: tenant.updatedAt.toISOString(),
@@ -102,6 +109,7 @@ function serializeMember(member: {
   id: string;
   userId: string;
   role: string;
+  pinHash: string | null;
   defaultStoreId: string | null;
   isActive: boolean;
   createdAt: Date;
@@ -129,6 +137,7 @@ function serializeMember(member: {
     defaultStoreName: member.defaultStore?.name ?? null,
     isActive: member.isActive,
     userIsActive: member.user.isActive,
+    hasSupervisorPin: Boolean(member.pinHash),
     createdAt: member.createdAt.toISOString(),
     updatedAt: member.updatedAt.toISOString(),
   };
@@ -163,6 +172,9 @@ export const settingsRepository = {
     operatingHours: string | null;
     receiptFooter: string | null;
     showStoreContactOnReceipt: boolean;
+    taxEnabled?: boolean;
+    taxRatePct?: string;
+    cashierMaxDiscountPct?: string;
     ipAddress?: string | null;
   }): Promise<TenantProfileDTO> {
     return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -182,6 +194,19 @@ export const settingsRepository = {
           operatingHours: input.operatingHours,
           receiptFooter: input.receiptFooter,
           showStoreContactOnReceipt: input.showStoreContactOnReceipt,
+          ...(input.taxEnabled !== undefined
+            ? { taxEnabled: input.taxEnabled }
+            : {}),
+          ...(input.taxRatePct !== undefined
+            ? { taxRatePct: new Decimal(input.taxRatePct).toFixed(2) }
+            : {}),
+          ...(input.cashierMaxDiscountPct !== undefined
+            ? {
+                cashierMaxDiscountPct: new Decimal(
+                  input.cashierMaxDiscountPct,
+                ).toFixed(2),
+              }
+            : {}),
         },
       });
 
@@ -201,6 +226,9 @@ export const settingsRepository = {
             ownerName: updated.ownerName,
             city: updated.city,
             showStoreContactOnReceipt: updated.showStoreContactOnReceipt,
+            taxEnabled: updated.taxEnabled,
+            taxRatePct: updated.taxRatePct.toFixed(2),
+            cashierMaxDiscountPct: updated.cashierMaxDiscountPct.toFixed(2),
             hasReceiptFooter: Boolean(updated.receiptFooter),
           }),
           ipAddress: input.ipAddress ?? null,
@@ -330,6 +358,25 @@ export const settingsRepository = {
     ipAddress?: string | null;
   }): Promise<StoreManagementDTO> {
     return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      if (!input.isActive) {
+        const activeStores = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id
+          FROM stores
+          WHERE tenantId = ${input.tenantId}
+            AND isActive = true
+          FOR UPDATE
+        `;
+        const remainingActive = activeStores.filter(
+          (s) => s.id !== input.storeId,
+        );
+        if (remainingActive.length === 0) {
+          throw new AppError(
+            "Toko wajib memiliki minimal satu cabang aktif.",
+            400,
+          );
+        }
+      }
+
       if (input.isMain) {
         await tx.store.updateMany({
           where: {
@@ -459,6 +506,7 @@ export const settingsRepository = {
         tenantId,
         role: "OWNER",
         isActive: true,
+        user: { isActive: true },
       },
     });
   },
@@ -472,6 +520,7 @@ export const settingsRepository = {
     email: string;
     phone: string | null;
     passwordHash: string;
+    pinHash?: string | null;
     role: TenantRole;
     defaultStoreId: string | null;
     ipAddress?: string | null;
@@ -492,6 +541,7 @@ export const settingsRepository = {
           tenantId: input.tenantId,
           userId: user.id,
           role: input.role,
+          pinHash: input.pinHash ?? null,
           defaultStoreId: input.defaultStoreId,
           isActive: true,
         },
@@ -548,17 +598,49 @@ export const settingsRepository = {
     defaultStoreId: string | null;
     isActive: boolean;
     passwordHash?: string;
+    pinHashUpdate?: string | null;
     canUpdateUserProfile: boolean;
     ipAddress?: string | null;
   }): Promise<StaffMemberDTO> {
     return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      // Cegah TOCTOU race condition agar minimal 1 OWNER aktif selalu tersisa
+      if (input.role !== "OWNER" || !input.isActive) {
+        const activeOwners = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT tm.id
+          FROM tenant_members tm
+          INNER JOIN app_users u ON u.id = tm.userId
+          WHERE tm.tenantId = ${input.tenantId}
+            AND tm.role = 'OWNER'
+            AND tm.isActive = true
+            AND u.isActive = true
+          FOR UPDATE
+        `;
+        const remainingOwners = activeOwners.filter(
+          (o) => o.id !== input.memberId,
+        );
+        if (
+          activeOwners.some((o) => o.id === input.memberId) &&
+          remainingOwners.length === 0
+        ) {
+          throw new AppError(
+            "Toko wajib memiliki minimal satu akun OWNER yang aktif.",
+            400,
+          );
+        }
+      }
+
       if (input.canUpdateUserProfile) {
         await tx.appUser.update({
           where: { id: input.userId },
           data: {
             fullName: input.fullName,
             phone: input.phone,
-            ...(input.passwordHash ? { passwordHash: input.passwordHash } : {}),
+            ...(input.passwordHash
+              ? {
+                  passwordHash: input.passwordHash,
+                  tokenVersion: { increment: 1 },
+                }
+              : {}),
           },
         });
       }
@@ -569,6 +651,9 @@ export const settingsRepository = {
           role: input.role,
           defaultStoreId: input.defaultStoreId,
           isActive: input.isActive,
+          ...(input.pinHashUpdate !== undefined
+            ? { pinHash: input.pinHashUpdate }
+            : {}),
         },
         include: {
           user: {

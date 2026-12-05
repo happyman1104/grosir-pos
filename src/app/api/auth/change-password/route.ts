@@ -4,7 +4,7 @@ import { handleApiError, TooManyRequestsError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
 import {
   changePasswordLimiter,
-  extractClientIp,
+  extractClientIpOrNull,
 } from "@/server/auth/rate-limit";
 import { authService } from "@/server/services/auth.service";
 
@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const parsed = changePasswordSchema.parse(body);
-    const ipAddress = extractClientIp(request.headers);
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     await authService.changePassword(
       auth,

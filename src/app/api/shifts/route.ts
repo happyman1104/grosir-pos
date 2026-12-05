@@ -2,12 +2,15 @@ import { NextResponse, type NextRequest } from "next/server";
 import { openShiftSchema } from "@/features/shifts/schemas";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { shiftService } from "@/server/services/shift.service";
 import type { ShiftStatus } from "@/types/shift";
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await requireAuthContext();
+    const auth = await requireAuthContext({
+      allowedRoles: ["OWNER", "ADMIN", "CASHIER"],
+    });
     const { searchParams } = new URL(request.url);
     const statusParam = searchParams.get("status");
     const limitParam = searchParams.get("limit");
@@ -33,12 +36,12 @@ export async function POST(request: NextRequest) {
   try {
     const auth = await requireAuthContext({
       allowedRoles: ["OWNER", "ADMIN", "CASHIER"],
+      requireDevice: true,
     });
     const body = await request.json();
     const parsed = openShiftSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const shift = await shiftService.openShift(auth, parsed, ipAddress);
 

@@ -1,6 +1,7 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import Decimal from "decimal.js";
+import { buildIndonesianPhoneVariants } from "@/features/consumer/schemas";
 import {
   convertToBaseQty,
   resolveEffectiveUnitPrice,
@@ -8,9 +9,13 @@ import {
 import {
   computeAvailableOnlineQty,
   computeOnlineDeliveryFee,
+  formatStockQtyDisplay,
   isValidOrderStatusTransition,
+  maskCustomerName,
   maskDeliveryAddress,
   maskPhoneNumber,
+  normalizeWhatsappNumber,
+  resolveStoreWhatsapp,
 } from "@/features/o2o/calculations";
 import { prisma } from "@/infrastructure/database/prisma";
 import {
@@ -20,6 +25,7 @@ import {
 } from "@/lib/date";
 import { AppError, ConflictError, NotFoundError } from "@/lib/errors";
 import { OptimisticLockError, runWithTransactionRetry } from "@/lib/retry";
+import { shiftRepository } from "@/server/repositories/shift.repository";
 import type {
   BusinessType,
   FulfillmentType,
@@ -31,11 +37,13 @@ import type {
   OnlineOrderDTO,
   OnlineOrderListStatsDTO,
   PublicProductDTO,
+  PublicShopDirectoryItemDTO,
+  PublicShopDirectoryResponseDTO,
   PublicStoreOptionDTO,
   PublicStorefrontResponseDTO,
 } from "@/types/o2o";
 
-const ORDER_INCLUDE = {
+export const ONLINE_ORDER_INCLUDE = {
   tenant: {
     select: {
       name: true,
@@ -70,6 +78,8 @@ const ORDER_INCLUDE = {
   },
 } satisfies Prisma.OnlineOrderInclude;
 
+const ORDER_INCLUDE = ONLINE_ORDER_INCLUDE;
+
 type OnlineOrderWithRelations = Prisma.OnlineOrderGetPayload<{
   include: typeof ORDER_INCLUDE;
 }>;
@@ -83,6 +93,14 @@ function generateRandomOrderTag(length = 4): string {
     out += ORDER_CODE_ALPHABET[bytes[i] % ORDER_CODE_ALPHABET.length];
   }
   return out;
+}
+
+function tokensEqual(a: string | null | undefined, b: string): boolean {
+  if (!a) return false;
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
 }
 
 function generatePublicToken(): string {
@@ -125,15 +143,19 @@ function serializeStoreOption(store: {
   };
 }
 
-function serializeOrder(
+export function serializeOnlineOrder(
   order: OnlineOrderWithRelations,
-  options?: { includePublicToken?: boolean; maskSensitive?: boolean },
+  options?: {
+    includePublicToken?: boolean;
+    maskSensitive?: boolean;
+    canConsumerCancel?: boolean;
+  },
 ): OnlineOrderDTO {
-  const storeWa =
-    order.store.onlineWhatsapp?.trim() ||
-    order.store.phone?.trim() ||
-    order.tenant.phone?.trim() ||
-    null;
+  const storeWa = resolveStoreWhatsapp({
+    storeOnlineWhatsapp: order.store.onlineWhatsapp,
+    storePhone: order.store.phone,
+    tenantPhone: order.tenant.phone,
+  }).raw;
 
   return {
     id: order.id,
@@ -143,7 +165,7 @@ function serializeOrder(
     fulfillmentType: order.fulfillmentType as FulfillmentType,
     paymentMethod: order.paymentMethod as PaymentMethod,
     paymentStatus: order.paymentStatus as OnlinePaymentStatus,
-    paymentReference: order.paymentReference,
+    paymentReference: options?.maskSensitive ? null : order.paymentReference,
     storeId: order.storeId,
     storeCode: order.store.code,
     storeName: order.store.name,
@@ -153,7 +175,9 @@ function serializeOrder(
     tenantName: order.tenant.name,
     tenantSlug: order.tenant.slug,
     customerId: order.customerId,
-    customerName: order.customerName,
+    customerName: options?.maskSensitive
+      ? maskCustomerName(order.customerName)
+      : order.customerName,
     customerPhone: options?.maskSensitive
       ? maskPhoneNumber(order.customerPhone)
       : order.customerPhone,
@@ -166,10 +190,17 @@ function serializeOrder(
     deliveryFee: order.deliveryFee.toFixed(2),
     grandTotal: order.grandTotal.toFixed(2),
     stockReserved: order.stockReserved,
+    ...(options?.canConsumerCancel !== undefined
+      ? { canConsumerCancel: options.canConsumerCancel }
+      : {}),
     cancelReason: order.cancelReason,
-    handledByName: order.handledByUser?.fullName ?? null,
-    linkedSaleId: order.sale?.id ?? null,
-    linkedReceiptNumber: order.sale?.receiptNumber ?? null,
+    handledByName: options?.maskSensitive
+      ? null
+      : (order.handledByUser?.fullName ?? null),
+    linkedSaleId: options?.maskSensitive ? null : (order.sale?.id ?? null),
+    linkedReceiptNumber: options?.maskSensitive
+      ? null
+      : (order.sale?.receiptNumber ?? null),
     createdAt: order.createdAt.toISOString(),
     createdAtJakarta: formatJakartaDateTime(order.createdAt),
     confirmedAtJakarta: order.confirmedAt
@@ -206,6 +237,126 @@ function serializeOrder(
 }
 
 export const o2oRepository = {
+  async listPublicShops(params?: {
+    q?: string;
+    city?: string;
+  }): Promise<PublicShopDirectoryResponseDTO> {
+    const keyword = params?.q?.trim().slice(0, 100).toLowerCase() ?? "";
+    const cityFilter = params?.city?.trim().slice(0, 100).toLowerCase() ?? "";
+
+    const tenants = await prisma.tenant.findMany({
+      where: {
+        isActive: true,
+        stores: {
+          some: {
+            isActive: true,
+            isOnlineEnabled: true,
+          },
+        },
+      },
+      include: {
+        stores: {
+          where: {
+            isActive: true,
+            isOnlineEnabled: true,
+          },
+          orderBy: [{ isMain: "desc" }, { code: "asc" }],
+        },
+        _count: {
+          select: {
+            products: {
+              where: {
+                isActive: true,
+                isOnlineVisible: true,
+                units: { some: { isActive: true } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ name: "asc" }],
+    });
+
+    const citySet = new Set<string>();
+    const shops: PublicShopDirectoryItemDTO[] = [];
+
+    for (const t of tenants) {
+      if (t.city?.trim()) {
+        citySet.add(t.city.trim());
+      }
+
+      if (cityFilter && (t.city?.trim().toLowerCase() ?? "") !== cityFilter) {
+        continue;
+      }
+
+      if (keyword) {
+        const matchTenant =
+          t.name.toLowerCase().includes(keyword) ||
+          (t.city?.toLowerCase().includes(keyword) ?? false) ||
+          (t.tagline?.toLowerCase().includes(keyword) ?? false) ||
+          t.stores.some((s) => s.name.toLowerCase().includes(keyword));
+        if (!matchTenant) continue;
+      }
+
+      const deliveryStores = t.stores.filter((s) => s.onlineDeliveryEnabled);
+      const lowestDeliveryFeeDec =
+        deliveryStores.length > 0
+          ? deliveryStores.reduce((min, s) => {
+              const cur = new Decimal(s.deliveryFee.toString());
+              return cur.lt(min) ? cur : min;
+            }, new Decimal(deliveryStores[0].deliveryFee.toString()))
+          : null;
+
+      const freeDelThresholds = deliveryStores
+        .map((s) => s.freeDeliveryMinAmount)
+        .filter((v): v is Prisma.Decimal => v !== null && Number(v.toString()) > 0);
+      const lowestFreeMinDec =
+        freeDelThresholds.length > 0
+          ? freeDelThresholds.reduce((min, d) => {
+              const cur = new Decimal(d.toString());
+              return cur.lt(min) ? cur : min;
+            }, new Decimal(freeDelThresholds[0].toString()))
+          : null;
+
+      shops.push({
+        id: t.id,
+        name: t.name,
+        slug: t.slug,
+        businessType: t.businessType as BusinessType,
+        tagline: t.tagline,
+        city: t.city,
+        operatingHours: t.operatingHours,
+        productCount: t._count.products,
+        lowestDeliveryFee: lowestDeliveryFeeDec
+          ? lowestDeliveryFeeDec.toFixed(2)
+          : null,
+        lowestFreeDeliveryMin: lowestFreeMinDec
+          ? lowestFreeMinDec.toFixed(2)
+          : null,
+        hasDelivery: t.stores.some((s) => s.onlineDeliveryEnabled),
+        hasPickup: t.stores.some((s) => s.onlinePickupEnabled),
+        onlineStores: t.stores.map((s) => ({
+          id: s.id,
+          code: s.code,
+          name: s.name,
+          address: s.address,
+          onlineDeliveryEnabled: s.onlineDeliveryEnabled,
+          onlinePickupEnabled: s.onlinePickupEnabled,
+          deliveryFee: s.deliveryFee.toFixed(2),
+          minOrderAmount: s.minOrderAmount.toFixed(2),
+          freeDeliveryMinAmount: s.freeDeliveryMinAmount
+            ? s.freeDeliveryMinAmount.toFixed(2)
+            : null,
+        })),
+      });
+    }
+
+    return {
+      cities: Array.from(citySet).sort((a, b) => a.localeCompare(b)),
+      shops,
+    };
+  },
+
   async getPublicStorefront(params: {
     tenantSlug: string;
     storeId?: string;
@@ -337,6 +488,7 @@ export const o2oRepository = {
   async createPublicOrder(input: {
     tenantSlug: string;
     storeId: string;
+    consumerAccountId?: string | null;
     fulfillmentType: FulfillmentType;
     paymentMethod: PaymentMethod;
     customerName: string;
@@ -351,206 +503,243 @@ export const o2oRepository = {
     ipAddress?: string | null;
   }): Promise<OnlineOrderDTO> {
     const slug = input.tenantSlug.trim().toLowerCase();
-    const tenant = await prisma.tenant.findFirst({
-      where: { slug, isActive: true },
-    });
-    if (!tenant) {
-      throw new NotFoundError("Toko tidak ditemukan atau sedang nonaktif.");
-    }
-
-    const store = await prisma.store.findFirst({
-      where: {
-        id: input.storeId,
-        tenantId: tenant.id,
-        isActive: true,
-        isOnlineEnabled: true,
-      },
-    });
-    if (!store) {
-      throw new NotFoundError(
-        "Cabang toko online tidak ditemukan atau sedang tutup.",
-      );
-    }
-
-    if (input.fulfillmentType === "DELIVERY" && !store.onlineDeliveryEnabled) {
+    const normalizedPhone = normalizeWhatsappNumber(input.customerPhone);
+    if (!normalizedPhone) {
       throw new AppError(
-        "Layanan Antar Kurir sedang tidak tersedia di cabang ini.",
-        400,
-      );
-    }
-    if (input.fulfillmentType === "PICKUP" && !store.onlinePickupEnabled) {
-      throw new AppError(
-        "Layanan Ambil di Toko sedang tidak tersedia di cabang ini.",
+        "Format nomor WhatsApp tidak valid (gunakan nomor seluler aktif, misal 0812...).",
         400,
       );
     }
 
-    const productIds = Array.from(new Set(input.items.map((i) => i.productId)));
-    const products = await prisma.product.findMany({
-      where: {
-        tenantId: tenant.id,
-        id: { in: productIds },
-        isActive: true,
-        isOnlineVisible: true,
-      },
-      include: {
-        units: { where: { isActive: true } },
-        priceTiers: {
-          where: {
-            isActive: true,
-            OR: [{ storeId: null }, { storeId: store.id }],
-          },
-        },
-        stockBalances: { where: { storeId: store.id } },
-      },
-    });
-
-    const productMap = new Map(products.map((p) => [p.id, p]));
-    const requestedBaseByProduct = new Map<string, Decimal>();
-
-    let subtotalDec = new Decimal(0);
-    let savingsDec = new Decimal(0);
-
-    const preparedItems: Array<{
-      productId: string;
-      productUnitId: string;
-      productNameSnapshot: string;
-      skuSnapshot: string;
-      unitNameSnapshot: string;
-      factorToBaseSnapshot: string;
-      qty: string;
-      qtyBase: string;
-      regularUnitPriceSnapshot: string;
-      unitPriceSnapshot: string;
-      costPriceSnapshot: string;
-      appliedTierLabel: string | null;
-      lineTotal: string;
-    }> = [];
-
+    // Gabungkan item duplikat (productId + productUnitId) agar batas tier grosir & stok akurat
+    const mergedItemsMap = new Map<
+      string,
+      { productId: string; productUnitId: string; qtyDec: Decimal }
+    >();
     for (const rawItem of input.items) {
-      const product = productMap.get(rawItem.productId);
-      if (!product) {
-        throw new AppError(
-          "Salah satu produk di keranjang tidak lagi tersedia di etalase.",
-          400,
-        );
-      }
-
-      const unit = product.units.find((u) => u.id === rawItem.productUnitId);
-      if (!unit) {
-        throw new AppError(
-          `Satuan untuk produk "${product.name}" tidak valid.`,
-          400,
-        );
-      }
-
-      const qtyDec = new Decimal(rawItem.qty);
-      if (!product.isWeighable && !qtyDec.isInteger()) {
-        throw new AppError(
-          `Jumlah "${product.name}" harus bilangan bulat.`,
-          400,
-        );
-      }
-
-      const qtyBaseDec = convertToBaseQty(
-        qtyDec.toString(),
-        unit.factorToBase.toString(),
-      );
-      const prevReq = requestedBaseByProduct.get(product.id) ?? new Decimal(0);
-      requestedBaseByProduct.set(product.id, prevReq.plus(qtyBaseDec));
-
-      const tierDTOs = product.priceTiers.map((t) => ({
-        id: t.id,
-        storeId: t.storeId,
-        productId: t.productId,
-        productUnitId: t.productUnitId,
-        minQty: t.minQty.toFixed(3),
-        maxQty: t.maxQty ? t.maxQty.toFixed(3) : null,
-        price: t.price.toFixed(2),
-        tierLabel: t.tierLabel,
-        isActive: t.isActive,
-      }));
-
-      const resolved = resolveEffectiveUnitPrice({
-        unit: { id: unit.id, sellPrice: unit.sellPrice.toFixed(2) },
-        qty: qtyDec.toString(),
-        priceTiers: tierDTOs,
-        storeId: store.id,
-      });
-
-      const regularPrice = new Decimal(unit.sellPrice.toString());
-      const lineTotal = resolved.unitPrice
-        .mul(qtyDec)
-        .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-      const regularLine = regularPrice
-        .mul(qtyDec)
-        .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-      const lineSavings = Decimal.max(
-        new Decimal(0),
-        regularLine.minus(lineTotal),
-      );
-      const costSnapshot = new Decimal(product.costPrice.toString())
-        .mul(new Decimal(unit.factorToBase.toString()))
-        .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-
-      subtotalDec = subtotalDec.plus(lineTotal);
-      savingsDec = savingsDec.plus(lineSavings);
-
-      preparedItems.push({
-        productId: product.id,
-        productUnitId: unit.id,
-        productNameSnapshot: product.name,
-        skuSnapshot: product.sku,
-        unitNameSnapshot: unit.unitName,
-        factorToBaseSnapshot: unit.factorToBase.toFixed(3),
-        qty: qtyDec.toFixed(3),
-        qtyBase: qtyBaseDec.toFixed(3),
-        regularUnitPriceSnapshot: regularPrice.toFixed(2),
-        unitPriceSnapshot: resolved.unitPrice.toFixed(2),
-        costPriceSnapshot: costSnapshot.toFixed(2),
-        appliedTierLabel: resolved.appliedTierLabel,
-        lineTotal: lineTotal.toFixed(2),
-      });
-    }
-
-    // Validasi stok tersedia online (qtyOnHand - reservedQty) untuk semua item
-    for (const [productId, reqBase] of requestedBaseByProduct.entries()) {
-      const product = productMap.get(productId)!;
-      const sb = product.stockBalances[0];
-      const available = computeAvailableOnlineQty(
-        sb ? sb.qtyOnHand.toString() : "0",
-        sb ? sb.reservedQty.toString() : "0",
-      );
-      if (available.lt(reqBase)) {
-        throw new AppError(
-          `Stok "${product.name}" tidak mencukupi (tersedia ${available.toFixed(0)} ${product.baseUnit}).`,
-          400,
-        );
+      const key = `${rawItem.productId}::${rawItem.productUnitId}`;
+      const curQty = new Decimal(rawItem.qty);
+      const prev = mergedItemsMap.get(key);
+      if (prev) {
+        prev.qtyDec = prev.qtyDec.plus(curQty);
+      } else {
+        mergedItemsMap.set(key, {
+          productId: rawItem.productId,
+          productUnitId: rawItem.productUnitId,
+          qtyDec: curQty,
+        });
       }
     }
-
-    // Validasi minimal belanja untuk pengiriman kurir toko
-    const minOrderDec = new Decimal(store.minOrderAmount.toString());
-    if (input.fulfillmentType === "DELIVERY" && subtotalDec.lt(minOrderDec)) {
-      throw new AppError(
-        `Minimal belanja untuk Antar Kurir adalah Rp ${Number(minOrderDec.toFixed(0)).toLocaleString("id-ID")}.`,
-        400,
-      );
-    }
-
-    const deliveryCalc = computeOnlineDeliveryFee({
-      fulfillmentType: input.fulfillmentType,
-      subtotal: subtotalDec.toFixed(2),
-      baseDeliveryFee: store.deliveryFee.toFixed(2),
-      freeDeliveryMinAmount: store.freeDeliveryMinAmount?.toFixed(2) ?? null,
-    });
-
-    const grandTotalDec = subtotalDec
-      .plus(deliveryCalc.deliveryFee)
-      .toDecimalPlaces(2);
+    const mergedItems = Array.from(mergedItemsMap.values());
+    const productIds = Array.from(new Set(mergedItems.map((i) => i.productId)));
 
     const created = await runWithTransactionRetry(async () => {
       return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        const tenant = await tx.tenant.findFirst({
+          where: { slug, isActive: true },
+        });
+        if (!tenant) {
+          throw new NotFoundError("Toko tidak ditemukan atau sedang nonaktif.");
+        }
+
+        const store = await tx.store.findFirst({
+          where: {
+            id: input.storeId,
+            tenantId: tenant.id,
+            isActive: true,
+            isOnlineEnabled: true,
+          },
+        });
+        if (!store) {
+          throw new NotFoundError(
+            "Cabang toko online tidak ditemukan atau sedang tutup.",
+          );
+        }
+
+        if (input.fulfillmentType === "DELIVERY" && !store.onlineDeliveryEnabled) {
+          throw new AppError(
+            "Layanan Antar Kurir sedang tidak tersedia di cabang ini.",
+            400,
+          );
+        }
+        if (input.fulfillmentType === "PICKUP" && !store.onlinePickupEnabled) {
+          throw new AppError(
+            "Layanan Ambil di Toko sedang tidak tersedia di cabang ini.",
+            400,
+          );
+        }
+
+        const products = await tx.product.findMany({
+          where: {
+            tenantId: tenant.id,
+            id: { in: productIds },
+            isActive: true,
+            isOnlineVisible: true,
+          },
+          include: {
+            units: { where: { isActive: true } },
+            priceTiers: {
+              where: {
+                isActive: true,
+                OR: [{ storeId: null }, { storeId: store.id }],
+              },
+            },
+            stockBalances: { where: { storeId: store.id } },
+          },
+        });
+
+        const productMap = new Map(products.map((p) => [p.id, p]));
+        const requestedBaseByProduct = new Map<string, Decimal>();
+
+        let subtotalDec = new Decimal(0);
+        let savingsDec = new Decimal(0);
+
+        const preparedItems: Array<{
+          productId: string;
+          productUnitId: string;
+          productNameSnapshot: string;
+          skuSnapshot: string;
+          unitNameSnapshot: string;
+          factorToBaseSnapshot: string;
+          qty: string;
+          qtyBase: string;
+          regularUnitPriceSnapshot: string;
+          unitPriceSnapshot: string;
+          costPriceSnapshot: string;
+          appliedTierLabel: string | null;
+          lineTotal: string;
+        }> = [];
+
+        for (const item of mergedItems) {
+          const product = productMap.get(item.productId);
+          if (!product) {
+            throw new AppError(
+              "Salah satu produk di keranjang tidak lagi tersedia di etalase.",
+              400,
+            );
+          }
+
+          const unit = product.units.find((u) => u.id === item.productUnitId);
+          if (!unit) {
+            throw new AppError(
+              `Satuan untuk produk "${product.name}" tidak valid.`,
+              400,
+            );
+          }
+
+          const qtyDec = item.qtyDec;
+          if (!product.isWeighable && !qtyDec.isInteger()) {
+            throw new AppError(
+              `Jumlah "${product.name}" harus bilangan bulat.`,
+              400,
+            );
+          }
+
+          const qtyBaseDec = convertToBaseQty(
+            qtyDec.toString(),
+            unit.factorToBase.toString(),
+          );
+          if (qtyBaseDec.lte(0)) {
+            throw new AppError(
+              `Jumlah "${product.name}" terlalu kecil untuk dihitung stok.`,
+              400,
+            );
+          }
+          const prevReq =
+            requestedBaseByProduct.get(product.id) ?? new Decimal(0);
+          requestedBaseByProduct.set(product.id, prevReq.plus(qtyBaseDec));
+
+          const tierDTOs = product.priceTiers.map((t) => ({
+            id: t.id,
+            storeId: t.storeId,
+            productId: t.productId,
+            productUnitId: t.productUnitId,
+            minQty: t.minQty.toFixed(3),
+            maxQty: t.maxQty ? t.maxQty.toFixed(3) : null,
+            price: t.price.toFixed(2),
+            tierLabel: t.tierLabel,
+            isActive: t.isActive,
+          }));
+
+          const resolved = resolveEffectiveUnitPrice({
+            unit: { id: unit.id, sellPrice: unit.sellPrice.toFixed(2) },
+            qty: qtyDec.toString(),
+            priceTiers: tierDTOs,
+            storeId: store.id,
+          });
+
+          const regularPrice = new Decimal(unit.sellPrice.toString());
+          const lineTotal = resolved.unitPrice
+            .mul(qtyDec)
+            .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+          const regularLine = regularPrice
+            .mul(qtyDec)
+            .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+          const lineSavings = Decimal.max(
+            new Decimal(0),
+            regularLine.minus(lineTotal),
+          );
+          const costSnapshot = new Decimal(product.costPrice.toString())
+            .mul(new Decimal(unit.factorToBase.toString()))
+            .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+
+          subtotalDec = subtotalDec.plus(lineTotal);
+          savingsDec = savingsDec.plus(lineSavings);
+
+          preparedItems.push({
+            productId: product.id,
+            productUnitId: unit.id,
+            productNameSnapshot: product.name,
+            skuSnapshot: product.sku,
+            unitNameSnapshot: unit.unitName,
+            factorToBaseSnapshot: unit.factorToBase.toFixed(3),
+            qty: qtyDec.toFixed(3),
+            qtyBase: qtyBaseDec.toFixed(3),
+            regularUnitPriceSnapshot: regularPrice.toFixed(2),
+            unitPriceSnapshot: resolved.unitPrice.toFixed(2),
+            costPriceSnapshot: costSnapshot.toFixed(2),
+            appliedTierLabel: resolved.appliedTierLabel,
+            lineTotal: lineTotal.toFixed(2),
+          });
+        }
+
+        // Validasi stok tersedia online (qtyOnHand - reservedQty) untuk semua item di dalam transaksi
+        for (const [productId, reqBase] of requestedBaseByProduct.entries()) {
+          const product = productMap.get(productId)!;
+          const sb = product.stockBalances[0];
+          const available = computeAvailableOnlineQty(
+            sb ? sb.qtyOnHand.toString() : "0",
+            sb ? sb.reservedQty.toString() : "0",
+          );
+          if (available.lt(reqBase)) {
+            throw new AppError(
+              `Stok "${product.name}" tidak mencukupi (tersedia ${formatStockQtyDisplay(available, product.isWeighable)} ${product.baseUnit}).`,
+              400,
+            );
+          }
+        }
+
+        // Validasi minimal belanja untuk pengiriman kurir toko
+        const minOrderDec = new Decimal(store.minOrderAmount.toString());
+        if (input.fulfillmentType === "DELIVERY" && subtotalDec.lt(minOrderDec)) {
+          throw new AppError(
+            `Minimal belanja untuk Antar Kurir adalah Rp ${Number(minOrderDec.toFixed(0)).toLocaleString("id-ID")}.`,
+            400,
+          );
+        }
+
+        const deliveryCalc = computeOnlineDeliveryFee({
+          fulfillmentType: input.fulfillmentType,
+          subtotal: subtotalDec.toFixed(2),
+          baseDeliveryFee: store.deliveryFee.toFixed(2),
+          freeDeliveryMinAmount:
+            store.freeDeliveryMinAmount?.toFixed(2) ?? null,
+        });
+
+        const grandTotalDec = subtotalDec
+          .plus(deliveryCalc.deliveryFee)
+          .toDecimalPlaces(2);
+
         const now = nowUtc();
         const dateSegment = getJakartaDateSegment(now).slice(2); // YYMMDD
         const orderNumber = `ORD-${store.code}-${dateSegment}-${generateRandomOrderTag(4)}`;
@@ -560,6 +749,7 @@ export const o2oRepository = {
           data: {
             tenantId: tenant.id,
             storeId: store.id,
+            consumerAccountId: input.consumerAccountId ?? null,
             orderNumber,
             publicToken,
             status: "NEW",
@@ -567,7 +757,7 @@ export const o2oRepository = {
             paymentMethod: input.paymentMethod,
             paymentStatus: "UNPAID",
             customerName: input.customerName.trim(),
-            customerPhone: input.customerPhone.trim(),
+            customerPhone: normalizedPhone,
             deliveryAddress:
               input.fulfillmentType === "DELIVERY"
                 ? input.deliveryAddress?.trim() || null
@@ -623,12 +813,13 @@ export const o2oRepository = {
       });
     });
 
-    return serializeOrder(created, { includePublicToken: true });
+    return serializeOnlineOrder(created, { includePublicToken: true });
   },
 
   async findPublicOrderByNumber(
     orderNumber: string,
     token?: string | null,
+    options?: { viewerConsumerId?: string | null },
   ): Promise<OnlineOrderDTO | null> {
     const order = await prisma.onlineOrder.findUnique({
       where: { orderNumber: orderNumber.trim().toUpperCase() },
@@ -636,10 +827,15 @@ export const o2oRepository = {
     });
     if (!order) return null;
 
-    const hasValidToken = Boolean(token && token === order.publicToken);
-    return serializeOrder(order, {
+    const hasValidToken = tokensEqual(token, order.publicToken);
+    const isOwnerConsumer = Boolean(
+      options?.viewerConsumerId &&
+        order.consumerAccountId === options.viewerConsumerId,
+    );
+    return serializeOnlineOrder(order, {
       includePublicToken: false,
-      maskSensitive: !hasValidToken,
+      maskSensitive: !(hasValidToken || isOwnerConsumer),
+      canConsumerCancel: isOwnerConsumer && order.status === "NEW",
     });
   },
 
@@ -702,7 +898,10 @@ export const o2oRepository = {
 
     return {
       orders: ordersRaw.map((o) =>
-        serializeOrder(o, { includePublicToken: true, maskSensitive: false }),
+        serializeOnlineOrder(o, {
+          includePublicToken: true,
+          maskSensitive: false,
+        }),
       ),
       stats,
     };
@@ -799,7 +998,7 @@ export const o2oRepository = {
                 order.items.find((i) => i.productId === productId)
                   ?.productNameSnapshot ?? "Produk";
               throw new ConflictError(
-                `Stok tersedia untuk "${itemName}" tidak cukup untuk dikonfirmasi (tersedia ${available.toFixed(0)}).`,
+                `Stok tersedia untuk "${itemName}" tidak cukup untuk dikonfirmasi (tersedia ${formatStockQtyDisplay(available, true)}).`,
               );
             }
 
@@ -819,13 +1018,34 @@ export const o2oRepository = {
                 "Stok berubah bersamaan saat menahan stok pesanan online.",
               );
             }
+
+            const freshSb = await tx.stockBalance.findUnique({
+              where: { id: sb.id },
+            });
+            if (freshSb) {
+              await tx.syncChange.create({
+                data: {
+                  tenantId: input.tenantId,
+                  storeId: input.storeId,
+                  entityType: "STOCK_BALANCE",
+                  entityId: freshSb.id,
+                  changeType: "UPSERT",
+                  payload: JSON.stringify(freshSb),
+                  changedAt: now,
+                },
+              });
+            }
           }
 
           nextStockReserved = true;
         }
 
-        const updatedOrder = await tx.onlineOrder.update({
-          where: { id: order.id },
+        const guardRes = await tx.onlineOrder.updateMany({
+          where: {
+            id: order.id,
+            status: order.status,
+            stockReserved: order.stockReserved,
+          },
           data: {
             status: input.nextStatus,
             stockReserved: nextStockReserved,
@@ -843,6 +1063,14 @@ export const o2oRepository = {
               ? { dispatchedAt: now }
               : {}),
           },
+        });
+        if (guardRes.count === 0) {
+          throw new OptimisticLockError(
+            "Status pesanan berubah bersamaan. Silakan muat ulang dan coba lagi.",
+          );
+        }
+        const updatedOrder = await tx.onlineOrder.findUniqueOrThrow({
+          where: { id: order.id },
           include: ORDER_INCLUDE,
         });
 
@@ -869,7 +1097,7 @@ export const o2oRepository = {
       });
     });
 
-    return serializeOrder(updated, {
+    return serializeOnlineOrder(updated, {
       includePublicToken: true,
       maskSensitive: false,
     });
@@ -905,6 +1133,8 @@ export const o2oRepository = {
             400,
           );
         }
+
+        const now = nowUtc();
 
         // Lepas stok yang ditahan jika sebelumnya sudah CONFIRMED
         if (order.stockReserved) {
@@ -945,12 +1175,32 @@ export const o2oRepository = {
                 "Stok berubah bersamaan saat melepas reservasi pesanan online.",
               );
             }
+
+            const freshSb = await tx.stockBalance.findUnique({
+              where: { id: sb.id },
+            });
+            if (freshSb) {
+              await tx.syncChange.create({
+                data: {
+                  tenantId: input.tenantId,
+                  storeId: input.storeId,
+                  entityType: "STOCK_BALANCE",
+                  entityId: freshSb.id,
+                  changeType: "UPSERT",
+                  payload: JSON.stringify(freshSb),
+                  changedAt: now,
+                },
+              });
+            }
           }
         }
 
-        const now = nowUtc();
-        const updatedOrder = await tx.onlineOrder.update({
-          where: { id: order.id },
+        const cancelGuard = await tx.onlineOrder.updateMany({
+          where: {
+            id: order.id,
+            status: order.status,
+            stockReserved: order.stockReserved,
+          },
           data: {
             status: "CANCELLED",
             stockReserved: false,
@@ -958,6 +1208,14 @@ export const o2oRepository = {
             handledByUserId: input.actorUserId,
             cancelledAt: now,
           },
+        });
+        if (cancelGuard.count === 0) {
+          throw new OptimisticLockError(
+            "Status pesanan berubah bersamaan saat pembatalan.",
+          );
+        }
+        const updatedOrder = await tx.onlineOrder.findUniqueOrThrow({
+          where: { id: order.id },
           include: ORDER_INCLUDE,
         });
 
@@ -984,7 +1242,85 @@ export const o2oRepository = {
       });
     });
 
-    return serializeOrder(cancelled, {
+    return serializeOnlineOrder(cancelled, {
+      includePublicToken: true,
+      maskSensitive: false,
+    });
+  },
+
+  async cancelOrderByConsumerAtomic(input: {
+    consumerId: string;
+    orderId: string;
+    reason: string;
+    ipAddress?: string | null;
+  }): Promise<OnlineOrderDTO> {
+    const cancelled = await runWithTransactionRetry(async () => {
+      return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        const order = await tx.onlineOrder.findFirst({
+          where: {
+            id: input.orderId,
+            consumerAccountId: input.consumerId,
+          },
+          include: ORDER_INCLUDE,
+        });
+
+        if (!order) {
+          throw new NotFoundError("Pesanan tidak ditemukan.");
+        }
+
+        if (order.status !== "NEW") {
+          throw new AppError(
+            "Pesanan hanya dapat dibatalkan sendiri sebelum dikonfirmasi toko. Hubungi toko via WhatsApp untuk bantuan.",
+            400,
+          );
+        }
+
+        const now = nowUtc();
+        const cancelGuard = await tx.onlineOrder.updateMany({
+          where: {
+            id: order.id,
+            consumerAccountId: input.consumerId,
+            status: "NEW",
+            stockReserved: false,
+          },
+          data: {
+            status: "CANCELLED",
+            cancelReason: input.reason.trim() || "Dibatalkan oleh pembeli",
+            cancelledAt: now,
+          },
+        });
+        if (cancelGuard.count === 0) {
+          throw new OptimisticLockError(
+            "Status pesanan baru saja diperbarui oleh toko. Muat ulang status pesanan Anda.",
+          );
+        }
+
+        const updatedOrder = await tx.onlineOrder.findUniqueOrThrow({
+          where: { id: order.id },
+          include: ORDER_INCLUDE,
+        });
+
+        await tx.auditLog.create({
+          data: {
+            tenantId: order.tenantId,
+            storeId: order.storeId,
+            action: "ONLINE_ORDER_CANCELLED_BY_CONSUMER",
+            entityType: "ONLINE_ORDER",
+            entityId: updatedOrder.id,
+            metadata: JSON.stringify({
+              orderNumber: updatedOrder.orderNumber,
+              consumerAccountId: input.consumerId,
+              reason: input.reason.trim() || "Dibatalkan oleh pembeli",
+            }),
+            ipAddress: input.ipAddress ?? null,
+          },
+        });
+
+        return updatedOrder;
+      });
+    });
+
+    return serializeOnlineOrder(cancelled, {
       includePublicToken: true,
       maskSensitive: false,
     });
@@ -1077,25 +1413,28 @@ export const o2oRepository = {
           }
         }
 
-        // 2. Kaitkan ke shift kasir terbuka pada terminal tersebut jika ada
-        const openShift = await tx.cashierShift.findFirst({
-          where: {
-            tenantId: input.tenantId,
-            storeId: input.storeId,
-            deviceId: resolvedDevice.id,
-            status: "OPEN",
-          },
-          orderBy: { openedAt: "desc" },
-          select: { id: true },
+        // 2. Kaitkan ke shift kasir terbuka pada terminal tersebut dengan row lock
+        const openShiftId = await shiftRepository.findOpenShiftIdInTx(tx, {
+          tenantId: input.tenantId,
+          storeId: input.storeId,
+          deviceId: resolvedDevice.id,
         });
+
+        const now = nowUtc();
 
         // 3. Kaitkan atau buat profil pelanggan dari nomor WhatsApp pemesan
         let customerId = order.customerId;
         if (!customerId) {
+          const normalizedCustPhone =
+            normalizeWhatsappNumber(order.customerPhone) ??
+            order.customerPhone;
+          const phoneVariants =
+            buildIndonesianPhoneVariants(normalizedCustPhone);
+
           const existingCust = await tx.customer.findFirst({
             where: {
               tenantId: input.tenantId,
-              phoneWhatsapp: order.customerPhone,
+              phoneWhatsapp: { in: phoneVariants },
             },
             select: { id: true },
           });
@@ -1103,18 +1442,43 @@ export const o2oRepository = {
           if (existingCust) {
             customerId = existingCust.id;
           } else {
+            const lastCustRows = await tx.$queryRaw<Array<{ code: string }>>`
+              SELECT code
+              FROM customers
+              WHERE tenantId = ${input.tenantId}
+                AND code LIKE 'CUST-%'
+                AND code REGEXP '^CUST-[0-9]+$'
+              ORDER BY CHAR_LENGTH(code) DESC, code DESC
+              LIMIT 1
+            `;
+            const lastCust = lastCustRows[0] ?? null;
+            const parsedLast = lastCust
+              ? Number.parseInt(lastCust.code.replace("CUST-", ""), 10) || 0
+              : 0;
             const custCount = await tx.customer.count({
               where: { tenantId: input.tenantId },
             });
-            const custCode = `CUST-${String(custCount + 1).padStart(4, "0")}`;
+            const nextCustNum = Math.max(parsedLast, custCount) + 1;
+            const custCode = `CUST-${String(nextCustNum).padStart(4, "0")}`;
             const createdCust = await tx.customer.create({
               data: {
                 tenantId: input.tenantId,
                 code: custCode,
                 name: order.customerName,
-                phoneWhatsapp: order.customerPhone,
+                phoneWhatsapp: normalizedCustPhone,
                 address: order.deliveryAddress,
                 isActive: true,
+              },
+            });
+            await tx.syncChange.create({
+              data: {
+                tenantId: input.tenantId,
+                storeId: null,
+                entityType: "CUSTOMER",
+                entityId: createdCust.id,
+                changeType: "UPSERT",
+                payload: JSON.stringify(createdCust),
+                changedAt: now,
               },
             });
             customerId = createdCust.id;
@@ -1122,17 +1486,20 @@ export const o2oRepository = {
         }
 
         // 4. Hitung nomor struk resmi INV-{STORE}-{YYYYMMDD}-{DEVICE}-{0001}
-        const now = nowUtc();
         const dateSegment = getJakartaDateSegment(now);
         const receiptPrefix = `INV-${order.store.code}-${dateSegment}-${resolvedDevice.deviceCode}-`;
-        const lastSale = await tx.sale.findFirst({
-          where: {
-            tenantId: input.tenantId,
-            receiptNumber: { startsWith: receiptPrefix },
-          },
-          orderBy: { receiptNumber: "desc" },
-          select: { receiptNumber: true },
-        });
+        const receiptLikePrefix = `${receiptPrefix.replace(/[!%_]/g, "!$&")}%`;
+        const lastSaleRows = await tx.$queryRaw<
+          Array<{ receiptNumber: string }>
+        >`
+          SELECT receiptNumber
+          FROM sales
+          WHERE tenantId = ${input.tenantId}
+            AND receiptNumber LIKE ${receiptLikePrefix} ESCAPE '!'
+          ORDER BY CHAR_LENGTH(receiptNumber) DESC, receiptNumber DESC
+          LIMIT 1
+        `;
+        const lastSale = lastSaleRows[0] ?? null;
         const lastSeq = lastSale
           ? Number.parseInt(
               lastSale.receiptNumber.slice(receiptPrefix.length),
@@ -1172,10 +1539,25 @@ export const o2oRepository = {
           qtyDeltaBase: string;
           qtyBeforeBase: string;
           qtyAfterBase: string;
+          unitCost: string;
           stockBalanceId: string;
         }> = [];
 
         for (const [productId, totalQtyBase] of qtyByProduct.entries()) {
+          const sampleItem = order.items.find((i) => i.productId === productId);
+          const factorDec = sampleItem
+            ? new Decimal(sampleItem.factorToBaseSnapshot.toString())
+            : new Decimal(1);
+          const baseUnitCost = sampleItem
+            ? (factorDec.gt(0)
+                ? new Decimal(sampleItem.costPriceSnapshot.toString()).div(
+                    factorDec,
+                  )
+                : new Decimal(sampleItem.costPriceSnapshot.toString())
+              )
+                .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+                .toFixed(2)
+            : "0.00";
           let sb = await tx.stockBalance.findUnique({
             where: {
               storeId_productId: {
@@ -1207,7 +1589,7 @@ export const o2oRepository = {
               order.items.find((i) => i.productId === productId)
                 ?.productNameSnapshot ?? "Produk";
             throw new ConflictError(
-              `Stok "${itemName}" tidak mencukupi untuk menyelesaikan pesanan (stok fisik ${beforeDec.toFixed(0)}).`,
+              `Stok "${itemName}" tidak mencukupi untuk menyelesaikan pesanan (stok fisik ${formatStockQtyDisplay(beforeDec, true)}).`,
             );
           }
 
@@ -1242,6 +1624,7 @@ export const o2oRepository = {
             qtyDeltaBase: totalQtyBase.negated().toFixed(3),
             qtyBeforeBase: beforeDec.toFixed(3),
             qtyAfterBase: afterDec.toFixed(3),
+            unitCost: baseUnitCost,
             stockBalanceId: sb.id,
           });
         }
@@ -1252,7 +1635,7 @@ export const o2oRepository = {
             tenantId: input.tenantId,
             storeId: input.storeId,
             deviceId: resolvedDevice.id,
-            shiftId: openShift?.id ?? null,
+            shiftId: openShiftId,
             cashierUserId: input.actorUserId,
             customerId,
             receiptNumber,
@@ -1263,6 +1646,7 @@ export const o2oRepository = {
             subtotal: order.subtotal.toFixed(2),
             discountTotal: "0.00",
             taxTotal: "0.00",
+            deliveryFee: order.deliveryFee.toFixed(2),
             grandTotal: order.grandTotal.toFixed(2),
             paidTotal: order.grandTotal.toFixed(2),
             changeTotal: "0.00",
@@ -1310,6 +1694,7 @@ export const o2oRepository = {
               qtyDeltaBase: row.qtyDeltaBase,
               qtyBeforeBase: row.qtyBeforeBase,
               qtyAfterBase: row.qtyAfterBase,
+              unitCost: row.unitCost,
               referenceType: "SALE",
               referenceId: sale.id,
               deviceId: resolvedDevice.id,
@@ -1338,8 +1723,12 @@ export const o2oRepository = {
         }
 
         // 7. Perbarui OnlineOrder ke COMPLETED
-        const updatedOrder = await tx.onlineOrder.update({
-          where: { id: order.id },
+        const completeGuard = await tx.onlineOrder.updateMany({
+          where: {
+            id: order.id,
+            status: order.status,
+            stockReserved: order.stockReserved,
+          },
           data: {
             status: "COMPLETED",
             paymentMethod: finalPaymentMethod,
@@ -1350,6 +1739,14 @@ export const o2oRepository = {
             handledByUserId: input.actorUserId,
             completedAt: now,
           },
+        });
+        if (completeGuard.count === 0) {
+          throw new OptimisticLockError(
+            "Status pesanan berubah bersamaan saat penyelesaian transaksi.",
+          );
+        }
+        const updatedOrder = await tx.onlineOrder.findUniqueOrThrow({
+          where: { id: order.id },
           include: ORDER_INCLUDE,
         });
 
@@ -1368,7 +1765,7 @@ export const o2oRepository = {
               receiptNumber: sale.receiptNumber,
               paymentMethod: finalPaymentMethod,
               grandTotal: sale.grandTotal.toFixed(2),
-              shiftId: openShift?.id ?? null,
+              shiftId: openShiftId,
             }),
             ipAddress: input.ipAddress ?? null,
           },
@@ -1378,7 +1775,7 @@ export const o2oRepository = {
       });
     });
 
-    return serializeOrder(completed, {
+    return serializeOnlineOrder(completed, {
       includePublicToken: true,
       maskSensitive: false,
     });

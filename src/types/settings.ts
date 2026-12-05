@@ -16,6 +16,9 @@ export interface TenantProfileDTO {
   operatingHours: string | null;
   receiptFooter: string | null;
   showStoreContactOnReceipt: boolean;
+  taxEnabled: boolean;
+  taxRatePct: string;
+  cashierMaxDiscountPct: string;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -55,6 +58,7 @@ export interface StaffMemberDTO {
   defaultStoreName: string | null;
   isActive: boolean;
   userIsActive: boolean;
+  hasSupervisorPin: boolean;
   createdAt: string;
   updatedAt: string;
 }

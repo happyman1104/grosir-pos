@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { addShiftCashMovementSchema } from "@/features/shifts/schemas";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { shiftService } from "@/server/services/shift.service";
 
 export async function POST(
@@ -16,8 +17,7 @@ export async function POST(
     const body = await request.json();
     const parsed = addShiftCashMovementSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const updated = await shiftService.addCashMovement(
       auth,

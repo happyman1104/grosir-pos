@@ -8,6 +8,7 @@ export const reportService = {
   async getSalesReport(
     auth: VerifiedAuthContext,
     query: SalesReportQueryInput,
+    options?: { maxTransactions?: number },
   ) {
     if (auth.role !== "OWNER" && auth.role !== "ADMIN") {
       throw new ForbiddenError(
@@ -24,6 +25,7 @@ export const reportService = {
       scope: query.scope,
       startDate: query.startDate,
       endDate: query.endDate,
+      maxTransactions: options?.maxTransactions,
     });
   },
 

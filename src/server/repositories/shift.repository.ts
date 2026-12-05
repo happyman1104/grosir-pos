@@ -98,8 +98,9 @@ function serializeShift(shift: ShiftWithRelations): CashierShiftDTO {
     })),
   });
 
+  const isClosed = shift.status === "CLOSED";
   const expectedCash =
-    shift.status === "CLOSED" && shift.expectedCash !== null
+    isClosed && shift.expectedCash !== null
       ? shift.expectedCash.toFixed(2)
       : calc.expectedCash.toFixed(2);
 
@@ -125,18 +126,30 @@ function serializeShift(shift: ShiftWithRelations): CashierShiftDTO {
         : null,
     cashDifference:
       shift.cashDifference !== null ? shift.cashDifference.toFixed(2) : null,
-    totalSalesCount: calc.totalSalesCount,
+    totalSalesCount: isClosed ? shift.totalSalesCount : calc.totalSalesCount,
     voidedSalesCount: calc.voidedSalesCount,
     returnsCount: calc.returnsCount,
-    totalSalesAmount: calc.totalSalesAmount.toFixed(2),
-    cashSalesAmount: calc.cashSalesAmount.toFixed(2),
+    totalSalesAmount: isClosed
+      ? shift.totalSalesAmount.toFixed(2)
+      : calc.totalSalesAmount.toFixed(2),
+    cashSalesAmount: isClosed
+      ? shift.cashSalesAmount.toFixed(2)
+      : calc.cashSalesAmount.toFixed(2),
     qrisSalesAmount: calc.qrisSalesAmount.toFixed(2),
     transferSalesAmount: calc.transferSalesAmount.toFixed(2),
-    nonCashSalesAmount: calc.nonCashSalesAmount.toFixed(2),
-    cashRefundsAmount: calc.cashRefundsAmount.toFixed(2),
+    nonCashSalesAmount: isClosed
+      ? shift.nonCashSalesAmount.toFixed(2)
+      : calc.nonCashSalesAmount.toFixed(2),
+    cashRefundsAmount: isClosed
+      ? shift.cashRefundsAmount.toFixed(2)
+      : calc.cashRefundsAmount.toFixed(2),
     nonCashRefundsAmount: calc.nonCashRefundsAmount.toFixed(2),
-    cashInTotal: calc.cashInTotal.toFixed(2),
-    cashOutTotal: calc.cashOutTotal.toFixed(2),
+    cashInTotal: isClosed
+      ? shift.cashInTotal.toFixed(2)
+      : calc.cashInTotal.toFixed(2),
+    cashOutTotal: isClosed
+      ? shift.cashOutTotal.toFixed(2)
+      : calc.cashOutTotal.toFixed(2),
     openingNotes: shift.openingNotes,
     closingNotes: shift.closingNotes,
     openedAt: shift.openedAt.toISOString(),
@@ -161,8 +174,33 @@ function serializeShift(shift: ShiftWithRelations): CashierShiftDTO {
 
 export const shiftRepository = {
   /**
-   * Cari ID shift aktif (OPEN) secara ketat per terminal (deviceId) agar transaksi
-   * antar-meja kasir di cabang yang sama tidak pernah tercampur ke laci terminal lain.
+   * Mengunci baris shift kasir secara eksplisit (FOR UPDATE) agar tutup shift,
+   * kas masuk/keluar, dan pencatatan transaksi tidak saling bertabrakan.
+   */
+  async lockShiftRowInTx(
+    tx: Prisma.TransactionClient,
+    params: {
+      shiftId: string;
+      tenantId: string;
+      storeId: string;
+    },
+  ): Promise<{ id: string; status: string; shiftNumber: string } | null> {
+    const rows = await tx.$queryRaw<
+      Array<{ id: string; status: string; shiftNumber: string }>
+    >`
+      SELECT id, status, shiftNumber
+      FROM cashier_shifts
+      WHERE id = ${params.shiftId}
+        AND tenantId = ${params.tenantId}
+        AND storeId = ${params.storeId}
+      FOR UPDATE
+    `;
+    return rows[0] ?? null;
+  },
+
+  /**
+   * Cari ID shift aktif (OPEN) secara ketat per terminal (deviceId) dengan row lock
+   * agar tidak pernah tercampur ke laci terminal lain maupun tertinggal saat tutup shift.
    */
   async findOpenShiftIdInTx(
     tx: Prisma.TransactionClient,
@@ -172,18 +210,59 @@ export const shiftRepository = {
       deviceId?: string | null;
     },
   ): Promise<string | null> {
+    const rows = params.deviceId
+      ? await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id
+          FROM cashier_shifts
+          WHERE tenantId = ${params.tenantId}
+            AND storeId = ${params.storeId}
+            AND deviceId = ${params.deviceId}
+            AND status = 'OPEN'
+          ORDER BY openedAt DESC
+          LIMIT 1
+          FOR UPDATE
+        `
+      : await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id
+          FROM cashier_shifts
+          WHERE tenantId = ${params.tenantId}
+            AND storeId = ${params.storeId}
+            AND deviceId IS NULL
+            AND status = 'OPEN'
+          ORDER BY openedAt DESC
+          LIMIT 1
+          FOR UPDATE
+        `;
+
+    return rows[0]?.id ?? null;
+  },
+
+  /**
+   * Cari shift pada terminal tertentu yang sedang aktif pada waktu soldAt (untuk sinkronisasi offline):
+   * openedAt <= at dan (closedAt IS NULL atau closedAt >= at).
+   */
+  async findShiftAtTimeInTx(
+    tx: Prisma.TransactionClient,
+    params: {
+      tenantId: string;
+      storeId: string;
+      deviceId: string;
+      at: Date;
+    },
+  ): Promise<{ id: string; status: string } | null> {
     const shift = await tx.cashierShift.findFirst({
       where: {
         tenantId: params.tenantId,
         storeId: params.storeId,
-        deviceId: params.deviceId ?? null,
-        status: "OPEN",
+        deviceId: params.deviceId,
+        openedAt: { lte: params.at },
+        OR: [{ closedAt: null }, { closedAt: { gte: params.at } }],
       },
       orderBy: { openedAt: "desc" },
-      select: { id: true },
+      select: { id: true, status: true },
     });
 
-    return shift?.id ?? null;
+    return shift ?? null;
   },
 
   async getActiveShift(params: {
@@ -279,14 +358,18 @@ export const shiftRepository = {
           const deviceSegment = cleanDeviceCode ? `${cleanDeviceCode}-` : "";
           const prefix = `SHF-${input.storeCode}-${dateSegment}-${deviceSegment}`;
 
-          const lastShift = await tx.cashierShift.findFirst({
-            where: {
-              tenantId: input.tenantId,
-              shiftNumber: { startsWith: prefix },
-            },
-            orderBy: { shiftNumber: "desc" },
-            select: { shiftNumber: true },
-          });
+          const likePrefix = `${prefix.replace(/[!%_]/g, "!$&")}%`;
+          const lastShifts = await tx.$queryRaw<
+            Array<{ shiftNumber: string }>
+          >`
+            SELECT shiftNumber
+            FROM cashier_shifts
+            WHERE tenantId = ${input.tenantId}
+              AND shiftNumber LIKE ${likePrefix} ESCAPE '!'
+            ORDER BY CHAR_LENGTH(shiftNumber) DESC, shiftNumber DESC
+            LIMIT 1
+          `;
+          const lastShift = lastShifts[0] ?? null;
 
           let nextSeq = 1;
           if (lastShift) {
@@ -356,71 +439,70 @@ export const shiftRepository = {
     reason: string;
     ipAddress?: string | null;
   }): Promise<CashierShiftDTO> {
-    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const shift = await tx.cashierShift.findFirst({
-        where: {
-          id: input.shiftId,
+    return runWithTransactionRetry(() =>
+      prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        const shift = await shiftRepository.lockShiftRowInTx(tx, {
+          shiftId: input.shiftId,
           tenantId: input.tenantId,
           storeId: input.storeId,
-        },
-        select: { id: true, shiftNumber: true, status: true },
-      });
+        });
 
-      if (!shift) {
-        throw new NotFoundError("Data shift kasir tidak ditemukan.");
-      }
+        if (!shift) {
+          throw new NotFoundError("Data shift kasir tidak ditemukan.");
+        }
 
-      if (shift.status !== "OPEN") {
-        throw new ConflictError(
-          "Tidak dapat mencatat kas masuk/keluar pada shift yang sudah ditutup.",
+        if (shift.status !== "OPEN") {
+          throw new ConflictError(
+            "Tidak dapat mencatat kas masuk/keluar pada shift yang sudah ditutup.",
+          );
+        }
+
+        const now = nowUtc();
+        const amount = new Decimal(input.amount).toDecimalPlaces(
+          2,
+          Decimal.ROUND_HALF_UP,
         );
-      }
 
-      const now = nowUtc();
-      const amount = new Decimal(input.amount).toDecimalPlaces(
-        2,
-        Decimal.ROUND_HALF_UP,
-      );
-
-      await tx.shiftCashMovement.create({
-        data: {
-          tenantId: input.tenantId,
-          storeId: input.storeId,
-          shiftId: shift.id,
-          actorUserId: input.actorUserId,
-          movementType: input.movementType,
-          amount: amount.toFixed(2),
-          reason: input.reason.trim(),
-          occurredAt: now,
-        },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          tenantId: input.tenantId,
-          storeId: input.storeId,
-          actorUserId: input.actorUserId,
-          deviceId: input.deviceId,
-          action: "SHIFT_CASH_MOVEMENT",
-          entityType: "CASHIER_SHIFT",
-          entityId: shift.id,
-          metadata: JSON.stringify({
-            shiftNumber: shift.shiftNumber,
+        await tx.shiftCashMovement.create({
+          data: {
+            tenantId: input.tenantId,
+            storeId: input.storeId,
+            shiftId: shift.id,
+            actorUserId: input.actorUserId,
             movementType: input.movementType,
             amount: amount.toFixed(2),
             reason: input.reason.trim(),
-          }),
-          ipAddress: input.ipAddress ?? null,
-        },
-      });
+            occurredAt: now,
+          },
+        });
 
-      const updated = await tx.cashierShift.findUniqueOrThrow({
-        where: { id: shift.id },
-        include: SHIFT_INCLUDE,
-      });
+        await tx.auditLog.create({
+          data: {
+            tenantId: input.tenantId,
+            storeId: input.storeId,
+            actorUserId: input.actorUserId,
+            deviceId: input.deviceId,
+            action: "SHIFT_CASH_MOVEMENT",
+            entityType: "CASHIER_SHIFT",
+            entityId: shift.id,
+            metadata: JSON.stringify({
+              shiftNumber: shift.shiftNumber,
+              movementType: input.movementType,
+              amount: amount.toFixed(2),
+              reason: input.reason.trim(),
+            }),
+            ipAddress: input.ipAddress ?? null,
+          },
+        });
 
-      return serializeShift(updated);
-    });
+        const updated = await tx.cashierShift.findUniqueOrThrow({
+          where: { id: shift.id },
+          include: SHIFT_INCLUDE,
+        });
+
+        return serializeShift(updated);
+      }),
+    );
   },
 
   async closeShiftAtomic(input: {
@@ -433,97 +515,121 @@ export const shiftRepository = {
     closingNotes?: string | null;
     ipAddress?: string | null;
   }): Promise<CashierShiftDTO> {
-    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const existing = await tx.cashierShift.findFirst({
-        where: {
-          id: input.shiftId,
+    return runWithTransactionRetry(() =>
+      prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        const lockedShift = await shiftRepository.lockShiftRowInTx(tx, {
+          shiftId: input.shiftId,
           tenantId: input.tenantId,
           storeId: input.storeId,
-        },
-        include: SHIFT_INCLUDE,
-      });
+        });
 
-      if (!existing) {
-        throw new NotFoundError("Data shift kasir tidak ditemukan.");
-      }
+        if (!lockedShift) {
+          throw new NotFoundError("Data shift kasir tidak ditemukan.");
+        }
 
-      if (existing.status === "CLOSED") {
-        throw new ConflictError("Shift kasir ini sudah ditutup sebelumnya.");
-      }
+        if (lockedShift.status === "CLOSED") {
+          throw new ConflictError("Shift kasir ini sudah ditutup sebelumnya.");
+        }
 
-      const now = nowUtc();
-      const calc = calculateShiftReconciliation({
-        openingCash: existing.openingCash.toString(),
-        sales: existing.sales.map((s) => ({
-          status: s.status,
-          grandTotal: s.grandTotal.toString(),
-          changeTotal: s.changeTotal.toString(),
-          payments: s.payments.map((p) => ({
-            paymentMethod: p.paymentMethod,
-            amount: p.amount.toString(),
+        const existing = await tx.cashierShift.findFirst({
+          where: {
+            id: input.shiftId,
+            tenantId: input.tenantId,
+            storeId: input.storeId,
+          },
+          include: SHIFT_INCLUDE,
+        });
+
+        if (!existing) {
+          throw new NotFoundError("Data shift kasir tidak ditemukan.");
+        }
+
+        if (existing.status === "CLOSED") {
+          throw new ConflictError("Shift kasir ini sudah ditutup sebelumnya.");
+        }
+
+        const now = nowUtc();
+        const calc = calculateShiftReconciliation({
+          openingCash: existing.openingCash.toString(),
+          sales: existing.sales.map((s) => ({
+            status: s.status,
+            grandTotal: s.grandTotal.toString(),
+            changeTotal: s.changeTotal.toString(),
+            payments: s.payments.map((p) => ({
+              paymentMethod: p.paymentMethod,
+              amount: p.amount.toString(),
+            })),
           })),
-        })),
-        returns: existing.saleReturns.map((r) => ({
-          refundMethod: r.refundMethod,
-          refundTotal: r.refundTotal.toString(),
-        })),
-        movements: existing.cashMovements.map((m) => ({
-          movementType: m.movementType,
-          amount: m.amount.toString(),
-        })),
-      });
+          returns: existing.saleReturns.map((r) => ({
+            refundMethod: r.refundMethod,
+            refundTotal: r.refundTotal.toString(),
+          })),
+          movements: existing.cashMovements.map((m) => ({
+            movementType: m.movementType,
+            amount: m.amount.toString(),
+          })),
+        });
 
-      const closingCashActual = new Decimal(
-        input.closingCashActual,
-      ).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-      const cashDifference = calculateCashDifference(
-        closingCashActual,
-        calc.expectedCash,
-      );
+        const closingCashActual = new Decimal(
+          input.closingCashActual,
+        ).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+        const cashDifference = calculateCashDifference(
+          closingCashActual,
+          calc.expectedCash,
+        );
 
-      const updated = await tx.cashierShift.update({
-        where: { id: existing.id },
-        data: {
-          status: "CLOSED",
-          closedByUserId: input.actorUserId,
-          closedAt: now,
-          expectedCash: calc.expectedCash.toFixed(2),
-          closingCashActual: closingCashActual.toFixed(2),
-          cashDifference: cashDifference.toFixed(2),
-          totalSalesCount: calc.totalSalesCount,
-          totalSalesAmount: calc.totalSalesAmount.toFixed(2),
-          cashSalesAmount: calc.cashSalesAmount.toFixed(2),
-          nonCashSalesAmount: calc.nonCashSalesAmount.toFixed(2),
-          cashRefundsAmount: calc.cashRefundsAmount.toFixed(2),
-          cashInTotal: calc.cashInTotal.toFixed(2),
-          cashOutTotal: calc.cashOutTotal.toFixed(2),
-          closingNotes: input.closingNotes?.trim() || null,
-        },
-        include: SHIFT_INCLUDE,
-      });
-
-      await tx.auditLog.create({
-        data: {
-          tenantId: input.tenantId,
-          storeId: input.storeId,
-          actorUserId: input.actorUserId,
-          deviceId: input.deviceId,
-          action: "SHIFT_CLOSED",
-          entityType: "CASHIER_SHIFT",
-          entityId: existing.id,
-          metadata: JSON.stringify({
-            shiftNumber: existing.shiftNumber,
+        const closeResult = await tx.cashierShift.updateMany({
+          where: { id: existing.id, status: "OPEN" },
+          data: {
+            status: "CLOSED",
+            closedByUserId: input.actorUserId,
+            closedAt: now,
             expectedCash: calc.expectedCash.toFixed(2),
             closingCashActual: closingCashActual.toFixed(2),
             cashDifference: cashDifference.toFixed(2),
             totalSalesCount: calc.totalSalesCount,
             totalSalesAmount: calc.totalSalesAmount.toFixed(2),
-          }),
-          ipAddress: input.ipAddress ?? null,
-        },
-      });
+            cashSalesAmount: calc.cashSalesAmount.toFixed(2),
+            nonCashSalesAmount: calc.nonCashSalesAmount.toFixed(2),
+            cashRefundsAmount: calc.cashRefundsAmount.toFixed(2),
+            cashInTotal: calc.cashInTotal.toFixed(2),
+            cashOutTotal: calc.cashOutTotal.toFixed(2),
+            closingNotes: input.closingNotes?.trim() || null,
+          },
+        });
 
-      return serializeShift(updated);
-    });
+        if (closeResult.count === 0) {
+          throw new ConflictError("Shift kasir ini sudah ditutup sebelumnya.");
+        }
+
+        const updated = await tx.cashierShift.findUniqueOrThrow({
+          where: { id: existing.id },
+          include: SHIFT_INCLUDE,
+        });
+
+        await tx.auditLog.create({
+          data: {
+            tenantId: input.tenantId,
+            storeId: input.storeId,
+            actorUserId: input.actorUserId,
+            deviceId: input.deviceId,
+            action: "SHIFT_CLOSED",
+            entityType: "CASHIER_SHIFT",
+            entityId: existing.id,
+            metadata: JSON.stringify({
+              shiftNumber: existing.shiftNumber,
+              expectedCash: calc.expectedCash.toFixed(2),
+              closingCashActual: closingCashActual.toFixed(2),
+              cashDifference: cashDifference.toFixed(2),
+              totalSalesCount: calc.totalSalesCount,
+              totalSalesAmount: calc.totalSalesAmount.toFixed(2),
+            }),
+            ipAddress: input.ipAddress ?? null,
+          },
+        });
+
+        return serializeShift(updated);
+      }),
+    );
   },
 };

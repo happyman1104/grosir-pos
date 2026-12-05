@@ -20,6 +20,31 @@ function ensureShiftOperator(auth: VerifiedAuthContext) {
   }
 }
 
+async function ensureCashierOwnsShiftDevice(
+  auth: VerifiedAuthContext,
+  shiftId: string,
+) {
+  if (auth.role !== "CASHIER") return;
+  if (!auth.device) {
+    throw new ForbiddenError(
+      "Kasir harus menggunakan terminal perangkat yang terikat untuk mengelola shift.",
+    );
+  }
+  const targetShift = await shiftRepository.findById(
+    auth.tenant.id,
+    auth.store.id,
+    shiftId,
+  );
+  if (!targetShift) {
+    throw new NotFoundError("Data shift kasir tidak ditemukan.");
+  }
+  if (targetShift.deviceId !== auth.device.id) {
+    throw new ForbiddenError(
+      "Kasir hanya dapat mengelola shift yang dibuka pada terminal perangkat ini.",
+    );
+  }
+}
+
 export const shiftService = {
   async listShifts(
     auth: VerifiedAuthContext,
@@ -81,6 +106,7 @@ export const shiftService = {
     ipAddress?: string | null,
   ) {
     ensureShiftOperator(auth);
+    await ensureCashierOwnsShiftDevice(auth, shiftId);
 
     return shiftRepository.addCashMovementAtomic({
       tenantId: auth.tenant.id,
@@ -102,6 +128,7 @@ export const shiftService = {
     ipAddress?: string | null,
   ) {
     ensureShiftOperator(auth);
+    await ensureCashierOwnsShiftDevice(auth, shiftId);
 
     return shiftRepository.closeShiftAtomic({
       tenantId: auth.tenant.id,

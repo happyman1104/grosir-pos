@@ -4,13 +4,17 @@ import { handleApiError, TooManyRequestsError } from "@/lib/errors";
 import {
   extractClientIp,
   loginAccountLimiter,
+  loginEmailLimiter,
   loginIpLimiter,
 } from "@/server/auth/rate-limit";
 import { authService } from "@/server/services/auth.service";
 
 const loginSchema = z.object({
-  email: z.string().email("Format email tidak valid."),
-  password: z.string().min(6, "Kata sandi minimal 6 karakter."),
+  email: z.string().email("Format email tidak valid.").max(150),
+  password: z
+    .string()
+    .min(6, "Kata sandi minimal 6 karakter.")
+    .max(100, "Kata sandi maksimal 100 karakter."),
   preferredTenantId: z.string().uuid().optional(),
 });
 
@@ -33,7 +37,17 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const parsed = loginSchema.parse(body);
 
-    const accountKey = `${clientIp}:${parsed.email.toLowerCase().trim()}`;
+    const emailKey = parsed.email.toLowerCase().trim();
+    const accountKey = `${clientIp}:${emailKey}`;
+
+    const emailStatus = loginEmailLimiter.check(emailKey);
+    if (!emailStatus.allowed) {
+      throw new TooManyRequestsError(
+        `Terlalu banyak percobaan login gagal untuk akun ini. Coba lagi dalam ${formatWaitMinutes(emailStatus.retryAfterSeconds)}.`,
+        emailStatus.retryAfterSeconds,
+      );
+    }
+
     const accountStatus = loginAccountLimiter.check(accountKey);
     if (!accountStatus.allowed) {
       throw new TooManyRequestsError(
@@ -53,6 +67,7 @@ export async function POST(request: NextRequest) {
       });
 
       loginAccountLimiter.reset(accountKey);
+      loginEmailLimiter.reset(emailKey);
 
       return NextResponse.json({
         success: true,
@@ -61,6 +76,7 @@ export async function POST(request: NextRequest) {
       });
     } catch (loginError) {
       loginAccountLimiter.consume(accountKey);
+      loginEmailLimiter.consume(emailKey);
       loginIpLimiter.consume(clientIp);
       throw loginError;
     }

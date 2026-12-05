@@ -1,10 +1,98 @@
+import { Prisma } from "@prisma/client";
+import Decimal from "decimal.js";
 import { prisma } from "@/infrastructure/database/prisma";
 import { nowUtc } from "@/lib/date";
-import { customerRepository } from "@/server/repositories/customer.repository";
+import {
+  customerRepository,
+  serializeCustomer,
+} from "@/server/repositories/customer.repository";
 import { productRepository } from "@/server/repositories/product.repository";
 import type { CustomerDTO } from "@/types/customer";
 import type { ProductCatalogItemDTO } from "@/types/inventory";
 import type { SyncPullResponseDTO } from "@/types/sync";
+
+type SyncProductWithRelations = Prisma.ProductGetPayload<{
+  include: {
+    units: true;
+    priceTiers: true;
+    stockBalances: true;
+  };
+}>;
+
+function serializeSyncProduct(
+  product: SyncProductWithRelations,
+  storeId: string,
+): ProductCatalogItemDTO {
+  const storeStock =
+    product.stockBalances.find((sb) => sb.storeId === storeId) ?? null;
+
+  return {
+    id: product.id,
+    sku: product.sku,
+    barcode: product.barcode,
+    name: product.name,
+    category: product.category,
+    description: product.description,
+    imageUrl: product.imageUrl,
+    isOnlineVisible: product.isOnlineVisible,
+    baseUnit: product.baseUnit,
+    isWeighable: product.isWeighable,
+    costPrice: product.costPrice.toFixed(2),
+    baseSellPrice: product.baseSellPrice.toFixed(2),
+    minStockAlert: product.minStockAlert.toFixed(3),
+    isActive: product.isActive,
+    version: product.version,
+    updatedAt: product.updatedAt.toISOString(),
+    units: product.units
+      .filter((u) => u.isActive)
+      .sort((a, b) =>
+        new Decimal(a.factorToBase.toString()).comparedTo(
+          new Decimal(b.factorToBase.toString()),
+        ),
+      )
+      .map((u) => ({
+        id: u.id,
+        productId: u.productId,
+        unitName: u.unitName,
+        barcode: u.barcode,
+        factorToBase: u.factorToBase.toFixed(3),
+        sellPrice: u.sellPrice.toFixed(2),
+        isBaseUnit: u.isBaseUnit,
+        isDefaultSaleUnit: u.isDefaultSaleUnit,
+        isActive: u.isActive,
+      })),
+    priceTiers: product.priceTiers
+      .filter((t) => t.isActive && (!t.storeId || t.storeId === storeId))
+      .sort((a, b) =>
+        new Decimal(a.minQty.toString()).comparedTo(
+          new Decimal(b.minQty.toString()),
+        ),
+      )
+      .map((t) => ({
+        id: t.id,
+        storeId: t.storeId,
+        productId: t.productId,
+        productUnitId: t.productUnitId,
+        minQty: t.minQty.toFixed(3),
+        maxQty: t.maxQty ? t.maxQty.toFixed(3) : null,
+        price: t.price.toFixed(2),
+        tierLabel: t.tierLabel,
+        isActive: t.isActive,
+      })),
+    stockBalance: storeStock
+      ? {
+          id: storeStock.id,
+          storeId: storeStock.storeId,
+          productId: storeStock.productId,
+          qtyOnHand: storeStock.qtyOnHand.toFixed(3),
+          reservedQty: storeStock.reservedQty.toFixed(3),
+          hasShortage: storeStock.hasShortage,
+          version: storeStock.version,
+          updatedAt: storeStock.updatedAt.toISOString(),
+        }
+      : null,
+  };
+}
 
 function extractProductIdFromChange(
   entityType: string,
@@ -112,38 +200,65 @@ export const syncRepository = {
 
     const hydratedProducts: ProductCatalogItemDTO[] = [];
     const deletedProductIds: string[] = [];
+    const hydratedCustomers: CustomerDTO[] = [];
+    const deletedCustomerIds: string[] = [];
+
+    const [activeProducts, activeCustomers] = await Promise.all([
+      affectedProductIds.size > 0
+        ? prisma.product.findMany({
+            where: {
+              tenantId: params.tenantId,
+              id: { in: Array.from(affectedProductIds) },
+              isActive: true,
+            },
+            include: {
+              units: { where: { isActive: true } },
+              priceTiers: {
+                where: {
+                  isActive: true,
+                  OR: [{ storeId: null }, { storeId: params.storeId }],
+                },
+              },
+              stockBalances: {
+                where: { storeId: params.storeId },
+              },
+            },
+          })
+        : Promise.resolve([]),
+      affectedCustomerIds.size > 0
+        ? prisma.customer.findMany({
+            where: {
+              tenantId: params.tenantId,
+              id: { in: Array.from(affectedCustomerIds) },
+              isActive: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
 
     if (affectedProductIds.size > 0) {
-      const results = await Promise.all(
-        Array.from(affectedProductIds).map(async (pid) => ({
-          pid,
-          item: await productRepository.findById(
-            params.tenantId,
-            params.storeId,
-            pid,
-          ),
-        })),
+      const activeProductMap = new Map(
+        activeProducts.map((p) => [
+          p.id,
+          serializeSyncProduct(p, params.storeId),
+        ]),
       );
-      for (const { pid, item } of results) {
-        if (!item || !item.isActive) {
-          deletedProductIds.push(pid);
+      for (const pid of affectedProductIds) {
+        const found = activeProductMap.get(pid);
+        if (found) {
+          hydratedProducts.push(found);
         } else {
-          hydratedProducts.push(item);
+          deletedProductIds.push(pid);
         }
       }
     }
 
-    const hydratedCustomers: CustomerDTO[] = [];
-    const deletedCustomerIds: string[] = [];
-
     if (affectedCustomerIds.size > 0) {
-      const allActiveCustomers = await customerRepository.listByTenant({
-        tenantId: params.tenantId,
-        includeInactive: false,
-      });
-      const activeMap = new Map(allActiveCustomers.map((c) => [c.id, c]));
+      const activeCustomerMap = new Map(
+        activeCustomers.map((c) => [c.id, serializeCustomer(c)]),
+      );
       for (const cid of affectedCustomerIds) {
-        const found = activeMap.get(cid);
+        const found = activeCustomerMap.get(cid);
         if (found) {
           hydratedCustomers.push(found);
         } else {

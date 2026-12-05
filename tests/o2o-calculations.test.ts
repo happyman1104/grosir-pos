@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   computeAvailableOnlineQty,
   computeOnlineDeliveryFee,
+  formatStockQtyDisplay,
+  getPaymentMethodLabel,
   isValidOrderStatusTransition,
+  maskCustomerName,
   maskDeliveryAddress,
   maskPhoneNumber,
   normalizeWhatsappNumber,
+  resolveStoreWhatsapp,
 } from "@/features/o2o/calculations";
 import { publicCheckoutSchema } from "@/features/o2o/schemas";
 
@@ -136,10 +140,85 @@ describe("O2O Storefront & Order Calculations", () => {
     });
     expect(pickupOk.success).toBe(true);
 
-    expect(maskPhoneNumber("081234567890")).toBe("0812****890");
-    expect(maskDeliveryAddress("Jl. Merdeka No. 14 RT 02")).toContain(
-      "Jl. Merdeka ",
+    expect(maskPhoneNumber("081234567890")).toBe("*****890");
+    expect(maskDeliveryAddress("Jl. Merdeka No. 14 RT 02")).toBe(
+      "Alamat disembunyikan (buka tautan pelacakan asli atau masuk akun)",
     );
+    expect(maskCustomerName("Ibu Siti")).toBe("I** S***");
+    expect(formatStockQtyDisplay("0.750", true)).toBe("0.75");
+    expect(formatStockQtyDisplay("0.750", false)).toBe("0");
+    expect(getPaymentMethodLabel("CASH", "DELIVERY")).toBe("COD (Tunai)");
+    expect(getPaymentMethodLabel("CASH", "PICKUP")).toBe("Bayar di Toko");
+    expect(getPaymentMethodLabel("TRANSFER", "DELIVERY")).toBe("Transfer Bank");
+    expect(getPaymentMethodLabel("QRIS", "PICKUP")).toBe("QRIS");
     expect(normalizeWhatsappNumber("0812-3456-7890")).toBe("6281234567890");
+    expect(normalizeWhatsappNumber("085772114536")).toBe("6285772114536");
+    expect(normalizeWhatsappNumber("+62 812-3456-7890")).toBe("6281234567890");
+    expect(normalizeWhatsappNumber("81234567890")).toBe("6281234567890");
+    expect(normalizeWhatsappNumber("021-8899001")).toBeNull();
+    expect(normalizeWhatsappNumber("031-5551234")).toBeNull();
+    expect(normalizeWhatsappNumber("08123")).toBeNull();
+  });
+
+  it("memilih nomor WA toko aktif dengan melewatkan telepon kabel dan fallback ke Profil Usaha", () => {
+    expect(
+      resolveStoreWhatsapp({
+        storeOnlineWhatsapp: "0812-0000-1111",
+        storePhone: "0813-2222-3333",
+        tenantPhone: "085772114536",
+      }),
+    ).toEqual({
+      raw: "0812-0000-1111",
+      normalized: "6281200001111",
+      source: "STORE_ONLINE_WA",
+    });
+
+    expect(
+      resolveStoreWhatsapp({
+        storeOnlineWhatsapp: null,
+        storePhone: "021-8899001",
+        tenantPhone: "085772114536",
+      }),
+    ).toEqual({
+      raw: "085772114536",
+      normalized: "6285772114536",
+      source: "TENANT_PHONE",
+    });
+
+    expect(
+      resolveStoreWhatsapp({
+        storeOnlineWhatsapp: null,
+        storePhone: "081311112222",
+        tenantPhone: "085772114536",
+      }),
+    ).toEqual({
+      raw: "081311112222",
+      normalized: "6281311112222",
+      source: "STORE_PHONE",
+    });
+
+    expect(
+      resolveStoreWhatsapp({
+        storeOnlineWhatsapp: "021-8899001",
+        storePhone: "021-8899002",
+        tenantPhone: "085772114536",
+      }),
+    ).toEqual({
+      raw: "085772114536",
+      normalized: "6285772114536",
+      source: "TENANT_PHONE",
+    });
+
+    expect(
+      resolveStoreWhatsapp({
+        storeOnlineWhatsapp: "",
+        storePhone: "021-8899001",
+        tenantPhone: "021-7778889",
+      }),
+    ).toEqual({
+      raw: null,
+      normalized: null,
+      source: "NONE",
+    });
   });
 });

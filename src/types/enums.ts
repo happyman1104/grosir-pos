@@ -29,6 +29,13 @@ export const STOCK_MOVEMENT_TYPES = [
 ] as const;
 export type StockMovementType = (typeof STOCK_MOVEMENT_TYPES)[number];
 
+export const STOCK_OPNAME_STATUSES = [
+  "DRAFT",
+  "COMPLETED",
+  "CANCELLED",
+] as const;
+export type StockOpnameStatus = (typeof STOCK_OPNAME_STATUSES)[number];
+
 export const SALE_STATUSES = ["COMPLETED", "VOIDED", "PARTIAL_RETURN"] as const;
 export type SaleStatus = (typeof SALE_STATUSES)[number];
 

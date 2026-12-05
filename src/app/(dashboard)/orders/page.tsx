@@ -17,7 +17,13 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import {
@@ -53,14 +59,21 @@ export default function OrdersPage() {
   });
   const [statusFilter, setStatusFilter] = useState<StatusTab>("ALL");
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [loadingAuth, setLoadingAuth] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [loadingOrders, setLoadingOrders] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [copiedShopLink, setCopiedShopLink] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  const ordersAbortRef = useRef<AbortController | null>(null);
+  const hasLoadedOrdersRef = useRef(false);
 
   // Modal Selesaikan Pesanan (konversi ke Sale)
   const [completingOrder, setCompletingOrder] = useState<OnlineOrderDTO | null>(
@@ -84,6 +97,44 @@ export default function OrdersPage() {
     null,
   );
 
+  const loadAuth = useCallback(async () => {
+    setLoadingAuth(true);
+    setAuthError(null);
+    try {
+      const meRes = await fetch("/api/auth/me", { cache: "no-store" });
+      if (meRes.status === 401 || meRes.status === 403) {
+        router.push("/login");
+        return;
+      }
+      const meJson = await meRes.json().catch(() => null);
+      if (!meRes.ok || !meJson?.success) {
+        setAuthError(
+          meJson?.message ??
+            `Gagal memuat sesi pengguna (HTTP ${meRes.status}). Silakan coba muat ulang.`,
+        );
+        return;
+      }
+      setAuth(meJson.data as VerifiedAuthContext);
+    } catch {
+      setAuthError(
+        "Gagal terhubung ke server. Periksa koneksi internet lalu coba muat ulang.",
+      );
+    } finally {
+      setLoadingAuth(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    void loadAuth();
+  }, [loadAuth]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
   const loadOrders = useCallback(
     async (opts?: {
       status?: StatusTab;
@@ -91,46 +142,72 @@ export default function OrdersPage() {
       silent?: boolean;
     }) => {
       const targetStatus = opts?.status ?? statusFilter;
-      const targetSearch = opts?.keyword ?? search;
+      const targetSearch = opts?.keyword ?? debouncedSearch;
+
+      ordersAbortRef.current?.abort();
+      const controller = new AbortController();
+      ordersAbortRef.current = controller;
 
       if (opts?.silent) {
         setRefreshing(true);
       } else {
-        setLoading(true);
+        setLoadingOrders(true);
       }
+      setOrdersError(null);
       try {
         const params = new URLSearchParams();
         if (targetStatus !== "ALL") params.set("status", targetStatus);
         if (targetSearch.trim()) params.set("search", targetSearch.trim());
 
-        const [meRes, ordersRes] = await Promise.all([
-          fetch("/api/auth/me"),
-          fetch(`/api/orders?${params.toString()}`),
-        ]);
+        const ordersRes = await fetch(`/api/orders?${params.toString()}`, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
 
-        if (!meRes.ok) {
+        if (ordersRes.status === 401 || ordersRes.status === 403) {
           router.push("/login");
           return;
         }
-        const meJson = await meRes.json();
-        setAuth(meJson.data);
 
-        const ordersJson = await ordersRes.json();
-        if (ordersRes.ok && ordersJson.success) {
-          setOrders(ordersJson.data.orders ?? []);
-          setStats(ordersJson.data.stats);
+        const ordersJson = await ordersRes.json().catch(() => null);
+        if (!ordersRes.ok || !ordersJson?.success) {
+          setOrdersError(
+            ordersJson?.message ??
+              `Gagal memuat daftar pesanan online (HTTP ${ordersRes.status}).`,
+          );
+          return;
         }
+
+        setOrders(ordersJson.data.orders ?? []);
+        setStats(ordersJson.data.stats);
+        hasLoadedOrdersRef.current = true;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        setOrdersError(
+          "Gagal terhubung ke server saat memuat pesanan online. Periksa koneksi lalu coba lagi.",
+        );
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (ordersAbortRef.current === controller) {
+          setLoadingOrders(false);
+          setRefreshing(false);
+        }
       }
     },
-    [router, statusFilter, search],
+    [router, statusFilter, debouncedSearch],
   );
 
   useEffect(() => {
-    loadOrders();
-  }, [loadOrders]);
+    if (!auth) return;
+    void loadOrders({ silent: hasLoadedOrdersRef.current });
+  }, [auth, loadOrders]);
+
+  useEffect(() => {
+    return () => {
+      ordersAbortRef.current?.abort();
+    };
+  }, []);
 
   // Tutup modal dengan Escape
   useEffect(() => {
@@ -263,11 +340,51 @@ export default function OrdersPage() {
     }
   }
 
-  if (loading && !auth) {
+  if (loadingAuth && !auth) {
     return <PageSkeleton label="Memuat daftar pesanan online cabang..." />;
   }
 
-  if (!auth) return null;
+  if (!auth) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+        <div
+          role="alert"
+          className="w-full max-w-md rounded-2xl border border-red-200 bg-white p-6 shadow-sm"
+        >
+          <div className="flex items-start gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-700">
+              <AlertTriangle aria-hidden="true" className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-extrabold text-ink">
+                Gagal Memuat Pesanan Online
+              </h1>
+              <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                {authError ??
+                  "Sesi pengguna tidak dapat dimuat. Silakan coba muat ulang."}
+              </p>
+            </div>
+          </div>
+          <div className="mt-5 flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={() => void loadAuth()}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-pine px-4 text-xs font-extrabold text-white transition hover:bg-pine-deep"
+            >
+              <RefreshCw aria-hidden="true" className="h-4 w-4" />
+              Coba Muat Ulang
+            </button>
+            <Link
+              href="/dashboard"
+              className="inline-flex min-h-11 items-center rounded-xl border border-canvas-border bg-white px-4 text-xs font-bold text-ink transition hover:bg-surface-muted"
+            >
+              Kembali ke Dashboard
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const canCompleteOrCancel =
     auth.role === "OWNER" || auth.role === "ADMIN" || auth.role === "CASHIER";
@@ -277,7 +394,7 @@ export default function OrdersPage() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto max-w-7xl space-y-5 px-3 py-4 sm:px-4 sm:py-6"
+        className="mx-auto max-w-7xl space-y-5 px-3 py-4 sm:px-4 sm:py-6 print:hidden"
       >
         {/* Header Editorial */}
         <section className="ledger-divider flex flex-col justify-between gap-3.5 pb-4 sm:flex-row sm:items-end">
@@ -438,10 +555,7 @@ export default function OrdersPage() {
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => {
-                  setStatusFilter(tab.key);
-                  loadOrders({ status: tab.key, silent: true });
-                }}
+                onClick={() => setStatusFilter(tab.key)}
                 className={`min-h-10 shrink-0 rounded-xl px-3.5 text-xs font-bold transition ${
                   statusFilter === tab.key
                     ? "bg-pine text-white"
@@ -454,8 +568,32 @@ export default function OrdersPage() {
           </div>
         </section>
 
+        {ordersError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{ordersError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadOrders({ silent: true })}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 text-xs font-extrabold text-red-800 hover:bg-red-100"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Coba Lagi
+            </button>
+          </div>
+        )}
+
         {/* Daftar Pesanan */}
-        {orders.length === 0 ? (
+        {loadingOrders && orders.length === 0 ? (
+          <section className="rounded-2xl border border-canvas-border bg-white p-10 text-center text-sm text-ink-muted">
+            Memuat daftar pesanan online...
+          </section>
+        ) : ordersError && orders.length === 0 ? null : orders.length === 0 ? (
           <section className="rounded-2xl border border-canvas-border bg-white p-10 text-center">
             <ShoppingBag
               className="mx-auto h-10 w-10 text-ink-muted"

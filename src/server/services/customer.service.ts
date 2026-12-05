@@ -28,6 +28,10 @@ export const customerService = {
     const detail = await customerRepository.findByIdWithHistory(
       auth.tenant.id,
       customerId,
+      {
+        storeId: auth.store.id,
+        canSwitchStore: auth.canSwitchStore,
+      },
     );
     if (!detail) {
       throw new NotFoundError("Data pelanggan tidak ditemukan.");
@@ -40,21 +44,18 @@ export const customerService = {
     input: CreateCustomerInput,
     ipAddress?: string | null,
   ) {
-    let normalizedCode = input.code?.trim().toUpperCase();
-    if (!normalizedCode) {
-      normalizedCode = await customerRepository.generateNextCode(
-        auth.tenant.id,
-      );
-    }
+    const normalizedCode = input.code?.trim().toUpperCase() || null;
 
-    const existingCode = await customerRepository.findByCode(
-      auth.tenant.id,
-      normalizedCode,
-    );
-    if (existingCode) {
-      throw new ConflictError(
-        `Kode pelanggan "${normalizedCode}" sudah digunakan pelanggan lain.`,
+    if (normalizedCode) {
+      const existingCode = await customerRepository.findByCode(
+        auth.tenant.id,
+        normalizedCode,
       );
+      if (existingCode) {
+        throw new ConflictError(
+          `Kode pelanggan "${normalizedCode}" sudah digunakan pelanggan lain.`,
+        );
+      }
     }
 
     return customerRepository.createCustomer({
@@ -79,6 +80,10 @@ export const customerService = {
     const existing = await customerRepository.findByIdWithHistory(
       auth.tenant.id,
       customerId,
+      {
+        storeId: auth.store.id,
+        canSwitchStore: auth.canSwitchStore,
+      },
     );
     if (!existing) {
       throw new NotFoundError("Data pelanggan tidak ditemukan.");

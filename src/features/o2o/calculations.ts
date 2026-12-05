@@ -1,5 +1,9 @@
 import Decimal from "decimal.js";
-import type { FulfillmentType, OnlineOrderStatus } from "@/types/enums";
+import type {
+  FulfillmentType,
+  OnlineOrderStatus,
+  PaymentMethod,
+} from "@/types/enums";
 
 /**
  * Menghitung stok tersedia online (qtyOnHand - reservedQty, minimal 0).
@@ -118,34 +122,117 @@ export function isValidOrderStatusTransition(params: {
 }
 
 /**
+ * Menyamarkan nama pelanggan untuk tampilan pelacakan publik tanpa token.
+ */
+export function maskCustomerName(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "***";
+  return words
+    .map((word) => {
+      if (word.length <= 1) return "*";
+      return `${word[0]}${"*".repeat(Math.min(4, word.length - 1))}`;
+    })
+    .join(" ");
+}
+
+/**
  * Menyamarkan nomor telepon untuk tampilan pelacakan publik tanpa token.
  */
 export function maskPhoneNumber(phone: string): string {
   const cleaned = phone.trim();
-  if (cleaned.length <= 6) return "****";
-  return `${cleaned.slice(0, 4)}****${cleaned.slice(-3)}`;
+  if (cleaned.length <= 4) return "****";
+  return `*****${cleaned.slice(-3)}`;
 }
 
 /**
  * Menyamarkan alamat pengiriman untuk tampilan pelacakan publik tanpa token.
  */
 export function maskDeliveryAddress(address: string | null): string | null {
-  if (!address) return null;
-  const trimmed = address.trim();
-  if (trimmed.length <= 14) return "*** (Alamat disembunyikan)";
-  return `${trimmed.slice(0, 12)}... (Buka tautan pelacakan asli untuk alamat lengkap)`;
+  if (!address || !address.trim()) return null;
+  return "Alamat disembunyikan (buka tautan pelacakan asli atau masuk akun)";
+}
+
+/**
+ * Memformat angka stok untuk pesan error/informasi agar pecahan timbangan
+ * tidak membulat menyesatkan ke bilangan bulat lebih besar.
+ */
+export function formatStockQtyDisplay(
+  qty: Decimal | string | number,
+  isWeighable = false,
+): string {
+  const dec = qty instanceof Decimal ? qty : new Decimal(qty);
+  if (!isWeighable) {
+    return dec.floor().toFixed(0);
+  }
+  const fixed = dec.toDecimalPlaces(3, Decimal.ROUND_DOWN).toFixed(3);
+  return fixed.replace(/\.?0+$/, "");
 }
 
 /**
  * Mengubah nomor WA lokal (08xx) ke format internasional (628xx) untuk tautan wa.me.
+ * Menolak nomor telepon kabel Indonesia (non-08/628) dan panjang di luar rentang E.164.
  */
 export function normalizeWhatsappNumber(phone: string | null | undefined): string | null {
   if (!phone) return null;
   const digits = phone.replace(/\D/g, "");
   if (digits.length < 8) return null;
-  if (digits.startsWith("0")) return `62${digits.slice(1)}`;
-  if (digits.startsWith("8")) return `62${digits}`;
-  return digits;
+
+  let normalized = digits;
+  if (digits.startsWith("0")) {
+    normalized = `62${digits.slice(1)}`;
+  } else if (digits.startsWith("8")) {
+    normalized = `62${digits}`;
+  }
+
+  if (normalized.startsWith("62") && !normalized.startsWith("628")) {
+    return null;
+  }
+  if (normalized.length < 10 || normalized.length > 15) {
+    return null;
+  }
+  return normalized;
+}
+
+export type StoreWhatsappSource =
+  | "STORE_ONLINE_WA"
+  | "STORE_PHONE"
+  | "TENANT_PHONE"
+  | "NONE";
+
+export interface ResolvedStoreWhatsapp {
+  raw: string | null;
+  normalized: string | null;
+  source: StoreWhatsappSource;
+}
+
+/**
+ * Memilih nomor WA aktif untuk etalase online secara berurutan:
+ * WA khusus cabang -> telepon cabang (jika nomor seluler) -> telepon Profil Usaha.
+ */
+export function resolveStoreWhatsapp(params: {
+  storeOnlineWhatsapp?: string | null;
+  storePhone?: string | null;
+  tenantPhone?: string | null;
+}): ResolvedStoreWhatsapp {
+  const candidates: Array<{
+    value: string | null | undefined;
+    source: Exclude<StoreWhatsappSource, "NONE">;
+  }> = [
+    { value: params.storeOnlineWhatsapp, source: "STORE_ONLINE_WA" },
+    { value: params.storePhone, source: "STORE_PHONE" },
+    { value: params.tenantPhone, source: "TENANT_PHONE" },
+  ];
+
+  for (const candidate of candidates) {
+    const raw = candidate.value?.trim();
+    if (!raw) continue;
+    const normalized = normalizeWhatsappNumber(raw);
+    if (normalized) {
+      return { raw, normalized, source: candidate.source };
+    }
+  }
+
+  return { raw: null, normalized: null, source: "NONE" };
 }
 
 export function getOnlineOrderStatusLabel(status: OnlineOrderStatus): string {
@@ -166,5 +253,21 @@ export function getOnlineOrderStatusLabel(status: OnlineOrderStatus): string {
       return "Dibatalkan";
     default:
       return status;
+  }
+}
+
+export function getPaymentMethodLabel(
+  paymentMethod: PaymentMethod,
+  fulfillmentType?: FulfillmentType,
+): string {
+  switch (paymentMethod) {
+    case "CASH":
+      return fulfillmentType === "PICKUP" ? "Bayar di Toko" : "COD (Tunai)";
+    case "QRIS":
+      return "QRIS";
+    case "TRANSFER":
+      return "Transfer Bank";
+    default:
+      return paymentMethod;
   }
 }

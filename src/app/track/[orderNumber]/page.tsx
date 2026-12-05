@@ -5,6 +5,8 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  Copy,
+  Info,
   MessageCircle,
   Package,
   RefreshCw,
@@ -19,6 +21,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { AmbientMotionToggle } from "@/components/layout/AmbientMotionToggle";
 import {
   getOnlineOrderStatusLabel,
+  getPaymentMethodLabel,
   normalizeWhatsappNumber,
 } from "@/features/o2o/calculations";
 import type { OnlineOrderStatus } from "@/types/enums";
@@ -60,6 +63,10 @@ function TrackOrderContent() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedKind, setCopiedKind] = useState<"code" | "link" | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   const loadOrder = useCallback(
     async (silent = false) => {
@@ -96,6 +103,65 @@ function TrackOrderContent() {
     loadOrder(false);
   }, [loadOrder]);
 
+  // Auto-refresh status pesanan aktif setiap 25 detik saat tab terlihat
+  const orderStatus = order?.status;
+  useEffect(() => {
+    if (
+      !orderStatus ||
+      orderStatus === "COMPLETED" ||
+      orderStatus === "CANCELLED"
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadOrder(true);
+      }
+    }, 25_000);
+    return () => window.clearInterval(timer);
+  }, [orderStatus, loadOrder]);
+
+  async function handleCopy(kind: "code" | "link") {
+    if (!order || typeof window === "undefined") return;
+    const text = kind === "code" ? order.orderNumber : window.location.href;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKind(kind);
+      window.setTimeout(() => {
+        setCopiedKind((prev) => (prev === kind ? null : prev));
+      }, 2000);
+    } catch {
+      // Abaikan jika clipboard ditolak browser
+    }
+  }
+
+  async function handleConsumerCancel() {
+    if (!order || cancelling) return;
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      const res = await fetch(
+        `/api/consumer/orders/${encodeURIComponent(order.id)}/cancel`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason: "Dibatalkan oleh pembeli" }),
+        },
+      );
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setCancelError(json.message ?? "Gagal membatalkan pesanan.");
+        return;
+      }
+      setConfirmCancel(false);
+      await loadOrder(true);
+    } catch {
+      setCancelError("Gagal terhubung ke server.");
+    } finally {
+      setCancelling(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen bg-grosir-canvas px-4 py-10">
@@ -122,10 +188,10 @@ function TrackOrderContent() {
             {errorMsg ?? "Periksa kembali kode pesanan Anda."}
           </p>
           <Link
-            href="/"
+            href="/shop"
             className="mt-5 inline-flex min-h-11 items-center rounded-xl bg-pine px-5 text-xs font-extrabold text-white hover:bg-pine-deep"
           >
-            Kembali ke Beranda
+            Kembali ke Daftar Toko
           </Link>
         </div>
       </div>
@@ -137,30 +203,72 @@ function TrackOrderContent() {
   const activeStepIdx = steps.findIndex((s) => s.key === order.status);
   const storeWa = normalizeWhatsappNumber(order.storeWhatsapp);
 
+  const waGreeting =
+    order.status === "NEW" || order.status === "CONFIRMED"
+      ? `Saya baru memesan dengan kode *${order.orderNumber}*.`
+      : `Saya ingin menanyakan pesanan *${order.orderNumber}* (${getOnlineOrderStatusLabel(order.status)}).`;
+  const waItemLines = order.items
+    .slice(0, 8)
+    .map((it) => `- ${Number(it.qty)} ${it.unitName} ${it.productName}`);
+  if (order.items.length > 8) {
+    waItemLines.push(`- ...dan ${order.items.length - 8} item lainnya`);
+  }
+  const cleanTrackUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/track/${encodeURIComponent(order.orderNumber)}`
+      : "";
+  const deliveryLine =
+    order.fulfillmentType === "DELIVERY" &&
+    order.deliveryAddress &&
+    !order.deliveryAddress.startsWith("Alamat disembunyikan")
+      ? `Alamat: ${order.deliveryAddress}`
+      : "";
+
+  const paymentLabel = getPaymentMethodLabel(
+    order.paymentMethod,
+    order.fulfillmentType,
+  );
+  const isSensitiveMasked =
+    order.customerPhone.startsWith("*****") ||
+    Boolean(order.deliveryAddress?.startsWith("Alamat disembunyikan"));
+  const shopHref = `/shop/${encodeURIComponent(order.tenantSlug)}?storeId=${encodeURIComponent(order.storeId)}`;
+
   const waText = [
     `Halo *${order.tenantName}* (${order.storeName}),`,
-    `Saya baru memesan dengan kode *${order.orderNumber}*.`,
-    `Nama: ${order.customerName}`,
+    waGreeting,
+    `Pemesan: ${order.customerName}`,
     `Layanan: ${order.fulfillmentType === "DELIVERY" ? "Antar Kurir" : "Ambil di Toko"}`,
-    `Total: *${formatRupiah(order.grandTotal)}* (${order.paymentMethod})`,
-    typeof window !== "undefined" ? `Link lacak: ${window.location.href}` : "",
+    deliveryLine,
+    "Rincian barang:",
+    ...waItemLines,
+    `Total: *${formatRupiah(order.grandTotal)}* (${paymentLabel})`,
+    cleanTrackUrl ? `Link status: ${cleanTrackUrl}` : "",
   ]
     .filter(Boolean)
     .join("\n");
 
   return (
-    <div className="min-h-screen bg-grosir-canvas text-ink">
+    <div className="min-h-screen overflow-x-clip bg-grosir-canvas text-ink">
+      <a href="#main-content" className="skip-link">
+        Lompat ke detail pesanan
+      </a>
       <header className="border-b border-pine-deep bg-pine text-white">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-4 py-3">
           <Link
-            href={`/shop/${order.tenantSlug}`}
+            href={shopHref}
             className="inline-flex min-h-11 items-center gap-2 rounded-xl pr-2 text-xs font-bold text-[#d8ede4] transition hover:text-white focus-visible:outline-white"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Kembali ke {order.tenantName}</span>
+            <span className="truncate">Kembali ke {order.tenantName}</span>
           </Link>
 
           <div className="flex items-center gap-2">
+            <Link
+              href="/shop/orders"
+              className="hidden min-h-11 items-center rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white sm:inline-flex"
+            >
+              Pesanan Saya
+            </Link>
             <AmbientMotionToggle variant="dark" compact />
             <button
               type="button"
@@ -178,7 +286,11 @@ function TrackOrderContent() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:py-8">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:py-8"
+      >
         {/* Kartu Status Utama Deep Pine */}
         <section className="rounded-2xl bg-pine p-5 text-white shadow-sm sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -186,12 +298,34 @@ function TrackOrderContent() {
               <div className="font-mono text-xs font-bold text-[#f3b699]">
                 KODE PESANAN · [{order.storeCode}] {order.storeName}
               </div>
-              <h1 className="font-display mt-1 font-mono text-xl font-extrabold text-white sm:text-2xl">
+              <h1 className="mt-1 font-mono text-xl font-extrabold text-white sm:text-2xl">
                 {order.orderNumber}
               </h1>
               <p className="mt-1 text-xs text-[#d8ede4]">
                 Dibuat pada {order.createdAtJakarta}
               </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleCopy("code")}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white"
+                >
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {copiedKind === "code" ? "Kode Disalin!" : "Salin Kode"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCopy("link")}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white"
+                >
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {copiedKind === "link" ? "Link Disalin!" : "Salin Link"}
+                  </span>
+                </button>
+              </div>
             </div>
 
             <span
@@ -226,8 +360,13 @@ function TrackOrderContent() {
             <ol className="mt-5 grid grid-cols-5 gap-1.5 border-t border-dashed border-white/20 pt-4">
               {steps.map((step, idx) => {
                 const done = activeStepIdx >= idx;
+                const isCurrent = activeStepIdx === idx;
                 return (
-                  <li key={step.key} className="text-center">
+                  <li
+                    key={step.key}
+                    aria-current={isCurrent ? "step" : undefined}
+                    className="text-center"
+                  >
                     <div
                       className={`mx-auto flex h-7 w-7 items-center justify-center rounded-full text-xs font-extrabold ${
                         done
@@ -255,6 +394,76 @@ function TrackOrderContent() {
           )}
         </section>
 
+        {isSensitiveMasked && (
+          <section className="flex flex-col justify-between gap-2 rounded-2xl border border-canvas-border bg-[#faf7f2] p-4 text-xs text-ink-muted sm:flex-row sm:items-center">
+            <div className="flex items-start gap-2">
+              <Info
+                className="mt-0.5 h-4 w-4 shrink-0 text-pine"
+                aria-hidden="true"
+              />
+              <span>
+                Sebagian data pribadi disamarkan untuk menjaga privasi. Buka
+                tautan asli setelah checkout atau masuk ke akun pembeli Anda.
+              </span>
+            </div>
+            <Link
+              href={`/shop/login?redirect=${encodeURIComponent(`/track/${order.orderNumber}`)}`}
+              className="inline-flex min-h-11 shrink-0 items-center font-extrabold text-copper-ink underline"
+            >
+              Masuk Akun
+            </Link>
+          </section>
+        )}
+
+        {/* Pembatalan Mandiri oleh Pemilik Akun (hanya status NEW) */}
+        {order.canConsumerCancel && order.status === "NEW" && (
+          <section className="space-y-2 rounded-2xl border border-red-200 bg-white p-4 text-xs">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div>
+                <div className="font-extrabold text-ink">
+                  Salah pesan atau ingin membatalkan?
+                </div>
+                <p className="mt-0.5 text-ink-muted">
+                  Pesanan masih berstatus baru dan belum dikonfirmasi toko.
+                </p>
+              </div>
+              {confirmCancel ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={cancelling}
+                    onClick={handleConsumerCancel}
+                    className="inline-flex min-h-11 items-center rounded-xl bg-red-600 px-4 text-xs font-extrabold text-white hover:bg-red-700 disabled:opacity-50"
+                  >
+                    {cancelling ? "Membatalkan..." : "Yakin Batalkan?"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cancelling}
+                    onClick={() => setConfirmCancel(false)}
+                    className="inline-flex min-h-11 items-center rounded-xl border border-canvas-border bg-white px-4 text-xs font-bold text-ink hover:bg-surface-muted"
+                  >
+                    Tidak
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmCancel(true)}
+                  className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-red-200 bg-red-50 px-4 text-xs font-extrabold text-red-700 hover:bg-red-100"
+                >
+                  Batalkan Pesanan
+                </button>
+              )}
+            </div>
+            {cancelError && (
+              <p role="alert" className="font-bold text-red-700">
+                {cancelError}
+              </p>
+            )}
+          </section>
+        )}
+
         {/* Tombol Kirim WA ke Toko */}
         {storeWa && order.status !== "CANCELLED" && (
           <section className="flex flex-col items-stretch justify-between gap-3 rounded-2xl border border-canvas-border bg-white p-4 sm:flex-row sm:items-center">
@@ -281,14 +490,14 @@ function TrackOrderContent() {
         {/* Instruksi Pembayaran Non-Tunai jika Belum Lunas */}
         {order.paymentMethod !== "CASH" &&
           order.paymentStatus === "UNPAID" &&
-          order.storePaymentNotes &&
           order.status !== "CANCELLED" && (
             <section className="rounded-2xl border border-[#e6cbbd] bg-copper-tint p-4 text-xs text-copper-ink">
               <div className="font-extrabold">
-                Instruksi Pembayaran ({order.paymentMethod}):
+                Instruksi Pembayaran ({paymentLabel}):
               </div>
               <p className="mt-1 whitespace-pre-line font-semibold">
-                {order.storePaymentNotes}
+                {order.storePaymentNotes ||
+                  "Silakan hubungi toko lewat tombol WhatsApp di atas untuk meminta nomor rekening atau kode QRIS pembayaran."}
               </p>
             </section>
           )}
@@ -381,7 +590,7 @@ function TrackOrderContent() {
               </div>
               <div className="flex items-baseline justify-between border-t border-dashed border-[#cfc5b0] pt-2.5">
                 <span className="font-bold text-ink">
-                  Total ({order.paymentMethod} ·{" "}
+                  Total ({paymentLabel} ·{" "}
                   {order.paymentStatus === "PAID" ? "Lunas" : "Belum Lunas"})
                 </span>
                 <span className="font-display text-xl font-extrabold tabular-nums text-pine">
@@ -397,13 +606,19 @@ function TrackOrderContent() {
           </div>
         </section>
 
-        <div className="flex justify-center pt-2">
+        <div className="flex flex-wrap justify-center gap-2.5 pt-2">
           <Link
-            href={`/shop/${order.tenantSlug}`}
+            href={shopHref}
             className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-canvas-border bg-white px-5 text-xs font-extrabold text-ink transition hover:border-pine hover:bg-surface-muted"
           >
             <Store className="h-4 w-4 text-copper" aria-hidden="true" />
             <span>Belanja Lagi di {order.tenantName}</span>
+          </Link>
+          <Link
+            href="/shop/orders"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-canvas-border bg-white px-5 text-xs font-bold text-ink transition hover:border-pine hover:bg-surface-muted"
+          >
+            <span>Semua Pesanan Saya</span>
           </Link>
         </div>
       </main>

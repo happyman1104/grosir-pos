@@ -6,6 +6,7 @@ export interface SessionPayload {
   storeId: string;
   deviceId: string | null;
   role: TenantRole;
+  tokenVersion?: number;
 }
 
 export interface SafeStoreInfo {
@@ -15,6 +16,7 @@ export interface SafeStoreInfo {
   phone?: string | null;
   address?: string | null;
   isMain: boolean;
+  isOnlineEnabled?: boolean;
 }
 
 export interface SafeTenantMembership {
@@ -52,10 +54,14 @@ export interface VerifiedAuthContext {
     address?: string | null;
     receiptFooter?: string | null;
     showStoreContactOnReceipt?: boolean;
+    taxEnabled?: boolean;
+    taxRatePct?: string;
+    cashierMaxDiscountPct?: string;
   };
   store: SafeStoreInfo;
   device: SafeDeviceInfo | null;
   role: TenantRole;
+  hasSupervisorPin?: boolean;
   canSwitchStore: boolean;
   availableStores: SafeStoreInfo[];
   memberships: SafeTenantMembership[];

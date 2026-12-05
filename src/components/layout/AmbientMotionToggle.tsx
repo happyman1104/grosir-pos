@@ -61,7 +61,12 @@ export function AmbientMotionToggle({
       className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-bold transition ${colorClass}`}
     >
       {paused ? (
-        <Play className="h-3.5 w-3.5 shrink-0 text-copper" aria-hidden="true" />
+        <Play
+          className={`h-3.5 w-3.5 shrink-0 ${
+            variant === "dark" ? "text-[#f3b699]" : "text-copper"
+          }`}
+          aria-hidden="true"
+        />
       ) : (
         <Pause className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       )}

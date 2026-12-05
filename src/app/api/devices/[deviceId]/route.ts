@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { deviceService } from "@/server/services/device.service";
 
 const updateDeviceSchema = z
@@ -34,8 +35,7 @@ export async function PATCH(
     const body = await request.json();
     const parsed = updateDeviceSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const updated = await deviceService.updateDevice(auth, deviceId, {
       deviceName: parsed.deviceName,

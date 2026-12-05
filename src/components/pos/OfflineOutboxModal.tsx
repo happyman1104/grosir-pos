@@ -9,7 +9,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { OfflineSaleQueueItem } from "@/features/sync/offline-db";
 import type { SaleDTO } from "@/types/pos";
 
@@ -17,6 +17,7 @@ interface OfflineOutboxModalProps {
   items: OfflineSaleQueueItem[];
   isOnline: boolean;
   syncing: boolean;
+  canApprovePriceDrift: boolean;
   onClose: () => void;
   onSyncNow: () => void;
   onRetryFailed: (operationId: string) => void;
@@ -39,6 +40,7 @@ export function OfflineOutboxModal({
   items,
   isOnline,
   syncing,
+  canApprovePriceDrift,
   onClose,
   onSyncNow,
   onRetryFailed,
@@ -46,6 +48,7 @@ export function OfflineOutboxModal({
   onRemoveItem,
   onPreviewReceipt,
 }: OfflineOutboxModalProps) {
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const pendingCount = items.filter((i) => i.status === "PENDING").length;
   const failedCount = items.filter((i) => i.status === "FAILED").length;
 
@@ -211,7 +214,9 @@ export function OfflineOutboxModal({
                           Struk
                         </button>
                         {item.status === "FAILED" &&
-                          item.errorCode === "PRICE_DRIFT" && (
+                          item.errorCode === "PRICE_DRIFT" &&
+                          Number(item.priceDrift?.deltaAmount ?? 0) > 0 &&
+                          (canApprovePriceDrift ? (
                             <button
                               type="button"
                               disabled={!isOnline || syncing}
@@ -222,6 +227,17 @@ export function OfflineOutboxModal({
                             >
                               Sesuaikan Harga Offline
                             </button>
+                          ) : (
+                            <span className="inline-flex min-h-11 items-center rounded-xl border border-amber-300 bg-amber-50 px-3 text-[11px] font-bold text-amber-900">
+                              Perlu persetujuan OWNER/ADMIN
+                            </span>
+                          ))}
+                        {item.status === "FAILED" &&
+                          item.errorCode === "PRICE_DRIFT" &&
+                          Number(item.priceDrift?.deltaAmount ?? 0) < 0 && (
+                            <span className="inline-flex min-h-11 items-center rounded-xl border border-amber-300 bg-amber-50 px-3 text-[11px] font-bold text-amber-900">
+                              Harga server turun, perlu rekonsiliasi manual
+                            </span>
                           )}
                         {item.status === "FAILED" && (
                           <button
@@ -234,15 +250,46 @@ export function OfflineOutboxModal({
                             Coba Ulang
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => onRemoveItem(item.operationId)}
-                          title="Hapus dari antrean lokal"
-                          className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-red-200 bg-white px-3 text-xs font-bold text-red-700 hover:bg-red-50"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          Hapus
-                        </button>
+                        {confirmDeleteId === item.operationId ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                onRemoveItem(item.operationId);
+                              }}
+                              className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-red-600 px-3 text-xs font-extrabold text-white hover:bg-red-700"
+                            >
+                              <Trash2
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                              Yakin Hapus?
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="inline-flex min-h-11 items-center rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmDeleteId(item.operationId)
+                            }
+                            title="Hapus dari antrean lokal"
+                            className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-red-200 bg-white px-3 text-xs font-bold text-red-700 hover:bg-red-50"
+                          >
+                            <Trash2
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            Hapus
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>

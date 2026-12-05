@@ -1,34 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
+import { adjustStockSchema } from "@/features/inventory/schemas";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { inventoryService } from "@/server/services/inventory.service";
-import { STOCK_MOVEMENT_TYPES } from "@/types/enums";
-
-const adjustStockSchema = z.object({
-  productId: z.string().uuid("ID produk tidak valid."),
-  productUnitId: z.string().uuid().nullable().optional(),
-  movementType: z.enum(STOCK_MOVEMENT_TYPES),
-  qty: z
-    .string()
-    .trim()
-    .refine((val) => !Number.isNaN(Number(val)) && Number(val) > 0, {
-      message: "Kuantitas harus lebih besar dari 0.",
-    }),
-  unitCost: z
-    .string()
-    .trim()
-    .refine(
-      (val) => val === "" || (!Number.isNaN(Number(val)) && Number(val) >= 0),
-      {
-        message: "Harga modal tidak valid.",
-      },
-    )
-    .nullable()
-    .optional(),
-  updateProductCost: z.boolean().optional().default(true),
-  notes: z.string().max(500).nullable().optional(),
-});
 
 export async function POST(request: NextRequest) {
   try {
@@ -39,8 +14,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const parsed = adjustStockSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const result = await inventoryService.recordStockAdjustment(auth, {
       productId: parsed.productId,

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createStoreSchema } from "@/features/settings/schemas";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { settingsService } from "@/server/services/settings.service";
 
 export async function GET() {
@@ -29,8 +30,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const parsed = createStoreSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const created = await settingsService.createStore(auth, parsed, ipAddress);
 

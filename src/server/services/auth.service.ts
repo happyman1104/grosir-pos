@@ -65,6 +65,7 @@ export const authService = {
       storeId: store.id,
       deviceId: null,
       role: "OWNER",
+      tokenVersion: user.tokenVersion,
     });
 
     await authRepository.createAuditLog({
@@ -132,17 +133,16 @@ export const authService = {
       );
     }
 
+    const isManagerRole = role === "OWNER" || role === "ADMIN";
     let initialStore = selectedMembership.defaultStoreId
       ? stores.find((s) => s.id === selectedMembership.defaultStoreId)
       : undefined;
 
     if (!initialStore) {
-      if (
-        role !== "OWNER" &&
-        role !== "ADMIN" &&
-        selectedMembership.defaultStoreId
-      ) {
-        throw new ForbiddenError("Outlet tugas Anda sedang tidak aktif.");
+      if (!isManagerRole) {
+        throw new ForbiddenError(
+          "Akun Anda belum ditugaskan ke cabang aktif atau cabang tugas sedang tidak aktif.",
+        );
       }
       initialStore = stores.find((s) => s.isMain) ?? stores[0];
     }
@@ -161,6 +161,7 @@ export const authService = {
       storeId: initialStore.id,
       deviceId: preservedDeviceId,
       role,
+      tokenVersion: user.tokenVersion,
     });
 
     await authRepository.createAuditLog({
@@ -189,6 +190,16 @@ export const authService = {
     }
 
     const targetTenantId = input.tenantId ?? current.tenant.id;
+    if (
+      targetTenantId === current.tenant.id &&
+      input.storeId !== current.store.id &&
+      !current.canSwitchStore
+    ) {
+      throw new ForbiddenError(
+        "Peran Anda tidak diizinkan berpindah cabang.",
+      );
+    }
+
     const targetMembership = current.memberships.find(
       (m) => m.tenantId === targetTenantId,
     );
@@ -210,6 +221,9 @@ export const authService = {
       targetTenantId === current.tenant.id &&
       targetStore.id === current.store.id;
     const nextDeviceId = isSameStore ? (current.device?.id ?? null) : null;
+    const currentUserRecord = await authRepository.findUserById(
+      current.user.id,
+    );
 
     await setSessionCookie({
       userId: current.user.id,
@@ -217,6 +231,7 @@ export const authService = {
       storeId: targetStore.id,
       deviceId: nextDeviceId,
       role: targetMembership.role,
+      tokenVersion: currentUserRecord?.tokenVersion ?? 1,
     });
 
     await authRepository.createAuditLog({
@@ -281,7 +296,20 @@ export const authService = {
     }
 
     const nextHash = await bcrypt.hash(input.newPassword, 10);
-    await authRepository.updateUserPasswordHash(user.id, nextHash);
+    const updatedUser = await authRepository.updateUserPasswordHash(
+      user.id,
+      nextHash,
+    );
+
+    // Perbarui cookie sesi perangkat ini agar hanya sesi lain yang otomatis tercabut
+    await setSessionCookie({
+      userId: auth.user.id,
+      tenantId: auth.tenant.id,
+      storeId: auth.store.id,
+      deviceId: auth.device?.id ?? null,
+      role: auth.role,
+      tokenVersion: updatedUser.tokenVersion,
+    });
 
     await authRepository.createAuditLog({
       tenantId: auth.tenant.id,

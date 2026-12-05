@@ -56,6 +56,9 @@ export const settingsService = {
       operatingHours: input.operatingHours?.trim() || null,
       receiptFooter: input.receiptFooter?.trim() || null,
       showStoreContactOnReceipt: input.showStoreContactOnReceipt ?? true,
+      taxEnabled: input.taxEnabled,
+      taxRatePct: input.taxRatePct,
+      cashierMaxDiscountPct: input.cashierMaxDiscountPct,
       ipAddress,
     });
   },
@@ -291,11 +294,15 @@ export const settingsService = {
         );
       }
       throw new ConflictError(
-        "Email ini sudah digunakan oleh akun lain. Gunakan alamat email berbeda untuk staf ini.",
+        "Alamat email ini tidak tersedia. Silakan gunakan alamat email lain.",
       );
     }
 
     const passwordHash = await bcrypt.hash(input.password, 10);
+    const isSupervisorRole = input.role === "OWNER" || input.role === "ADMIN";
+    const cleanPin = input.supervisorPin?.trim() || null;
+    const pinHash =
+      isSupervisorRole && cleanPin ? await bcrypt.hash(cleanPin, 10) : null;
 
     return settingsRepository.createStaffAccount({
       tenantId: auth.tenant.id,
@@ -306,6 +313,7 @@ export const settingsService = {
       email: normalizedEmail,
       phone: input.phone?.trim() || null,
       passwordHash,
+      pinHash,
       role: input.role,
       defaultStoreId: assignedStoreId,
       ipAddress,
@@ -397,12 +405,31 @@ export const settingsService = {
     let passwordHash: string | undefined;
 
     if (input.newPassword && input.newPassword.length > 0) {
+      if (target.userId === auth.user.id) {
+        throw new AppError(
+          "Untuk mengubah kata sandi akun Anda sendiri, gunakan menu Ganti Kata Sandi.",
+          400,
+          "SELF_PASSWORD_RESET_FORBIDDEN",
+        );
+      }
       if (isMultiTenantUser) {
         throw new ForbiddenError(
           "Kata sandi akun yang tergabung di beberapa toko tidak dapat direset dari sini.",
         );
       }
       passwordHash = await bcrypt.hash(input.newPassword, 10);
+    }
+
+    let pinHashUpdate: string | null | undefined = undefined;
+    const isNextSupervisorRole =
+      input.role === "OWNER" || input.role === "ADMIN";
+    if (!isNextSupervisorRole) {
+      // Hapus PIN supervisor otomatis jika peran diturunkan menjadi CASHIER / STOCK_KEEPER
+      pinHashUpdate = null;
+    } else if (input.clearSupervisorPin) {
+      pinHashUpdate = null;
+    } else if (input.supervisorPin && input.supervisorPin.trim().length === 6) {
+      pinHashUpdate = await bcrypt.hash(input.supervisorPin.trim(), 10);
     }
 
     return settingsRepository.updateStaffMember({
@@ -418,6 +445,7 @@ export const settingsService = {
       defaultStoreId: assignedStoreId,
       isActive: input.isActive,
       passwordHash,
+      pinHashUpdate,
       canUpdateUserProfile: !isMultiTenantUser,
       ipAddress,
     });

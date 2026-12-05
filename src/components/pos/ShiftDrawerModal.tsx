@@ -11,7 +11,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { CashierShiftDTO, ShiftCashMovementType } from "@/types/shift";
 
 interface ShiftDrawerModalProps {
@@ -31,8 +31,14 @@ function formatRupiah(value: string | number): string {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
     currency: "IDR",
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(num);
+}
+
+function formatExactAmountInput(val: Decimal): string {
+  const fixed = val.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
+  return fixed.endsWith(".00") ? fixed.slice(0, -3) : fixed;
 }
 
 const OPENING_CASH_PRESETS = [100000, 200000, 500000, 1000000];
@@ -65,9 +71,43 @@ export function ShiftDrawerModal({
 
   // Form Tutup Shift
   const [closingCashActual, setClosingCashActual] = useState(
-    shift ? new Decimal(shift.expectedCash).toFixed(0) : "",
+    shift ? formatExactAmountInput(new Decimal(shift.expectedCash)) : "",
   );
+  const closingCashEditedRef = useRef(false);
   const [closingNotes, setClosingNotes] = useState("");
+
+  // Sinkronkan detail shift terbaru dari server (termasuk expectedCash setelah penjualan/retur terbaru)
+  useEffect(() => {
+    if (!shift?.id) return;
+    const controller = new AbortController();
+    let active = true;
+
+    (async () => {
+      try {
+        const res = await fetch(`/api/shifts/${shift.id}`, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const json = await res.json().catch(() => null);
+        if (!active || !json?.success || !json.data) return;
+        const fresh = json.data as CashierShiftDTO;
+        setActiveShift(fresh);
+        if (!closingCashEditedRef.current) {
+          setClosingCashActual(
+            formatExactAmountInput(new Decimal(fresh.expectedCash)),
+          );
+        }
+      } catch {
+        // Abaikan pembatalan request (AbortError) atau gangguan ringan saat memuat detail terbaru
+      }
+    })();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [shift?.id]);
 
   const liveDiff = useMemo(() => {
     if (!activeShift || activeShift.status !== "OPEN") return null;
@@ -113,7 +153,8 @@ export function ShiftDrawerModal({
       }
       const opened = json.data as CashierShiftDTO;
       setActiveShift(opened);
-      setClosingCashActual(new Decimal(opened.expectedCash).toFixed(0));
+      closingCashEditedRef.current = false;
+      setClosingCashActual(formatExactAmountInput(new Decimal(opened.expectedCash)));
       setSuccessMsg(json.message ?? `Shift ${opened.shiftNumber} dibuka.`);
       onShiftChanged(opened);
     } catch {
@@ -150,7 +191,8 @@ export function ShiftDrawerModal({
       }
       const updated = json.data as CashierShiftDTO;
       setActiveShift(updated);
-      setClosingCashActual(new Decimal(updated.expectedCash).toFixed(0));
+      closingCashEditedRef.current = false;
+      setClosingCashActual(formatExactAmountInput(new Decimal(updated.expectedCash)));
       setMovementAmount("");
       setMovementReason("");
       setSuccessMsg(json.message ?? "Mutasi kas berhasil dicatat.");
@@ -236,7 +278,9 @@ export function ShiftDrawerModal({
               </h2>
               <p className="text-xs text-slate-600">
                 Outlet [{storeCode}] {storeName}
-                {deviceCode ? ` • Terminal ${deviceCode}` : ""}
+                {(activeShift?.deviceCode ?? deviceCode)
+                  ? ` • Terminal ${activeShift?.deviceCode ?? deviceCode}`
+                  : ""}
               </p>
             </div>
           </div>
@@ -299,6 +343,7 @@ export function ShiftDrawerModal({
                   id="shift-opening-cash"
                   type="number"
                   min="0"
+                  step="0.01"
                   required
                   value={openingCash}
                   onChange={(e) => setOpeningCash(e.target.value)}
@@ -440,9 +485,13 @@ export function ShiftDrawerModal({
                   type="button"
                   onClick={() => {
                     setError(null);
-                    setClosingCashActual(
-                      new Decimal(activeShift.expectedCash).toFixed(0),
-                    );
+                    if (!closingCashEditedRef.current) {
+                      setClosingCashActual(
+                        formatExactAmountInput(
+                          new Decimal(activeShift.expectedCash),
+                        ),
+                      );
+                    }
                     setTab("CLOSE");
                   }}
                   aria-pressed={tab === "CLOSE"}
@@ -505,7 +554,8 @@ export function ShiftDrawerModal({
                       <div className="grid gap-2.5 sm:grid-cols-3">
                         <input
                           type="number"
-                          min="1"
+                          min="0.01"
+                          step="0.01"
                           required
                           aria-label="Nominal mutasi kas (Rp)"
                           placeholder="Nominal (Rp)"
@@ -611,9 +661,13 @@ export function ShiftDrawerModal({
                       id="shift-closing-cash"
                       type="number"
                       min="0"
+                      step="0.01"
                       required
                       value={closingCashActual}
-                      onChange={(e) => setClosingCashActual(e.target.value)}
+                      onChange={(e) => {
+                        closingCashEditedRef.current = true;
+                        setClosingCashActual(e.target.value);
+                      }}
                       className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-extrabold text-slate-900 focus:border-emerald-700"
                     />
                   </div>

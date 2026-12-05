@@ -3,7 +3,9 @@
 import Decimal from "decimal.js";
 import {
   AlertCircle,
+  ArrowLeft,
   Check,
+  ClipboardList,
   Clock,
   MapPin,
   MessageCircle,
@@ -16,35 +18,164 @@ import {
   Store,
   Tag,
   Truck,
+  User,
   X,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from "react";
 import { AmbientMotionToggle } from "@/components/layout/AmbientMotionToggle";
+import { InstallShopAppButton } from "@/components/o2o/InstallShopAppButton";
 import { resolveEffectiveUnitPrice } from "@/features/inventory/pricing";
 import {
   computeOnlineDeliveryFee,
-  normalizeWhatsappNumber,
+  resolveStoreWhatsapp,
 } from "@/features/o2o/calculations";
+import type {
+  ConsumerAddressDTO,
+  ReorderPayloadDTO,
+  VerifiedConsumerContext,
+} from "@/types/consumer";
 import type { FulfillmentType, PaymentMethod } from "@/types/enums";
 import type {
   PublicProductDTO,
   PublicStorefrontResponseDTO,
 } from "@/types/o2o";
 
+const REORDER_STORAGE_KEY = "grosirpos_reorder_payload";
+
 interface CartLine {
   key: string; // `${productId}::${productUnitId}`
   productId: string;
   productUnitId: string;
   qty: string;
+}
+
+function safeDecimal(value: unknown, fallback = "0"): Decimal {
+  try {
+    const str = String(value ?? "").trim();
+    if (!str) return new Decimal(fallback);
+    return new Decimal(str);
+  } catch {
+    return new Decimal(fallback);
+  }
+}
+
+function sanitizeCartAgainstProducts(
+  rawItems: unknown[],
+  products: PublicProductDTO[],
+): { items: CartLine[]; adjustedCount: number; removedCount: number } {
+  const prodMap = new Map(products.map((p) => [p.id, p]));
+  const remainingBaseByProduct = new Map<string, Decimal>();
+  for (const p of products) {
+    remainingBaseByProduct.set(
+      p.id,
+      Decimal.max(0, safeDecimal(p.availableQtyBase)),
+    );
+  }
+
+  // Gabungkan key duplikat terlebih dahulu
+  const merged = new Map<
+    string,
+    { product: PublicProductDTO; unit: PublicProductDTO["units"][number]; qty: Decimal }
+  >();
+  let adjustedCount = 0;
+  let removedCount = 0;
+
+  for (const raw of rawItems) {
+    if (!raw || typeof raw !== "object") {
+      removedCount++;
+      continue;
+    }
+    const candidate = raw as Partial<CartLine>;
+    const product =
+      typeof candidate.productId === "string"
+        ? prodMap.get(candidate.productId)
+        : undefined;
+    if (!product) {
+      removedCount++;
+      continue;
+    }
+    const unit =
+      product.units.find((u) => u.id === candidate.productUnitId) ??
+      product.units.find((u) => u.isDefaultSaleUnit) ??
+      product.units[0];
+    if (!unit) {
+      removedCount++;
+      continue;
+    }
+
+    let qty = safeDecimal(candidate.qty);
+    if (qty.lte(0)) {
+      removedCount++;
+      continue;
+    }
+    if (!product.isWeighable && !qty.isInteger()) {
+      qty = qty.floor();
+      if (qty.lte(0)) {
+        removedCount++;
+        continue;
+      }
+      adjustedCount++;
+    }
+
+    const key = `${product.id}::${unit.id}`;
+    const prev = merged.get(key);
+    if (prev) {
+      prev.qty = prev.qty.plus(qty);
+    } else {
+      merged.set(key, { product, unit, qty });
+    }
+  }
+
+  const items: CartLine[] = [];
+  for (const [key, entry] of merged.entries()) {
+    const remBase =
+      remainingBaseByProduct.get(entry.product.id) ?? new Decimal(0);
+    const factor = safeDecimal(entry.unit.factorToBase, "1");
+    if (factor.lte(0)) {
+      removedCount++;
+      continue;
+    }
+    const maxInUnit = entry.product.isWeighable
+      ? remBase.div(factor).toDecimalPlaces(3, Decimal.ROUND_DOWN)
+      : remBase.div(factor).floor();
+
+    if (maxInUnit.lte(0)) {
+      removedCount++;
+      continue;
+    }
+
+    let finalQty = entry.qty;
+    if (finalQty.gt(maxInUnit)) {
+      finalQty = maxInUnit;
+      adjustedCount++;
+    }
+
+    const usedBase = finalQty.mul(factor).toDecimalPlaces(3);
+    remainingBaseByProduct.set(
+      entry.product.id,
+      Decimal.max(0, remBase.minus(usedBase)),
+    );
+
+    items.push({
+      key,
+      productId: entry.product.id,
+      productUnitId: entry.unit.id,
+      qty: finalQty.toString(),
+    });
+  }
+
+  return { items, adjustedCount, removedCount };
 }
 
 function formatRupiah(value: string | number): string {
@@ -57,21 +188,46 @@ function formatRupiah(value: string | number): string {
   }).format(num);
 }
 
-export default function PublicStorefrontPage() {
+function PublicStorefrontContent() {
   const params = useParams<{ tenantSlug: string }>();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const tenantSlug = String(params?.tenantSlug ?? "");
+  const initialStoreParam = searchParams.get("storeId") ?? undefined;
+  const isReorderFlow = searchParams.get("reorder") === "1";
 
   const [storefront, setStorefront] =
     useState<PublicStorefrontResponseDTO | null>(null);
   const [selectedStoreId, setSelectedStoreId] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [reorderNotice, setReorderNotice] = useState<string | null>(null);
+  const [cartNotice, setCartNotice] = useState<string | null>(null);
+  const [weighableDrafts, setWeighableDrafts] = useState<
+    Record<string, string>
+  >({});
+
+  const storefrontAbortRef = useRef<AbortController | null>(null);
+  const fetchSeqRef = useRef(0);
+  const reorderHandledRef = useRef(false);
+  const hasEditedCustomerRef = useRef(false);
+
+  // Sesi akun pelanggan (opsional) untuk autofill buku alamat
+  const [consumer, setConsumer] = useState<VerifiedConsumerContext | null>(
+    null,
+  );
+  const [selectedAddressId, setSelectedAddressId] = useState<string>("MANUAL");
+  const [saveAddressToBook, setSaveAddressToBook] = useState(false);
+  const [newAddressLabel, setNewAddressLabel] = useState("Rumah");
 
   // Filter & pilihan satuan per produk
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("SEMUA");
   const [onlyWholesale, setOnlyWholesale] = useState(false);
+  const [onlyInStock, setOnlyInStock] = useState(false);
+  const [sortBy, setSortBy] = useState<
+    "DEFAULT" | "PRICE_ASC" | "PRICE_DESC" | "NAME_ASC"
+  >("DEFAULT");
   const [selectedUnitByProduct, setSelectedUnitByProduct] = useState<
     Record<string, string>
   >({});
@@ -93,19 +249,66 @@ export default function PublicStorefrontPage() {
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
+  const applySavedAddress = useCallback((addr: ConsumerAddressDTO) => {
+    setSelectedAddressId(addr.id);
+    setCustomerName(addr.recipientName);
+    setCustomerPhone(addr.recipientPhone);
+    setDeliveryAddress(addr.fullAddress);
+    setDeliveryNotes(addr.notes ?? "");
+    setSaveAddressToBook(false);
+  }, []);
+
+  // Muat profil & buku alamat pelanggan jika sedang masuk
+  useEffect(() => {
+    let cancelled = false;
+    async function loadConsumer() {
+      try {
+        const res = await fetch("/api/consumer/auth/me");
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled && json.success) {
+          const ctx = json.data as VerifiedConsumerContext;
+          setConsumer(ctx);
+          const defaultAddr =
+            ctx.addresses.find((a) => a.isDefault) ?? ctx.addresses[0];
+          if (defaultAddr && !hasEditedCustomerRef.current) {
+            applySavedAddress(defaultAddr);
+          } else {
+            setCustomerName((prev) => prev || ctx.fullName);
+            setCustomerPhone((prev) => prev || ctx.phone);
+          }
+        }
+      } catch {
+        // Tamu tidak butuh pesan error
+      }
+    }
+    loadConsumer();
+    return () => {
+      cancelled = true;
+    };
+  }, [applySavedAddress]);
+
   const loadStorefront = useCallback(
-    async (storeId?: string) => {
+    async (storeId?: string, allowReorderCheck = false) => {
       if (!tenantSlug) return;
+      const reqId = ++fetchSeqRef.current;
+      storefrontAbortRef.current?.abort();
+      const controller = new AbortController();
+      storefrontAbortRef.current = controller;
+
       setLoading(true);
       setErrorMsg(null);
+      setCartNotice(null);
       try {
         const query = storeId
           ? `?storeId=${encodeURIComponent(storeId)}`
           : "";
         const res = await fetch(
           `/api/public/shops/${encodeURIComponent(tenantSlug)}${query}`,
+          { signal: controller.signal },
         );
         const json = await res.json();
+        if (reqId !== fetchSeqRef.current) return;
         if (!res.ok || !json.success) {
           setStorefront(null);
           setErrorMsg(
@@ -116,6 +319,10 @@ export default function PublicStorefrontPage() {
         const data = json.data as PublicStorefrontResponseDTO;
         setStorefront(data);
         setSelectedStoreId(data.activeStore.id);
+        setSelectedCategory((prev) =>
+          prev === "SEMUA" || data.categories.includes(prev) ? prev : "SEMUA",
+        );
+        setWeighableDrafts({});
 
         // Set default fulfillment sesuai layanan aktif cabang
         if (data.activeStore.onlineDeliveryEnabled) {
@@ -124,32 +331,127 @@ export default function PublicStorefrontPage() {
           setFulfillmentType("PICKUP");
         }
 
-        // Muat keranjang tersimpan untuk cabang ini
-        try {
-          const saved = window.localStorage.getItem(
-            `grosirpos_cart_${data.tenant.slug}_${data.activeStore.id}`,
-          );
-          if (saved) {
-            const parsed = JSON.parse(saved);
-            if (Array.isArray(parsed)) setCart(parsed);
-          } else {
+        // Tangani 1-Click Reorder dari halaman /shop/orders jika diminta
+        let appliedReorder = false;
+        if (
+          allowReorderCheck &&
+          !reorderHandledRef.current &&
+          typeof window !== "undefined"
+        ) {
+          try {
+            const rawReorder =
+              window.sessionStorage.getItem(REORDER_STORAGE_KEY);
+            if (rawReorder) {
+              const parsedReorder = JSON.parse(rawReorder) as ReorderPayloadDTO;
+              if (
+                parsedReorder.tenantSlug === data.tenant.slug &&
+                Array.isArray(parsedReorder.items)
+              ) {
+                reorderHandledRef.current = true;
+                window.sessionStorage.removeItem(REORDER_STORAGE_KEY);
+                appliedReorder = true;
+
+                const mappedRaw: CartLine[] = parsedReorder.items.map((ri) => ({
+                  key: `${ri.productId}::${ri.productUnitId ?? ""}`,
+                  productId: ri.productId,
+                  productUnitId: ri.productUnitId ?? "",
+                  qty: ri.qty || "1",
+                }));
+                const sanitized = sanitizeCartAgainstProducts(
+                  mappedRaw,
+                  data.products,
+                );
+                const branchRedirected =
+                  Boolean(parsedReorder.storeId) &&
+                  parsedReorder.storeId !== data.activeStore.id;
+                const branchHint = branchRedirected
+                  ? ` Cabang asal sedang tidak aktif online, dialihkan ke ${data.activeStore.name}.`
+                  : "";
+
+                if (sanitized.items.length > 0) {
+                  setCart(sanitized.items);
+                  setShowCheckout(true);
+                  const changeParts: string[] = [];
+                  if (sanitized.removedCount > 0) {
+                    changeParts.push(
+                      `${sanitized.removedCount} item tidak tersedia/habis`,
+                    );
+                  }
+                  if (sanitized.adjustedCount > 0) {
+                    changeParts.push(
+                      `${sanitized.adjustedCount} item disesuaikan ke stok terbaru`,
+                    );
+                  }
+                  setReorderNotice(
+                    `${sanitized.items.length} item dari pesanan ${parsedReorder.sourceOrderNumber} masuk keranjang${
+                      changeParts.length > 0
+                        ? ` (${changeParts.join(", ")})`
+                        : ""
+                    }.${branchHint}`,
+                  );
+                } else {
+                  setCart([]);
+                  setReorderNotice(
+                    `Seluruh barang pada pesanan ${parsedReorder.sourceOrderNumber} sedang habis atau tidak lagi dijual di ${data.activeStore.name}.${branchHint}`,
+                  );
+                }
+
+                router.replace(
+                  `/shop/${encodeURIComponent(data.tenant.slug)}?storeId=${encodeURIComponent(data.activeStore.id)}`,
+                  { scroll: false },
+                );
+              }
+            }
+          } catch {
+            // Abaikan error parsing sessionStorage
+          }
+        }
+
+        if (!appliedReorder) {
+          // Muat dan validasi ulang keranjang tersimpan terhadap stok terbaru cabang ini
+          try {
+            const saved = window.localStorage.getItem(
+              `grosirpos_cart_${data.tenant.slug}_${data.activeStore.id}`,
+            );
+            if (saved) {
+              const parsed = JSON.parse(saved);
+              if (Array.isArray(parsed)) {
+                const sanitized = sanitizeCartAgainstProducts(
+                  parsed,
+                  data.products,
+                );
+                setCart(sanitized.items);
+                if (sanitized.adjustedCount > 0 || sanitized.removedCount > 0) {
+                  setCartNotice(
+                    `Keranjang Anda diperbarui mengikuti stok terbaru (${sanitized.adjustedCount} jumlah disesuaikan, ${sanitized.removedCount} item habis/nonaktif dihapus).`,
+                  );
+                }
+              } else {
+                setCart([]);
+              }
+            } else {
+              setCart([]);
+            }
+          } catch {
             setCart([]);
           }
-        } catch {
-          setCart([]);
         }
-      } catch {
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") return;
+        if (reqId !== fetchSeqRef.current) return;
         setErrorMsg("Tidak dapat terhubung ke server. Periksa koneksi Anda.");
       } finally {
-        setLoading(false);
+        if (reqId === fetchSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
-    [tenantSlug],
+    [tenantSlug, router],
   );
 
   useEffect(() => {
-    loadStorefront();
-  }, [loadStorefront]);
+    loadStorefront(initialStoreParam, isReorderFlow);
+  }, [loadStorefront, initialStoreParam, isReorderFlow]);
 
   // Simpan keranjang ke localStorage
   useEffect(() => {
@@ -164,9 +466,11 @@ export default function PublicStorefrontPage() {
     }
   }, [cart, storefront]);
 
-  // Tutup drawer dengan Escape
+  // Tutup drawer dengan Escape & kunci scroll body saat modal terbuka
   useEffect(() => {
     if (!showCheckout && !showTrackLookup) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setShowCheckout(false);
@@ -174,7 +478,10 @@ export default function PublicStorefrontPage() {
       }
     }
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [showCheckout, showTrackLookup]);
 
   const productMap = useMemo(() => {
@@ -188,8 +495,15 @@ export default function PublicStorefrontPage() {
   function getSelectedUnitId(product: PublicProductDTO): string {
     const picked = selectedUnitByProduct[product.id];
     if (picked && product.units.some((u) => u.id === picked)) return picked;
+    const availBase = Decimal.max(0, safeDecimal(product.availableQtyBase));
     const def = product.units.find((u) => u.isDefaultSaleUnit);
-    return def?.id ?? product.units[0]?.id ?? "";
+    if (def && availBase.gte(safeDecimal(def.factorToBase, "1"))) {
+      return def.id;
+    }
+    const firstPurchasable = product.units.find((u) =>
+      availBase.gte(safeDecimal(u.factorToBase, "1")),
+    );
+    return firstPurchasable?.id ?? def?.id ?? product.units[0]?.id ?? "";
   }
 
   function updateCartQty(
@@ -256,7 +570,7 @@ export default function PublicStorefrontPage() {
       const unit = product.units.find((u) => u.id === c.productUnitId);
       if (!unit) continue;
 
-      const qtyDec = new Decimal(c.qty || "0");
+      const qtyDec = safeDecimal(c.qty);
       if (qtyDec.lte(0)) continue;
 
       const resolved = resolveEffectiveUnitPrice({
@@ -318,14 +632,29 @@ export default function PublicStorefrontPage() {
     };
   }, [cart, storefront, productMap, fulfillmentType]);
 
+  const usedBaseByProduct = useMemo(() => {
+    const map = new Map<string, Decimal>();
+    for (const line of computedCart.lines) {
+      const prev = map.get(line.product.id) ?? new Decimal(0);
+      const lineBase = safeDecimal(line.qty).mul(
+        safeDecimal(line.unit.factorToBase, "1"),
+      );
+      map.set(line.product.id, prev.plus(lineBase));
+    }
+    return map;
+  }, [computedCart.lines]);
+
   const filteredProducts = useMemo(() => {
     if (!storefront) return [];
     const q = search.trim().toLowerCase();
-    return storefront.products.filter((p) => {
+    const list = storefront.products.filter((p) => {
       if (selectedCategory !== "SEMUA" && p.category !== selectedCategory) {
         return false;
       }
       if (onlyWholesale && p.priceTiers.length === 0) {
+        return false;
+      }
+      if (onlyInStock && !p.inStock) {
         return false;
       }
       if (!q) return true;
@@ -335,11 +664,30 @@ export default function PublicStorefrontPage() {
         p.category.toLowerCase().includes(q)
       );
     });
-  }, [storefront, search, selectedCategory, onlyWholesale]);
+
+    if (sortBy === "NAME_ASC") {
+      return [...list].sort((a, b) => a.name.localeCompare(b.name, "id"));
+    }
+    if (sortBy === "PRICE_ASC" || sortBy === "PRICE_DESC") {
+      const getBaseDisplayPrice = (prod: PublicProductDTO) => {
+        const def =
+          prod.units.find((u) => u.isDefaultSaleUnit) ?? prod.units[0];
+        return Number(def?.sellPrice ?? 0);
+      };
+      return [...list].sort((a, b) =>
+        sortBy === "PRICE_ASC"
+          ? getBaseDisplayPrice(a) - getBaseDisplayPrice(b)
+          : getBaseDisplayPrice(b) - getBaseDisplayPrice(a),
+      );
+    }
+    return list;
+  }, [storefront, search, selectedCategory, onlyWholesale, onlyInStock, sortBy]);
 
   async function handleCheckoutSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!storefront || computedCart.lines.length === 0) return;
+    if (submittingOrder || !storefront || computedCart.lines.length === 0) {
+      return;
+    }
 
     setSubmittingOrder(true);
     setCheckoutError(null);
@@ -377,6 +725,32 @@ export default function PublicStorefrontPage() {
       }
 
       const order = json.data;
+
+      // Simpan alamat baru ke Buku Alamat bila pelanggan memilih opsi simpan
+      if (
+        consumer &&
+        fulfillmentType === "DELIVERY" &&
+        saveAddressToBook &&
+        selectedAddressId === "MANUAL"
+      ) {
+        try {
+          await fetch("/api/consumer/addresses", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              label: newAddressLabel.trim() || "Rumah",
+              recipientName: customerName,
+              recipientPhone: customerPhone,
+              fullAddress: deliveryAddress,
+              notes: deliveryNotes.trim() || null,
+              isDefault: consumer.addresses.length === 0,
+            }),
+          });
+        } catch {
+          // Pesanan tetap dilanjutkan meskipun simpan alamat gagal
+        }
+      }
+
       setCart([]);
       setShowCheckout(false);
       const tokenQuery = order.publicToken
@@ -429,10 +803,10 @@ export default function PublicStorefrontPage() {
             {errorMsg ?? "Toko yang Anda tuju tidak ditemukan."}
           </p>
           <Link
-            href="/"
+            href="/shop"
             className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-pine px-5 text-xs font-extrabold text-white transition hover:bg-pine-deep"
           >
-            Kembali ke Beranda GrosirPOS
+            Kembali ke Daftar Toko
           </Link>
         </div>
       </div>
@@ -440,28 +814,34 @@ export default function PublicStorefrontPage() {
   }
 
   const activeStore = storefront.activeStore;
-  const storeWaNormalized = normalizeWhatsappNumber(
-    activeStore.onlineWhatsapp ||
-      activeStore.phone ||
-      storefront.tenant.phone,
-  );
+  const loginRedirectTarget = `/shop/${storefront.tenant.slug}?storeId=${activeStore.id}`;
+  const storeWaNormalized = resolveStoreWhatsapp({
+    storeOnlineWhatsapp: activeStore.onlineWhatsapp,
+    storePhone: activeStore.phone,
+    tenantPhone: storefront.tenant.phone,
+  }).normalized;
   const minOrderDec = new Decimal(activeStore.minOrderAmount || "0");
   const deliveryBelowMin =
     fulfillmentType === "DELIVERY" && computedCart.subtotal.lt(minOrderDec);
 
   return (
-    <div className="min-h-screen bg-grosir-canvas pb-28 text-ink">
+    <div className="min-h-screen overflow-x-clip bg-grosir-canvas pb-36 text-ink md:pb-28">
       <a href="#etalase-katalog" className="skip-link">
         Lompat ke daftar produk
       </a>
 
       {/* Header Sticky Deep Pine */}
       <header className="sticky top-0 z-30 border-b border-pine-deep bg-pine text-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2.5 px-3 py-2.5 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-copper text-white shadow-xs">
-              <Store className="h-5 w-5" aria-hidden="true" />
-            </div>
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2">
+            <Link
+              href="/shop"
+              aria-label="Kembali ke daftar toko"
+              title="Kembali ke daftar toko"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline-white"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </Link>
             <div className="min-w-0">
               <div className="font-display truncate text-sm font-extrabold leading-tight text-white sm:text-base">
                 {storefront.tenant.name}
@@ -477,8 +857,15 @@ export default function PublicStorefrontPage() {
               <select
                 aria-label="Pilih cabang toko"
                 value={selectedStoreId}
-                onChange={(e) => loadStorefront(e.target.value)}
-                className="min-h-11 max-w-36 rounded-xl border border-white/20 bg-pine-deep px-2.5 text-xs font-bold text-white focus-visible:outline-white sm:max-w-none"
+                onChange={(e) => {
+                  const nextStoreId = e.target.value;
+                  loadStorefront(nextStoreId, false);
+                  router.replace(
+                    `/shop/${encodeURIComponent(storefront.tenant.slug)}?storeId=${encodeURIComponent(nextStoreId)}`,
+                    { scroll: false },
+                  );
+                }}
+                className="min-h-11 max-w-32 rounded-xl border border-white/20 bg-pine-deep px-2 text-xs font-bold text-white focus-visible:outline-white sm:max-w-none sm:px-2.5"
               >
                 {storefront.stores.map((st) => (
                   <option key={st.id} value={st.id}>
@@ -491,11 +878,40 @@ export default function PublicStorefrontPage() {
             <button
               type="button"
               onClick={() => setShowTrackLookup(true)}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white"
+              className="hidden min-h-11 items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white md:inline-flex"
             >
               <Package className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Lacak Pesanan</span>
+              <span>Lacak</span>
             </button>
+
+            <Link
+              href="/shop/orders"
+              className="hidden min-h-11 items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white md:inline-flex"
+            >
+              <ClipboardList className="h-4 w-4" aria-hidden="true" />
+              <span>Pesanan</span>
+              {consumer && consumer.activeOrdersCount > 0 && (
+                <span className="rounded-md bg-copper px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white">
+                  {consumer.activeOrdersCount}
+                </span>
+              )}
+            </Link>
+
+            <Link
+              href={
+                consumer
+                  ? "/shop/account"
+                  : `/shop/login?redirect=${encodeURIComponent(loginRedirectTarget)}`
+              }
+              className="hidden min-h-11 items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white md:inline-flex"
+            >
+              <User className="h-4 w-4 text-[#f3b699]" aria-hidden="true" />
+              <span>
+                {consumer ? consumer.fullName.split(" ")[0] : "Masuk"}
+              </span>
+            </Link>
+
+            <InstallShopAppButton tenantName={storefront.tenant.name} />
 
             <AmbientMotionToggle variant="dark" compact />
 
@@ -624,8 +1040,40 @@ export default function PublicStorefrontPage() {
         tabIndex={-1}
         className="mx-auto max-w-6xl space-y-5 px-3 py-5 sm:px-6"
       >
+        {reorderNotice && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-pine-tint px-4 py-3 text-xs font-bold text-pine"
+          >
+            <span>{reorderNotice}</span>
+            <button
+              type="button"
+              aria-label="Tutup pemberitahuan"
+              onClick={() => setReorderNotice(null)}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-black/5"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        {cartNotice && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 rounded-xl border border-[#e6cbbd] bg-copper-tint px-4 py-3 text-xs font-bold text-copper-ink"
+          >
+            <span>{cartNotice}</span>
+            <button
+              type="button"
+              aria-label="Tutup pemberitahuan keranjang"
+              onClick={() => setCartNotice(null)}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-black/5"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
         <div className="space-y-3 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-4">
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
             <div className="relative flex-1">
               <Search
                 aria-hidden="true"
@@ -633,6 +1081,7 @@ export default function PublicStorefrontPage() {
               />
               <input
                 type="search"
+                aria-label="Cari produk di etalase"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Cari beras, minyak goreng, mie instan, gula..."
@@ -640,19 +1089,54 @@ export default function PublicStorefrontPage() {
               />
             </div>
 
-            <button
-              type="button"
-              aria-pressed={onlyWholesale}
-              onClick={() => setOnlyWholesale((prev) => !prev)}
-              className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
-                onlyWholesale
-                  ? "border-copper bg-copper text-white"
-                  : "border-canvas-border bg-white text-ink hover:border-pine"
-              }`}
-            >
-              <Tag className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Ada Harga Grosir</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={onlyWholesale}
+                onClick={() => setOnlyWholesale((prev) => !prev)}
+                className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
+                  onlyWholesale
+                    ? "border-copper bg-copper text-white"
+                    : "border-canvas-border bg-white text-ink hover:border-pine"
+                }`}
+              >
+                <Tag className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Harga Grosir</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={onlyInStock}
+                onClick={() => setOnlyInStock((prev) => !prev)}
+                className={`inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border px-3.5 text-xs font-extrabold transition ${
+                  onlyInStock
+                    ? "border-pine bg-pine text-white"
+                    : "border-canvas-border bg-white text-ink hover:border-pine"
+                }`}
+              >
+                Stok Tersedia
+              </button>
+
+              <select
+                aria-label="Urutkan produk"
+                value={sortBy}
+                onChange={(e) =>
+                  setSortBy(
+                    e.target.value as
+                      | "DEFAULT"
+                      | "PRICE_ASC"
+                      | "PRICE_DESC"
+                      | "NAME_ASC",
+                  )
+                }
+                className="min-h-11 rounded-xl border border-canvas-border bg-[#faf7f2] px-3 text-xs font-bold text-ink focus:border-pine"
+              >
+                <option value="DEFAULT">Urutan Bawaan</option>
+                <option value="PRICE_ASC">Harga Terendah</option>
+                <option value="PRICE_DESC">Harga Tertinggi</option>
+                <option value="NAME_ASC">Nama A sampai Z</option>
+              </select>
+            </div>
           </div>
 
           {/* Chip Kategori Horizontal Scrollable */}
@@ -663,8 +1147,9 @@ export default function PublicStorefrontPage() {
                 <button
                   key={cat}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`min-h-10 shrink-0 rounded-xl px-3.5 text-xs font-bold transition ${
+                  className={`min-h-11 shrink-0 rounded-xl px-3.5 text-xs font-bold transition ${
                     active
                       ? "bg-pine text-white"
                       : "border border-canvas-border bg-[#faf7f2] text-ink hover:border-pine"
@@ -702,23 +1187,47 @@ export default function PublicStorefrontPage() {
               const inCart = cart.find((c) => c.key === cartKey);
               const cartQtyNum = Number(inCart?.qty ?? "0");
 
-              // Cek apakah unit terpilih punya tier grosir
-              const unitTiers = product.priceTiers.filter(
-                (t) => !t.productUnitId || t.productUnitId === activeUnit.id,
+              // Cek tier grosir untuk unit terpilih (hormati prioritas tier spesifik cabang)
+              const storeScopedUnitTiers = product.priceTiers.filter(
+                (t) =>
+                  t.storeId === activeStore.id &&
+                  (!t.productUnitId || t.productUnitId === activeUnit.id),
               );
-              const lowestTier = unitTiers.reduce<
-                (typeof unitTiers)[number] | null
-              >((best, cur) => {
-                if (!best) return cur;
-                return Number(cur.price) < Number(best.price) ? cur : best;
-              }, null);
+              const effectiveUnitTiers =
+                storeScopedUnitTiers.length > 0
+                  ? storeScopedUnitTiers
+                  : product.priceTiers.filter(
+                      (t) =>
+                        !t.storeId &&
+                        (!t.productUnitId || t.productUnitId === activeUnit.id),
+                    );
+              const hasOtherUnitWholesale =
+                effectiveUnitTiers.length === 0 && product.priceTiers.length > 0;
 
-              // Hitung stok maksimal dalam satuan terpilih
-              const availBase = new Decimal(product.availableQtyBase);
-              const factor = new Decimal(activeUnit.factorToBase);
+              // Hitung stok maksimal dalam satuan terpilih (mengurangi satuan lain di keranjang)
+              const availBase = Decimal.max(
+                0,
+                safeDecimal(product.availableQtyBase),
+              );
+              const factor = safeDecimal(activeUnit.factorToBase, "1");
+              const inCartQtyBase = inCart
+                ? safeDecimal(inCart.qty).mul(factor)
+                : new Decimal(0);
+              const usedByOtherUnitsBase = Decimal.max(
+                0,
+                (usedBaseByProduct.get(product.id) ?? new Decimal(0)).minus(
+                  inCartQtyBase,
+                ),
+              );
+              const remainingBaseForUnit = Decimal.max(
+                0,
+                availBase.minus(usedByOtherUnitsBase),
+              );
               const maxInUnit = product.isWeighable
-                ? availBase.div(factor).toDecimalPlaces(2, Decimal.ROUND_DOWN)
-                : availBase.div(factor).floor();
+                ? remainingBaseForUnit
+                    .div(factor)
+                    .toDecimalPlaces(2, Decimal.ROUND_DOWN)
+                : remainingBaseForUnit.div(factor).floor();
               const canBuyUnit = maxInUnit.gt(0);
 
               const liveResolved = resolveEffectiveUnitPrice({
@@ -730,6 +1239,16 @@ export default function PublicStorefrontPage() {
                 })),
                 storeId: activeStore.id,
               });
+
+              const currentEffectiveQty = cartQtyNum > 0 ? cartQtyNum : 1;
+              const nextTier =
+                effectiveUnitTiers
+                  .filter(
+                    (t) =>
+                      Number(t.minQty) > currentEffectiveQty &&
+                      new Decimal(t.price).lt(liveResolved.unitPrice),
+                  )
+                  .sort((a, b) => Number(a.minQty) - Number(b.minQty))[0] ?? null;
 
               return (
                 <article
@@ -763,7 +1282,7 @@ export default function PublicStorefrontPage() {
                         <span className="rounded-lg bg-white/95 px-2 py-0.5 text-[10px] font-extrabold text-ink shadow-2xs">
                           {product.category}
                         </span>
-                        {lowestTier && (
+                        {product.priceTiers.length > 0 && (
                           <span className="rounded-lg bg-copper px-2 py-0.5 text-[10px] font-extrabold text-white shadow-2xs">
                             Harga Grosir
                           </span>
@@ -773,7 +1292,7 @@ export default function PublicStorefrontPage() {
                       {!canBuyUnit && (
                         <div className="absolute inset-0 flex items-center justify-center bg-ink/55">
                           <span className="rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-ink">
-                            Stok Habis
+                            {availBase.gt(0) ? "Pilih Satuan Lain" : "Stok Habis"}
                           </span>
                         </div>
                       )}
@@ -784,29 +1303,39 @@ export default function PublicStorefrontPage() {
                       <h2 className="line-clamp-2 min-h-10 text-sm font-extrabold leading-snug text-ink">
                         {product.name}
                       </h2>
+                      {product.description && (
+                        <p className="mt-1 line-clamp-1 text-[11px] text-ink-muted">
+                          {product.description}
+                        </p>
+                      )}
 
                       {/* Pemilih Satuan Multi-Unit */}
                       {product.units.length > 1 && (
                         <div className="mt-2.5 flex flex-wrap gap-1.5">
                           {product.units.map((u) => {
                             const picked = u.id === activeUnit.id;
+                            const unitInCart = cart.find(
+                              (c) => c.key === `${product.id}::${u.id}`,
+                            );
                             return (
                               <button
                                 key={u.id}
                                 type="button"
+                                aria-pressed={picked}
                                 onClick={() =>
                                   setSelectedUnitByProduct((prev) => ({
                                     ...prev,
                                     [product.id]: u.id,
                                   }))
                                 }
-                                className={`min-h-8 rounded-lg border px-2.5 text-[11px] font-bold transition ${
+                                className={`min-h-11 rounded-lg border px-3 text-[11px] font-bold transition ${
                                   picked
                                     ? "border-pine bg-pine text-white"
                                     : "border-canvas-border bg-[#faf7f2] text-ink hover:border-pine"
                                 }`}
                               >
                                 {u.unitName}
+                                {unitInCart ? ` (${unitInCart.qty})` : ""}
                               </button>
                             );
                           })}
@@ -838,13 +1367,18 @@ export default function PublicStorefrontPage() {
                             </div>
                           )}
 
-                        {lowestTier && !liveResolved.appliedTierLabel && (
+                        {nextTier && (
                           <div className="mt-1.5 rounded-lg border border-[#e6cbbd] bg-copper-tint px-2.5 py-1 text-[11px] font-bold text-copper-ink">
-                            Beli &ge; {Number(lowestTier.minQty)}{" "}
+                            Beli &ge; {Number(nextTier.minQty)}{" "}
                             {activeUnit.unitName}:{" "}
                             <span className="tabular-nums">
-                              {formatRupiah(lowestTier.price)}
+                              {formatRupiah(nextTier.price)}
                             </span>
+                          </div>
+                        )}
+                        {hasOtherUnitWholesale && (
+                          <div className="mt-1.5 rounded-lg border border-canvas-border bg-[#faf7f2] px-2.5 py-1 text-[11px] font-semibold text-ink-muted">
+                            Harga grosir tersedia di satuan lain
                           </div>
                         )}
                       </div>
@@ -868,54 +1402,89 @@ export default function PublicStorefrontPage() {
                       )}
                     </div>
 
-                    {cartQtyNum > 0 ? (
+                    {cartQtyNum > 0 && canBuyUnit ? (
                       <div className="flex items-center justify-between gap-2 rounded-xl border border-pine bg-pine-tint p-1">
                         <button
                           type="button"
                           aria-label={`Kurangi ${product.name}`}
-                          onClick={() =>
+                          onClick={() => {
+                            setWeighableDrafts((prev) => {
+                              const next = { ...prev };
+                              delete next[cartKey];
+                              return next;
+                            });
                             updateCartQty(
                               product,
                               activeUnit.id,
                               cartQtyNum - (product.isWeighable ? 0.5 : 1),
-                            )
-                          }
-                          className="flex h-10 w-10 items-center justify-center rounded-lg bg-white text-pine shadow-2xs transition hover:bg-canvas"
+                            );
+                          }}
+                          className="flex h-11 w-11 items-center justify-center rounded-lg bg-white text-pine shadow-2xs transition hover:bg-canvas"
                         >
                           <Minus className="h-4 w-4" aria-hidden="true" />
                         </button>
 
-                        {product.isWeighable ? (
-                          <input
-                            type="number"
-                            step="0.1"
-                            min="0.1"
-                            max={maxInUnit.toNumber()}
-                            aria-label={`Jumlah ${product.name}`}
-                            value={inCart?.qty ?? ""}
-                            onChange={(e) => {
-                              const parsed = Number(e.target.value);
-                              if (!Number.isNaN(parsed)) {
-                                updateCartQty(
-                                  product,
-                                  activeUnit.id,
-                                  Math.min(maxInUnit.toNumber(), parsed),
-                                );
-                              }
-                            }}
-                            className="w-16 rounded-lg bg-white py-1.5 text-center font-mono text-sm font-extrabold text-ink"
-                          />
-                        ) : (
-                          <span className="font-mono text-sm font-extrabold tabular-nums text-pine">
-                            {cartQtyNum} {activeUnit.unitName}
-                          </span>
-                        )}
+                        <input
+                          type="text"
+                          inputMode={product.isWeighable ? "decimal" : "numeric"}
+                          aria-label={`Jumlah ${product.name}`}
+                          value={weighableDrafts[cartKey] ?? inCart?.qty ?? ""}
+                          onChange={(e) => {
+                            const val = product.isWeighable
+                              ? e.target.value.replace(",", ".")
+                              : e.target.value.replace(/\D/g, "");
+                            const pattern = product.isWeighable
+                              ? /^\d*(\.\d{0,3})?$/
+                              : /^\d*$/;
+                            if (val === "" || pattern.test(val)) {
+                              setWeighableDrafts((prev) => ({
+                                ...prev,
+                                [cartKey]: val,
+                              }));
+                            }
+                          }}
+                          onBlur={() => {
+                            const raw = weighableDrafts[cartKey];
+                            setWeighableDrafts((prev) => {
+                              const next = { ...prev };
+                              delete next[cartKey];
+                              return next;
+                            });
+                            if (raw === undefined) return;
+                            const trimmed = raw.trim();
+                            if (!trimmed) {
+                              updateCartQty(product, activeUnit.id, 0);
+                              return;
+                            }
+                            const parsed = Number(trimmed);
+                            if (Number.isNaN(parsed) || parsed <= 0) {
+                              updateCartQty(product, activeUnit.id, 0);
+                              return;
+                            }
+                            const clamped = product.isWeighable
+                              ? Math.min(maxInUnit.toNumber(), parsed)
+                              : Math.min(maxInUnit.toNumber(), Math.floor(parsed));
+                            updateCartQty(product, activeUnit.id, clamped);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className="min-h-11 w-16 rounded-lg bg-white text-center font-mono text-sm font-extrabold text-ink"
+                        />
 
                         <button
                           type="button"
                           aria-label={`Tambah ${product.name}`}
                           disabled={cartQtyNum >= maxInUnit.toNumber()}
-                          onClick={() =>
+                          onClick={() => {
+                            setWeighableDrafts((prev) => {
+                              const next = { ...prev };
+                              delete next[cartKey];
+                              return next;
+                            });
                             updateCartQty(
                               product,
                               activeUnit.id,
@@ -923,13 +1492,22 @@ export default function PublicStorefrontPage() {
                                 maxInUnit.toNumber(),
                                 cartQtyNum + (product.isWeighable ? 0.5 : 1),
                               ),
-                            )
-                          }
-                          className="flex h-10 w-10 items-center justify-center rounded-lg bg-pine text-white transition hover:bg-pine-deep disabled:opacity-40"
+                            );
+                          }}
+                          className="flex h-11 w-11 items-center justify-center rounded-lg bg-pine text-white transition hover:bg-pine-deep disabled:opacity-40"
                         >
                           <Plus className="h-4 w-4" aria-hidden="true" />
                         </button>
                       </div>
+                    ) : cartQtyNum > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => updateCartQty(product, activeUnit.id, 0)}
+                        className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 text-xs font-extrabold text-red-700 hover:bg-red-100"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                        <span>Hapus dari Keranjang (Stok Habis)</span>
+                      </button>
                     ) : (
                       <button
                         type="button"
@@ -959,9 +1537,9 @@ export default function PublicStorefrontPage() {
         )}
       </main>
 
-      {/* Bar Keranjang Mengambang Bawah (Mobile & Desktop) */}
+      {/* Bar Keranjang Mengambang Bawah (di atas bottom nav pada layar HP) */}
       {computedCart.totalItemsCount > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-canvas-border bg-[#faf7f2] px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(22,27,24,0.12)]">
+        <div className="fixed inset-x-0 bottom-14.5 z-30 border-t border-canvas-border bg-[#faf7f2] px-3 py-2.5 shadow-[0_-4px_16px_rgba(22,27,24,0.12)] md:bottom-0 md:pb-[calc(0.625rem+env(safe-area-inset-bottom))]">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-ink-muted">
@@ -991,6 +1569,53 @@ export default function PublicStorefrontPage() {
           </div>
         </div>
       )}
+
+      {/* Bottom Nav Pelanggan Mobile (selalu tersedia meskipun keranjang terisi) */}
+      <nav
+        aria-label="Navigasi aplikasi pelanggan"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-canvas-border bg-[#faf7f2] pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_10px_rgba(22,27,24,0.08)] md:hidden"
+      >
+        <div className="grid grid-cols-4 gap-1 px-1.5 py-1">
+          <Link
+            href="/shop"
+            className="flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-xl bg-copper px-1 text-[11px] font-bold text-white"
+          >
+            <Store className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">Belanja</span>
+          </Link>
+          <Link
+            href="/shop/orders"
+            className="relative flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-bold text-ink active:bg-surface-muted"
+          >
+            <ClipboardList className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">Pesanan</span>
+            {consumer && consumer.activeOrdersCount > 0 && (
+              <span className="absolute top-1.5 right-3 flex h-4 min-w-4 items-center justify-center rounded-full bg-pine px-1 font-mono text-[9px] font-extrabold text-white">
+                {consumer.activeOrdersCount}
+              </span>
+            )}
+          </Link>
+          <button
+            type="button"
+            onClick={() => setShowTrackLookup(true)}
+            className="flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-bold text-ink active:bg-surface-muted"
+          >
+            <Package className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">Lacak</span>
+          </button>
+          <Link
+            href={
+              consumer
+                ? "/shop/account"
+                : `/shop/login?redirect=${encodeURIComponent(loginRedirectTarget)}`
+            }
+            className="flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-bold text-ink active:bg-surface-muted"
+          >
+            <User className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{consumer ? "Akun" : "Masuk"}</span>
+          </Link>
+        </div>
+      </nav>
 
       {/* Modal Checkout Ringkas */}
       {showCheckout && (
@@ -1050,46 +1675,106 @@ export default function PublicStorefrontPage() {
                 </div>
               ) : (
                 <div className="divide-y divide-dashed divide-[#dcd4c3] rounded-xl border border-canvas-border bg-[#faf7f2] px-4">
-                  {computedCart.lines.map((line) => (
-                    <div
-                      key={line.key}
-                      className="flex items-start justify-between gap-3 py-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-extrabold text-ink">
-                          {line.product.name}
-                        </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
-                          <span>
-                            {line.qty} {line.unit.unitName} ×{" "}
-                            <strong className="text-pine">
-                              {formatRupiah(line.unitPrice)}
-                            </strong>
-                          </span>
-                          {line.appliedTierLabel && (
-                            <span className="rounded bg-copper-tint px-1.5 py-0.5 font-extrabold text-copper-ink">
-                              {line.appliedTierLabel}
+                  {computedCart.lines.map((line) => {
+                    const lineQtyNum = Number(line.qty);
+                    const lineFactor = safeDecimal(line.unit.factorToBase, "1");
+                    const lineUsedBase = safeDecimal(line.qty).mul(lineFactor);
+                    const usedOthersBase = Decimal.max(
+                      0,
+                      (usedBaseByProduct.get(line.product.id) ?? new Decimal(0)).minus(
+                        lineUsedBase,
+                      ),
+                    );
+                    const availBase = Decimal.max(
+                      0,
+                      safeDecimal(line.product.availableQtyBase),
+                    );
+                    const remBase = Decimal.max(
+                      0,
+                      availBase.minus(usedOthersBase),
+                    );
+                    const lineMax = line.product.isWeighable
+                      ? remBase
+                          .div(lineFactor)
+                          .toDecimalPlaces(2, Decimal.ROUND_DOWN)
+                      : remBase.div(lineFactor).floor();
+                    const step = line.product.isWeighable ? 0.5 : 1;
+
+                    return (
+                      <div
+                        key={line.key}
+                        className="flex flex-wrap items-center justify-between gap-2.5 py-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-extrabold text-ink">
+                            {line.product.name}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                            <span>
+                              {line.qty} {line.unit.unitName} ×{" "}
+                              <strong className="text-pine">
+                                {formatRupiah(line.unitPrice)}
+                              </strong>
                             </span>
-                          )}
+                            {line.appliedTierLabel && (
+                              <span className="rounded bg-copper-tint px-1.5 py-0.5 font-extrabold text-copper-ink">
+                                {line.appliedTierLabel}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="flex items-center gap-1 rounded-lg border border-canvas-border bg-white p-0.5">
+                            <button
+                              type="button"
+                              aria-label={`Kurangi ${line.product.name}`}
+                              onClick={() =>
+                                updateCartQty(
+                                  line.product,
+                                  line.unit.id,
+                                  lineQtyNum - step,
+                                )
+                              }
+                              className="flex h-11 w-11 items-center justify-center rounded-md text-pine hover:bg-pine-tint"
+                            >
+                              <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <span className="min-w-8 text-center font-mono text-xs font-extrabold tabular-nums text-ink">
+                              {line.qty}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Tambah ${line.product.name}`}
+                              disabled={lineQtyNum >= lineMax.toNumber()}
+                              onClick={() =>
+                                updateCartQty(
+                                  line.product,
+                                  line.unit.id,
+                                  Math.min(lineMax.toNumber(), lineQtyNum + step),
+                                )
+                              }
+                              className="flex h-11 w-11 items-center justify-center rounded-md text-pine hover:bg-pine-tint disabled:opacity-40"
+                            >
+                              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                          <span className="min-w-20 text-right text-xs font-extrabold tabular-nums text-ink">
+                            {formatRupiah(line.lineTotal)}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Hapus ${line.product.name}`}
+                            onClick={() =>
+                              updateCartQty(line.product, line.unit.id, 0)
+                            }
+                            className="flex h-11 w-11 items-center justify-center rounded-lg text-ink-muted hover:bg-red-50 hover:text-red-700"
+                          >
+                            <X className="h-4 w-4" aria-hidden="true" />
+                          </button>
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <span className="text-xs font-extrabold tabular-nums text-ink">
-                          {formatRupiah(line.lineTotal)}
-                        </span>
-                        <button
-                          type="button"
-                          aria-label={`Hapus ${line.product.name}`}
-                          onClick={() =>
-                            updateCartQty(line.product, line.unit.id, 0)
-                          }
-                          className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted hover:bg-red-50 hover:text-red-700"
-                        >
-                          <X className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
@@ -1182,9 +1867,85 @@ export default function PublicStorefrontPage() {
 
               {/* Data Pemesan */}
               <div className="space-y-3">
-                <div className="text-xs font-extrabold text-ink">
-                  2. Data Pemesan &amp; Pengiriman
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-extrabold text-ink">
+                    2. Data Pemesan &amp; Pengiriman
+                  </div>
+                  {!consumer && (
+                    <Link
+                      href={`/shop/login?redirect=${encodeURIComponent(loginRedirectTarget)}`}
+                      className="inline-flex min-h-11 items-center text-[11px] font-extrabold text-copper-ink underline"
+                    >
+                      Masuk Akun untuk Isi Alamat Otomatis
+                    </Link>
+                  )}
                 </div>
+
+                {/* Buku Alamat Tersimpan (khusus pembeli yang login & DELIVERY) */}
+                {consumer &&
+                  fulfillmentType === "DELIVERY" &&
+                  consumer.addresses.length > 0 && (
+                    <div className="space-y-2 rounded-xl border border-canvas-border bg-[#faf7f2] p-3">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-pine">
+                        <span>Pilih dari Buku Alamat Tersimpan</span>
+                        <Link
+                          href="/shop/account"
+                          className="inline-flex min-h-11 items-center text-copper-ink underline"
+                        >
+                          Kelola Alamat
+                        </Link>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {consumer.addresses.map((addr) => {
+                          const picked = selectedAddressId === addr.id;
+                          return (
+                            <button
+                              key={addr.id}
+                              type="button"
+                              onClick={() => applySavedAddress(addr)}
+                              className={`rounded-xl border p-2.5 text-left text-xs transition ${
+                                picked
+                                  ? "border-pine bg-pine-tint"
+                                  : "border-canvas-border bg-white hover:border-pine/50"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1 font-extrabold text-ink">
+                                <span>{addr.label}</span>
+                                {addr.isDefault && (
+                                  <span className="rounded bg-pine px-1.5 py-0.5 text-[9px] text-white">
+                                    Utama
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-0.5 line-clamp-2 text-[11px] text-ink-muted">
+                                {addr.fullAddress}
+                              </div>
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedAddressId("MANUAL");
+                            setDeliveryAddress("");
+                            setDeliveryNotes("");
+                          }}
+                          className={`rounded-xl border p-2.5 text-left text-xs transition ${
+                            selectedAddressId === "MANUAL"
+                              ? "border-copper bg-copper-tint text-copper-ink"
+                              : "border-dashed border-canvas-border bg-white text-ink"
+                          }`}
+                        >
+                          <div className="font-extrabold">
+                            + Alamat Baru / Ketik Manual
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-ink-muted">
+                            Kirim ke alamat lain kali ini
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label
@@ -1199,7 +1960,10 @@ export default function PublicStorefrontPage() {
                       required
                       minLength={2}
                       value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
+                      onChange={(e) => {
+                        hasEditedCustomerRef.current = true;
+                        setCustomerName(e.target.value);
+                      }}
                       placeholder="Contoh: Ibu Siti / Warung Barokah"
                       className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3.5 text-sm text-ink focus:border-pine"
                     />
@@ -1217,7 +1981,10 @@ export default function PublicStorefrontPage() {
                       required
                       minLength={8}
                       value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      onChange={(e) => {
+                        hasEditedCustomerRef.current = true;
+                        setCustomerPhone(e.target.value);
+                      }}
                       placeholder="0812xxxxxxxx"
                       className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3.5 text-sm text-ink focus:border-pine"
                     />
@@ -1238,7 +2005,13 @@ export default function PublicStorefrontPage() {
                       required
                       minLength={6}
                       value={deliveryAddress}
-                      onChange={(e) => setDeliveryAddress(e.target.value)}
+                      onChange={(e) => {
+                        hasEditedCustomerRef.current = true;
+                        setDeliveryAddress(e.target.value);
+                        if (selectedAddressId !== "MANUAL") {
+                          setSelectedAddressId("MANUAL");
+                        }
+                      }}
                       placeholder="Jalan, nomor rumah/warung, RT/RW, dan patokan terdekat"
                       className="w-full rounded-xl border border-canvas-border bg-white px-3.5 py-2.5 text-sm text-ink focus:border-pine"
                     />
@@ -1256,11 +2029,45 @@ export default function PublicStorefrontPage() {
                     id="o2o-cust-notes"
                     type="text"
                     value={deliveryNotes}
-                    onChange={(e) => setDeliveryNotes(e.target.value)}
+                    onChange={(e) => {
+                      hasEditedCustomerRef.current = true;
+                      setDeliveryNotes(e.target.value);
+                    }}
                     placeholder="Contoh: Bawa kembalian Rp 100.000 / antar sore"
                     className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3.5 text-sm text-ink focus:border-pine"
                   />
                 </div>
+
+                {consumer &&
+                  fulfillmentType === "DELIVERY" &&
+                  selectedAddressId === "MANUAL" && (
+                    <div className="space-y-2 rounded-xl border border-canvas-border bg-[#faf7f2] p-3">
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-ink">
+                        <input
+                          type="checkbox"
+                          checked={saveAddressToBook}
+                          onChange={(e) =>
+                            setSaveAddressToBook(e.target.checked)
+                          }
+                          className="h-4 w-4 rounded border-canvas-border accent-pine"
+                        />
+                        <span>Simpan alamat ini ke Buku Alamat saya</span>
+                      </label>
+                      {saveAddressToBook && (
+                        <input
+                          type="text"
+                          required
+                          minLength={2}
+                          maxLength={50}
+                          aria-label="Label alamat tersimpan"
+                          value={newAddressLabel}
+                          onChange={(e) => setNewAddressLabel(e.target.value)}
+                          placeholder="Label alamat (misal: Rumah / Warung)"
+                          className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3 text-xs font-bold text-ink focus:border-pine"
+                        />
+                      )}
+                    </div>
+                  )}
               </div>
 
               {/* Metode Pembayaran */}
@@ -1286,7 +2093,7 @@ export default function PublicStorefrontPage() {
                       key={pm.value}
                       type="button"
                       onClick={() => setPaymentMethod(pm.value)}
-                      className={`min-h-11 rounded-xl border px-2.5 text-xs font-extrabold transition ${
+                      className={`min-h-11 rounded-xl border px-2 py-2 text-xs font-extrabold transition ${
                         paymentMethod === pm.value
                           ? "border-pine bg-pine text-white"
                           : "border-canvas-border bg-white text-ink hover:border-pine"
@@ -1297,13 +2104,14 @@ export default function PublicStorefrontPage() {
                   ))}
                 </div>
 
-                {paymentMethod !== "CASH" && activeStore.onlinePaymentNotes && (
+                {paymentMethod !== "CASH" && (
                   <div className="rounded-xl border border-canvas-border bg-[#faf7f2] p-3 text-xs text-ink">
                     <div className="font-extrabold text-pine">
                       Instruksi Pembayaran Toko:
                     </div>
                     <p className="mt-1 whitespace-pre-line text-ink-muted">
-                      {activeStore.onlinePaymentNotes}
+                      {activeStore.onlinePaymentNotes ||
+                        "Nomor rekening atau kode QRIS akan diberikan oleh admin toko melalui WhatsApp setelah pesanan dikirim."}
                     </p>
                   </div>
                 )}
@@ -1386,7 +2194,7 @@ export default function PublicStorefrontPage() {
                 type="button"
                 aria-label="Tutup"
                 onClick={() => setShowTrackLookup(false)}
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-muted"
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-muted"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -1398,6 +2206,7 @@ export default function PublicStorefrontPage() {
               <input
                 type="text"
                 required
+                aria-label="Kode pesanan"
                 value={trackCodeInput}
                 onChange={(e) =>
                   setTrackCodeInput(e.target.value.toUpperCase())
@@ -1416,5 +2225,26 @@ export default function PublicStorefrontPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function PublicStorefrontPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-grosir-canvas px-4 py-12">
+          <div className="mx-auto max-w-6xl space-y-5">
+            <div className="skeleton-bar h-36 w-full rounded-2xl" />
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[1, 2, 3, 4].map((n) => (
+                <div key={n} className="skeleton-bar h-64 rounded-2xl" />
+              ))}
+            </div>
+          </div>
+        </div>
+      }
+    >
+      <PublicStorefrontContent />
+    </Suspense>
   );
 }

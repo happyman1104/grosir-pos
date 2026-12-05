@@ -66,25 +66,56 @@ export default function DevicesPage() {
   const [editDeviceName, setEditDeviceName] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editingDevice) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setEditingDevice(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [editingDevice]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [meRes, devRes] = await Promise.all([
         fetch("/api/auth/me"),
         fetch("/api/devices"),
       ]);
 
+      if (meRes.status === 401 || meRes.status === 403) {
+        router.push("/login?reason=expired");
+        return;
+      }
       if (!meRes.ok) {
-        router.push("/login");
+        setLoadError(
+          `Server sedang mengalami gangguan (HTTP ${meRes.status}). Silakan coba muat ulang.`,
+        );
         return;
       }
 
       const meJson = await meRes.json();
-      const devJson = await devRes.json();
-
       setAuth(meJson.data);
-      setDevices(devJson.data?.devices ?? []);
+
+      if (devRes.ok) {
+        const devJson = await devRes.json();
+        setDevices(devJson.data?.devices ?? []);
+      } else {
+        const devErr = await devRes.json().catch(() => null);
+        setMessage({
+          type: "error",
+          text: devErr?.message ?? "Gagal memuat daftar perangkat kasir.",
+        });
+      }
+    } catch {
+      setLoadError(
+        "Gagal terhubung ke server. Periksa koneksi internet lalu coba muat ulang.",
+      );
     } finally {
       setLoading(false);
     }
@@ -126,6 +157,11 @@ export default function DevicesPage() {
       setMessage({ type: "success", text: json.message });
       await loadData();
       router.refresh();
+    } catch {
+      setMessage({
+        type: "error",
+        text: "Tidak dapat terhubung ke server saat menghubungkan perangkat.",
+      });
     } finally {
       setSubmitting(false);
     }
@@ -169,6 +205,11 @@ export default function DevicesPage() {
       setMessage({ type: "success", text: json.message });
       await loadData();
       router.refresh();
+    } catch {
+      setMessage({
+        type: "error",
+        text: "Tidak dapat terhubung ke server saat mendaftarkan perangkat.",
+      });
     } finally {
       setSubmitting(false);
     }
@@ -249,8 +290,30 @@ export default function DevicesPage() {
     }
   }
 
-  if (loading || !auth) {
+  if (loading && !auth) {
     return <PageSkeleton label="Memuat konfigurasi perangkat kasir..." />;
+  }
+
+  if (!auth) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+        <div className="w-full max-w-md rounded-2xl border border-canvas-border bg-white p-6 text-center shadow-sm">
+          <h1 className="text-base font-extrabold text-slate-900">
+            Gagal Memuat Perangkat Kasir
+          </h1>
+          <p className="mt-2 text-xs text-slate-600">
+            {loadError ?? "Terjadi kendala saat memuat data perangkat."}
+          </p>
+          <button
+            type="button"
+            onClick={loadData}
+            className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-emerald-800 px-5 text-xs font-bold text-white hover:bg-emerald-900"
+          >
+            Coba Muat Ulang
+          </button>
+        </div>
+      </div>
+    );
   }
 
   const canManage = auth.role === "OWNER" || auth.role === "ADMIN";
@@ -545,6 +608,11 @@ export default function DevicesPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="edit-device-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setEditingDevice(null);
+            }
+          }}
           className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 sm:items-center sm:p-4"
         >
           <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl">

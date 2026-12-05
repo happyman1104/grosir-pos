@@ -237,13 +237,47 @@ html[data-ambient-motion="paused"] .barcode-scan-beam {
 }
 
 @media print {
-  body {
-    background: #ffffff !important;
-    color: #000000 !important;
+  @page {
+    margin: 0;
   }
 
-  body * {
+  html,
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #000000 !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body:has(#printable-receipt) * {
     visibility: hidden;
+  }
+
+  body:has(#printable-receipt)
+    *:not(#printable-receipt):not(#printable-receipt *):not(
+      :has(#printable-receipt)
+    ) {
+    display: none !important;
+  }
+
+  body:has(#printable-receipt) *:has(#printable-receipt) {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
   }
 
   #printable-receipt,
@@ -252,10 +286,11 @@ html[data-ambient-motion="paused"] .barcode-scan-beam {
   }
 
   #printable-receipt {
-    position: fixed;
-    inset: 0;
+    position: static;
     width: 80mm;
-    max-width: 100%;
+    max-width: 80mm;
+    height: auto;
+    overflow: visible;
     margin: 0 auto;
     padding: 8px;
     background: #ffffff !important;

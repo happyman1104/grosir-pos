@@ -12,6 +12,9 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import QRCode from "qrcode";
+import { SupervisorPinModal } from "@/components/pos/SupervisorPinModal";
+import { isValidDecimalString, MAX_QTY_VALUE } from "@/lib/decimal-schema";
 import type { PaymentMethod } from "@/types/enums";
 import type { SaleDTO } from "@/types/pos";
 
@@ -23,7 +26,9 @@ interface ReceiptModalProps {
   receiptPhone?: string | null;
   receiptFooter?: string | null;
   showStoreContact?: boolean;
+  onlineShopPath?: string | null;
   canVoid: boolean;
+  requireSupervisorPin?: boolean;
   onClose: () => void;
   onVoided?: (updated: SaleDTO) => void;
 }
@@ -60,13 +65,50 @@ export function ReceiptModal({
   receiptPhone,
   receiptFooter,
   showStoreContact = true,
+  onlineShopPath = null,
   canVoid,
+  requireSupervisorPin = false,
   onClose,
   onVoided,
 }: ReceiptModalProps) {
   const [activeAction, setActiveAction] = useState<"NONE" | "VOID" | "RETURN">(
     "NONE",
   );
+  const [pendingPinScope, setPendingPinScope] = useState<
+    "VOID" | "RETURN" | null
+  >(null);
+  const [includeShopQr, setIncludeShopQr] = useState(Boolean(onlineShopPath));
+  const [shopQrDataUrl, setShopQrDataUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    setIncludeShopQr(Boolean(onlineShopPath));
+  }, [onlineShopPath]);
+
+  useEffect(() => {
+    let active = true;
+    async function renderReceiptQr() {
+      if (!onlineShopPath || !includeShopQr || typeof window === "undefined") {
+        setShopQrDataUrl(null);
+        return;
+      }
+      try {
+        const fullUrl = `${window.location.origin}${onlineShopPath}`;
+        const url = await QRCode.toDataURL(fullUrl, {
+          width: 192,
+          margin: 1,
+          errorCorrectionLevel: "M",
+          color: { dark: "#000000", light: "#ffffff" },
+        });
+        if (active) setShopQrDataUrl(url);
+      } catch {
+        if (active) setShopQrDataUrl(null);
+      }
+    }
+    void renderReceiptQr();
+    return () => {
+      active = false;
+    };
+  }, [onlineShopPath, includeShopQr]);
   const [voidReason, setVoidReason] = useState("");
   const [voiding, setVoiding] = useState(false);
 
@@ -79,12 +121,13 @@ export function ReceiptModal({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (pendingPinScope) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [onClose, pendingPinScope]);
 
   const returnableItems = useMemo(
     () => sale.items.filter((item) => Number(item.remainingQty) > 0),
@@ -101,9 +144,14 @@ export function ReceiptModal({
   const estimatedRefundPreview = useMemo(() => {
     const saleSubtotal = new Decimal(sale.subtotal || 0);
     const saleGrandTotal = new Decimal(sale.grandTotal || 0);
+    const saleDeliveryFee = new Decimal(sale.deliveryFee || 0);
+    const merchandiseGrand = Decimal.max(
+      new Decimal(0),
+      saleGrandTotal.minus(saleDeliveryFee),
+    );
     const prevReturned = new Decimal(sale.returnedTotal || 0);
     const scale = saleSubtotal.gt(0)
-      ? saleGrandTotal.div(saleSubtotal)
+      ? merchandiseGrand.div(saleSubtotal)
       : new Decimal(1);
 
     let total = new Decimal(0);
@@ -124,30 +172,38 @@ export function ReceiptModal({
 
     const maxRefund = Decimal.max(
       new Decimal(0),
-      saleGrandTotal.minus(prevReturned),
+      merchandiseGrand.minus(prevReturned),
     );
     return {
       selectedCount,
       amount: Decimal.min(total, maxRefund).toDecimalPlaces(2),
     };
-  }, [returnQtys, returnableItems, sale.subtotal, sale.grandTotal, sale.returnedTotal]);
+  }, [
+    returnQtys,
+    returnableItems,
+    sale.subtotal,
+    sale.grandTotal,
+    sale.deliveryFee,
+    sale.returnedTotal,
+  ]);
 
-  async function handleVoid() {
-    setError(null);
-    if (voidReason.trim().length < 3) {
-      setError("Masukkan alasan pembatalan minimal 3 karakter.");
-      return;
-    }
-
+  async function executeVoid(supervisorApprovalToken?: string) {
     setVoiding(true);
     try {
       const res = await fetch(`/api/sales/${sale.id}/void`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason: voidReason.trim() }),
+        body: JSON.stringify({
+          reason: voidReason.trim(),
+          ...(supervisorApprovalToken ? { supervisorApprovalToken } : {}),
+        }),
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
+        if (json.code === "SUPERVISOR_PIN_REQUIRED") {
+          setPendingPinScope("VOID");
+          return;
+        }
         setError(json.message ?? "Gagal membatalkan transaksi.");
         return;
       }
@@ -161,40 +217,68 @@ export function ReceiptModal({
     }
   }
 
-  async function handlePartialReturn() {
+  async function handleVoid() {
     setError(null);
+    if (voidReason.trim().length < 3) {
+      setError("Masukkan alasan pembatalan minimal 3 karakter.");
+      return;
+    }
+
+    if (requireSupervisorPin) {
+      setPendingPinScope("VOID");
+      return;
+    }
+
+    await executeVoid();
+  }
+
+  function validateReturnItems() {
     const selectedItems = returnableItems
       .map((item) => ({
         saleItemId: item.id,
         qty: (returnQtys[item.id] ?? "").trim(),
-        maxQty: Number(item.remainingQty),
+        maxQty: new Decimal(item.remainingQty),
         name: item.productNameSnapshot,
       }))
-      .filter((x) => x.qty !== "" && Number(x.qty) > 0);
+      .filter((x) => x.qty !== "" && x.qty !== "0");
 
     if (selectedItems.length === 0) {
       setError("Masukkan kuantitas minimal 1 barang yang akan diretur.");
-      return;
+      return null;
     }
 
     for (const item of selectedItems) {
-      const num = Number(item.qty);
-      if (Number.isNaN(num) || num <= 0) {
-        setError(`Kuantitas retur untuk "${item.name}" tidak valid.`);
-        return;
-      }
-      if (num > item.maxQty) {
+      if (
+        !isValidDecimalString(item.qty, {
+          maxDecimals: 3,
+          max: MAX_QTY_VALUE,
+        })
+      ) {
         setError(
-          `Kuantitas retur "${item.name}" melebihi sisa (${formatQty(String(item.maxQty))}).`,
+          `Kuantitas retur untuk "${item.name}" tidak valid (angka > 0, maksimal 3 angka desimal).`,
         );
-        return;
+        return null;
+      }
+      const reqDec = new Decimal(item.qty);
+      if (reqDec.gt(item.maxQty)) {
+        setError(
+          `Kuantitas retur "${item.name}" melebihi sisa (${formatQty(item.maxQty.toFixed(3))}).`,
+        );
+        return null;
       }
     }
 
     if (returnReason.trim().length < 3) {
       setError("Masukkan alasan retur minimal 3 karakter.");
-      return;
+      return null;
     }
+
+    return selectedItems;
+  }
+
+  async function executePartialReturn(supervisorApprovalToken?: string) {
+    const selectedItems = validateReturnItems();
+    if (!selectedItems) return;
 
     setReturning(true);
     try {
@@ -208,10 +292,15 @@ export function ReceiptModal({
           })),
           refundMethod,
           reason: returnReason.trim(),
+          ...(supervisorApprovalToken ? { supervisorApprovalToken } : {}),
         }),
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
+        if (json.code === "SUPERVISOR_PIN_REQUIRED") {
+          setPendingPinScope("RETURN");
+          return;
+        }
         setError(
           json.issues?.[0]?.message ??
             json.message ??
@@ -229,6 +318,19 @@ export function ReceiptModal({
     } finally {
       setReturning(false);
     }
+  }
+
+  async function handlePartialReturn() {
+    setError(null);
+    const selectedItems = validateReturnItems();
+    if (!selectedItems) return;
+
+    if (requireSupervisorPin) {
+      setPendingPinScope("RETURN");
+      return;
+    }
+
+    await executePartialReturn();
   }
 
   return (
@@ -401,6 +503,12 @@ export function ReceiptModal({
                   <span>{formatRupiah(sale.taxTotal)}</span>
                 </div>
               )}
+              {Number(sale.deliveryFee || 0) > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Ongkos Kirim</span>
+                  <span>{formatRupiah(sale.deliveryFee)}</span>
+                </div>
+              )}
               <div className="flex justify-between pt-1 text-sm font-extrabold text-slate-950">
                 <span>TOTAL AWAL</span>
                 <span>{formatRupiah(sale.grandTotal)}</span>
@@ -445,7 +553,36 @@ export function ReceiptModal({
             <div className="mt-3 border-t border-dashed border-slate-300 pt-2.5 text-center text-[10px] leading-relaxed text-slate-600">
               {receiptFooter?.trim() || "Terima kasih telah berbelanja!"}
             </div>
+
+            {onlineShopPath && includeShopQr && shopQrDataUrl && (
+              <div className="mt-2.5 border-t border-dashed border-slate-300 pt-2.5 text-center">
+                <div className="text-[10px] font-bold text-slate-900">
+                  Pesan Ulang Online dari HP:
+                </div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={shopQrDataUrl}
+                  alt="QR Code pesan online toko"
+                  className="mx-auto mt-1.5 h-24 w-24 object-contain"
+                />
+                <div className="mt-1 font-mono text-[9px] font-bold break-all text-slate-800">
+                  {onlineShopPath}
+                </div>
+              </div>
+            )}
           </div>
+
+          {onlineShopPath && (
+            <label className="mt-3 flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 print:hidden">
+              <input
+                type="checkbox"
+                checked={includeShopQr}
+                onChange={(e) => setIncludeShopQr(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 accent-emerald-700"
+              />
+              <span>Cetak QR Etalase Toko Online di bagian bawah struk</span>
+            </label>
+          )}
 
           {/* Riwayat Retur pada Struk Ini */}
           {sale.returns.length > 0 && (
@@ -737,6 +874,32 @@ export function ReceiptModal({
           </div>
         </div>
       </div>
+
+      {pendingPinScope && (
+        <SupervisorPinModal
+          scope={pendingPinScope}
+          title={
+            pendingPinScope === "VOID"
+              ? `Batalkan Struk ${sale.receiptNumber}`
+              : `Retur Barang Struk ${sale.receiptNumber}`
+          }
+          description={
+            pendingPinScope === "VOID"
+              ? "Pembatalan transaksi (Void) oleh kasir memerlukan persetujuan PIN 6 digit dari OWNER atau ADMIN."
+              : "Proses retur sebagian barang oleh kasir memerlukan persetujuan PIN 6 digit dari OWNER atau ADMIN."
+          }
+          onClose={() => setPendingPinScope(null)}
+          onApproved={async (approval) => {
+            const scope = pendingPinScope;
+            setPendingPinScope(null);
+            if (scope === "VOID") {
+              await executeVoid(approval.approvalToken);
+            } else {
+              await executePartialReturn(approval.approvalToken);
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

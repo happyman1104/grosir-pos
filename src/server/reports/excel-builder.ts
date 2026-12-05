@@ -82,6 +82,17 @@ function toNum(value: string): number {
   return Number.isNaN(n) ? 0 : n;
 }
 
+const EXCEL_FORMULA_PREFIX_REGEX = /^[\s]*[=+\-@\t\r]/;
+
+/**
+ * Mencegah spreadsheet formula injection (CSV/Excel injection) pada sel teks
+ * yang berasal dari input pengguna atau data eksternal.
+ */
+export function sanitizeExcelString(value: string): string {
+  if (!value) return value;
+  return EXCEL_FORMULA_PREFIX_REGEX.test(value) ? `'${value}` : value;
+}
+
 /**
  * Menghasilkan file Excel murni (.xlsx) berisi 4 worksheet terformat rapi:
  * 1. Ringkasan (KPI, Metode Pembayaran, Performa Kasir)
@@ -112,16 +123,22 @@ export async function buildSalesReportExcel(
 
   wsSummary.mergeCells("A1:E1");
   const titleCell = wsSummary.getCell("A1");
-  titleCell.value = `LAPORAN PENJUALAN & ESTIMASI LABA — ${report.meta.tenantName.toUpperCase()}`;
+  const safeTenantTitle = sanitizeExcelString(report.meta.tenantName.toUpperCase());
+  titleCell.value = sanitizeExcelString(
+    `LAPORAN PENJUALAN & ESTIMASI LABA - ${safeTenantTitle}`,
+  );
   titleCell.font = { bold: true, size: 14, color: { argb: "FFFFFFFF" } };
   titleCell.fill = HEADER_FILL;
   titleCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
   wsSummary.getRow(1).height = 30;
 
   const metaRows: Array<[string, string]> = [
-    ["Cakupan Cabang", report.meta.storeName],
-    ["Periode Laporan (WIB)", `${report.meta.startDate} s/d ${report.meta.endDate}`],
-    ["Dibuat Pada", report.meta.generatedAtJakarta],
+    ["Cakupan Cabang", sanitizeExcelString(report.meta.storeName)],
+    [
+      "Periode Laporan (WIB)",
+      sanitizeExcelString(`${report.meta.startDate} s/d ${report.meta.endDate}`),
+    ],
+    ["Dibuat Pada", sanitizeExcelString(report.meta.generatedAtJakarta)],
   ];
 
   metaRows.forEach(([label, val], i) => {
@@ -153,6 +170,12 @@ export async function buildSalesReportExcel(
   const kpiRows: Array<{ label: string; value: number; fmt: string; bold?: boolean }> = [
     { label: "Omzet Kotor (Sebelum Diskon)", value: toNum(report.summary.grossSales), fmt: CURRENCY_FMT },
     { label: "Total Diskon (Item + Transaksi)", value: toNum(report.summary.totalDiscounts), fmt: CURRENCY_FMT },
+    ...(report.summary.returnsTotal !== undefined
+      ? [{ label: "Total Retur Periode (Berdasarkan Tanggal Retur)", value: toNum(report.summary.returnsTotal), fmt: CURRENCY_FMT }]
+      : []),
+    ...(report.summary.deliveryFeeTotal !== undefined && toNum(report.summary.deliveryFeeTotal) > 0
+      ? [{ label: "Pendapatan Ongkir Online (Terpisah dari Laba Barang)", value: toNum(report.summary.deliveryFeeTotal), fmt: CURRENCY_FMT }]
+      : []),
     { label: "Omzet Bersih (Penjualan Selesai)", value: toNum(report.summary.netRevenue), fmt: CURRENCY_FMT, bold: true },
     { label: "Estimasi HPP (Modal Barang)", value: toNum(report.summary.estimatedCogs), fmt: CURRENCY_FMT },
     { label: "Estimasi Laba Kotor", value: toNum(report.summary.grossProfit), fmt: CURRENCY_FMT, bold: true },
@@ -197,7 +220,7 @@ export async function buildSalesReportExcel(
 
   report.paymentBreakdown.forEach((p, idx) => {
     const r = wsSummary.getRow(rowCursor);
-    r.getCell(1).value = PAYMENT_LABELS[p.method] ?? p.method;
+    r.getCell(1).value = sanitizeExcelString(PAYMENT_LABELS[p.method] ?? p.method);
     r.getCell(2).value = p.transactionCount;
     r.getCell(3).value = toNum(p.totalAmount);
     r.getCell(4).value = toNum(p.percentage);
@@ -232,7 +255,7 @@ export async function buildSalesReportExcel(
 
   report.cashierPerformance.forEach((c, idx) => {
     const r = wsSummary.getRow(rowCursor);
-    r.getCell(1).value = c.cashierName;
+    r.getCell(1).value = sanitizeExcelString(c.cashierName);
     r.getCell(2).value = c.completedTransactions;
     r.getCell(3).value = c.voidedTransactions;
     r.getCell(4).value = toNum(c.netRevenue);
@@ -267,7 +290,7 @@ export async function buildSalesReportExcel(
 
   report.dailySeries.forEach((d, idx) => {
     const r = wsDaily.addRow([
-      d.dateLabel,
+      sanitizeExcelString(d.dateLabel),
       d.transactions,
       toNum(d.revenue),
       toNum(d.cogs),
@@ -331,9 +354,9 @@ export async function buildSalesReportExcel(
   report.topProducts.forEach((p, idx) => {
     const r = wsProducts.addRow([
       idx + 1,
-      p.sku,
-      p.name,
-      p.baseUnit,
+      sanitizeExcelString(p.sku),
+      sanitizeExcelString(p.name),
+      sanitizeExcelString(p.baseUnit),
       toNum(p.qtyBaseSold),
       p.transactionsCount,
       toNum(p.revenue),
@@ -388,14 +411,19 @@ export async function buildSalesReportExcel(
   styleHeaderRow(wsTx.getRow(1), 14);
 
   report.transactions.forEach((tx, idx) => {
+    const safeStoreLabel = sanitizeExcelString(
+      `[${sanitizeExcelString(tx.storeCode)}] ${sanitizeExcelString(tx.storeName)}`,
+    );
     const r = wsTx.addRow([
-      tx.receiptNumber,
-      tx.soldAtJakarta,
-      `[${tx.storeCode}] ${tx.storeName}`,
-      tx.cashierName,
-      tx.customerName ?? "Umum",
-      tx.status,
-      tx.paymentMethods.map((m) => PAYMENT_LABELS[m] ?? m).join(" + "),
+      sanitizeExcelString(tx.receiptNumber),
+      sanitizeExcelString(tx.soldAtJakarta),
+      safeStoreLabel,
+      sanitizeExcelString(tx.cashierName),
+      sanitizeExcelString(tx.customerName ?? "Umum"),
+      sanitizeExcelString(tx.status),
+      sanitizeExcelString(
+        tx.paymentMethods.map((m) => PAYMENT_LABELS[m] ?? m).join(" + "),
+      ),
       tx.itemCount,
       toNum(tx.subtotal),
       toNum(tx.discountTotal),

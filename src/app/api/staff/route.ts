@@ -1,7 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createStaffSchema } from "@/features/settings/schemas";
-import { handleApiError } from "@/lib/errors";
+import { handleApiError, TooManyRequestsError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import {
+  extractClientIpOrNull,
+  staffCreateLimiter,
+} from "@/server/auth/rate-limit";
 import { settingsService } from "@/server/services/settings.service";
 
 export async function GET() {
@@ -26,11 +30,18 @@ export async function POST(request: NextRequest) {
       allowedRoles: ["OWNER", "ADMIN"],
     });
 
+    const rate = staffCreateLimiter.consume(auth.tenant.id);
+    if (!rate.allowed) {
+      throw new TooManyRequestsError(
+        "Terlalu banyak permintaan pembuatan akun staf. Coba lagi beberapa menit lagi.",
+        rate.retryAfterSeconds,
+      );
+    }
+
     const body = await request.json();
     const parsed = createStaffSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const created = await settingsService.createStaff(auth, parsed, ipAddress);
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyOptimisticStockDeduction,
+  buildScopeKey,
   mergeCatalogDelta,
 } from "@/features/sync/offline-db";
 import {
@@ -119,5 +120,14 @@ describe("Offline-First Sync Schemas & Local Cache Helpers", () => {
 
     expect(after[0].stockBalance?.qtyOnHand).toBe("-2.000");
     expect(after[0].stockBalance?.hasShortage).toBe(true);
+  });
+
+  it("scopes offline cache and outbox keys per userId while staying backward-compatible", () => {
+    expect(buildScopeKey("t1", "s1", "u1")).toBe("t1:s1:u1");
+    expect(buildScopeKey("t1", "s1", "u2")).toBe("t1:s1:u2");
+    expect(buildScopeKey("t1", "s1", "u1")).not.toBe(
+      buildScopeKey("t1", "s1", "u2"),
+    );
+    expect(buildScopeKey("t1", "s1")).toBe("t1:s1");
   });
 });

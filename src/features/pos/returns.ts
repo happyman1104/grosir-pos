@@ -47,6 +47,7 @@ export interface PartialReturnCalculationResult {
 export function calculatePartialReturn(params: {
   saleSubtotal: Decimal.Value;
   saleGrandTotal: Decimal.Value;
+  saleDeliveryFee?: Decimal.Value;
   previousRefundTotal: Decimal.Value;
   saleItems: ReturnableSaleItemInput[];
   requestedItems: RequestedReturnLineInput[];
@@ -57,14 +58,19 @@ export function calculatePartialReturn(params: {
 
   const saleSubtotal = new Decimal(params.saleSubtotal || 0);
   const saleGrandTotal = new Decimal(params.saleGrandTotal || 0);
+  const saleDeliveryFee = new Decimal(params.saleDeliveryFee || 0);
+  const merchandiseGrandTotal = Decimal.max(
+    new Decimal(0),
+    saleGrandTotal.minus(saleDeliveryFee),
+  ).toDecimalPlaces(2);
   const previousRefundTotal = new Decimal(params.previousRefundTotal || 0);
 
   const itemMap = new Map(params.saleItems.map((item) => [item.saleItemId, item]));
   const seenIds = new Set<string>();
 
-  // Faktor skala proporsional jika terdapat diskon order atau pajak tingkat transaksi
+  // Faktor skala proporsional khusus komponen barang (mengecualikan ongkir agar ongkir tidak ikut direfund)
   const orderScaleFactor = saleSubtotal.gt(0)
-    ? saleGrandTotal.div(saleSubtotal)
+    ? merchandiseGrandTotal.div(saleSubtotal)
     : new Decimal(1);
 
   const calculatedLines: CalculatedReturnLine[] = [];
@@ -147,20 +153,44 @@ export function calculatePartialReturn(params: {
 
   const maxRemainingRefundable = Decimal.max(
     new Decimal(0),
-    saleGrandTotal.minus(previousRefundTotal),
+    merchandiseGrandTotal.minus(previousRefundTotal),
   ).toDecimalPlaces(2);
 
-  // Koreksi pembulatan 1 rupiah saat retur menghabiskan semua sisa atau melebihi batas grandTotal
+  // Koreksi pembulatan saat retur menghabiskan semua sisa atau melebihi batas grandTotal.
+  // Distribusikan delta hanya pada baris bernilai refund > 0 (dari belakang ke depan)
+  // agar baris gratis (diskon 100%) tidak menerima dana bayangan atau merusak sum(items) === refundTotal.
   if (isFullRemainingReturn || refundTotal.gt(maxRemainingRefundable)) {
-    const delta = maxRemainingRefundable.minus(refundTotal).toDecimalPlaces(2);
-    if (!delta.isZero() && calculatedLines.length > 0) {
-      const last = calculatedLines[calculatedLines.length - 1];
-      last.refundAmount = Decimal.max(
-        new Decimal(0),
-        last.refundAmount.plus(delta),
-      ).toDecimalPlaces(2);
+    let remainingDelta = maxRemainingRefundable
+      .minus(refundTotal)
+      .toDecimalPlaces(2);
+
+    if (!remainingDelta.isZero() && calculatedLines.length > 0) {
+      for (
+        let i = calculatedLines.length - 1;
+        i >= 0 && !remainingDelta.isZero();
+        i--
+      ) {
+        const line = calculatedLines[i];
+        if (!line.refundAmount.gt(0)) continue;
+
+        if (remainingDelta.gt(0)) {
+          line.refundAmount = line.refundAmount
+            .plus(remainingDelta)
+            .toDecimalPlaces(2);
+          remainingDelta = new Decimal(0);
+        } else {
+          const deduction = Decimal.min(line.refundAmount, remainingDelta.abs());
+          line.refundAmount = line.refundAmount
+            .minus(deduction)
+            .toDecimalPlaces(2);
+          remainingDelta = remainingDelta.plus(deduction).toDecimalPlaces(2);
+        }
+      }
     }
-    refundTotal = maxRemainingRefundable;
+
+    refundTotal = calculatedLines
+      .reduce<Decimal>((acc, line) => acc.plus(line.refundAmount), new Decimal(0))
+      .toDecimalPlaces(2);
   }
 
   return {

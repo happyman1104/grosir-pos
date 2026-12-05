@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import Decimal from "decimal.js";
 import { prisma } from "@/infrastructure/database/prisma";
 import { nowUtc } from "@/lib/date";
+import { AppError, ConflictError, NotFoundError } from "@/lib/errors";
 import type { ProductCatalogItemDTO } from "@/types/inventory";
 
 type ProductWithRelations = Prisma.ProductGetPayload<{
@@ -112,6 +113,8 @@ export const productRepository = {
     storeId: string;
     search?: string;
     includeInactive?: boolean;
+    limit?: number;
+    offset?: number;
   }): Promise<ProductCatalogItemDTO[]> {
     const keyword = params.search?.trim();
 
@@ -145,7 +148,9 @@ export const productRepository = {
           where: { storeId: params.storeId },
         },
       },
-      orderBy: [{ name: "asc" }],
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      ...(params.offset !== undefined ? { skip: params.offset } : {}),
+      ...(params.limit !== undefined ? { take: params.limit } : {}),
     });
 
     return products.map((p) => serializeProduct(p, params.storeId));
@@ -182,6 +187,60 @@ export const productRepository = {
         },
       },
     });
+  },
+
+  async hasBaseUnitLockHistory(
+    tenantId: string,
+    productId: string,
+  ): Promise<boolean> {
+    const [movement, saleItem, nonZeroBalance] = await Promise.all([
+      prisma.stockMovement.findFirst({
+        where: { tenantId, productId },
+        select: { id: true },
+      }),
+      prisma.saleItem.findFirst({
+        where: { tenantId, productId },
+        select: { id: true },
+      }),
+      prisma.stockBalance.findFirst({
+        where: {
+          tenantId,
+          productId,
+          qtyOnHand: { not: 0 },
+        },
+        select: { id: true },
+      }),
+    ]);
+
+    return Boolean(movement || saleItem || nonZeroBalance);
+  },
+
+  async hasActiveDeactivationBlocker(
+    tenantId: string,
+    productId: string,
+  ): Promise<boolean> {
+    const [reservedBalance, activeOrderItem] = await Promise.all([
+      prisma.stockBalance.findFirst({
+        where: {
+          tenantId,
+          productId,
+          reservedQty: { gt: 0 },
+        },
+        select: { id: true },
+      }),
+      prisma.onlineOrderItem.findFirst({
+        where: {
+          tenantId,
+          productId,
+          order: {
+            status: { notIn: ["COMPLETED", "CANCELLED"] },
+          },
+        },
+        select: { id: true },
+      }),
+    ]);
+
+    return Boolean(reservedBalance || activeOrderItem);
   },
 
   async findConflictingBarcode(
@@ -443,6 +502,7 @@ export const productRepository = {
     baseSellPrice: string;
     minStockAlert: string;
     isActive: boolean;
+    expectedVersion?: number;
     units: UpsertProductUnitInput[];
     priceTiers: UpsertPriceTierInput[];
     ipAddress?: string | null;
@@ -450,25 +510,123 @@ export const productRepository = {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const now = nowUtc();
 
-      const updatedProduct = await tx.product.update({
-        where: { id: input.productId },
-        data: {
-          sku: input.sku.toUpperCase().trim(),
-          barcode: input.barcode,
-          name: input.name.trim(),
-          category: input.category.trim() || "UMUM",
-          description: input.description,
-          imageUrl: input.imageUrl,
-          isOnlineVisible: input.isOnlineVisible,
-          baseUnit: input.baseUnit.toUpperCase().trim(),
-          isWeighable: input.isWeighable,
-          costPrice: new Decimal(input.costPrice).toFixed(2),
-          baseSellPrice: new Decimal(input.baseSellPrice).toFixed(2),
-          minStockAlert: new Decimal(input.minStockAlert).toFixed(3),
-          isActive: input.isActive,
-          version: { increment: 1 },
+      const currentProduct = await tx.product.findFirst({
+        where: {
+          id: input.productId,
+          tenantId: input.tenantId,
         },
       });
+      if (!currentProduct) {
+        throw new NotFoundError("Produk tidak ditemukan.");
+      }
+
+      if (
+        input.expectedVersion !== undefined &&
+        currentProduct.version !== input.expectedVersion
+      ) {
+        throw new ConflictError(
+          "Data produk telah diubah pengguna lain. Muat ulang lalu coba lagi.",
+        );
+      }
+
+      const nextBaseUnit = input.baseUnit.toUpperCase().trim();
+      if (nextBaseUnit !== currentProduct.baseUnit.toUpperCase().trim()) {
+        const [movement, saleItem, nonZeroBalance] = await Promise.all([
+          tx.stockMovement.findFirst({
+            where: { tenantId: input.tenantId, productId: input.productId },
+            select: { id: true },
+          }),
+          tx.saleItem.findFirst({
+            where: { tenantId: input.tenantId, productId: input.productId },
+            select: { id: true },
+          }),
+          tx.stockBalance.findFirst({
+            where: {
+              tenantId: input.tenantId,
+              productId: input.productId,
+              qtyOnHand: { not: 0 },
+            },
+            select: { id: true },
+          }),
+        ]);
+        if (movement || saleItem || nonZeroBalance) {
+          throw new AppError(
+            "Satuan dasar tidak dapat diubah karena produk sudah memiliki riwayat mutasi stok, transaksi penjualan, atau saldo stok aktif.",
+            400,
+          );
+        }
+      }
+
+      if (!input.isActive) {
+        const [reservedBalance, activeOrderItem] = await Promise.all([
+          tx.stockBalance.findFirst({
+            where: {
+              tenantId: input.tenantId,
+              productId: input.productId,
+              reservedQty: { gt: 0 },
+            },
+            select: { id: true },
+          }),
+          tx.onlineOrderItem.findFirst({
+            where: {
+              tenantId: input.tenantId,
+              productId: input.productId,
+              order: {
+                status: { notIn: ["COMPLETED", "CANCELLED"] },
+              },
+            },
+            select: { id: true },
+          }),
+        ]);
+        if (reservedBalance || activeOrderItem) {
+          throw new AppError(
+            "Produk tidak dapat dinonaktifkan karena masih memiliki stok yang dipesan atau pesanan online yang belum selesai.",
+            400,
+          );
+        }
+      }
+
+      const productUpdateData = {
+        sku: input.sku.toUpperCase().trim(),
+        barcode: input.barcode,
+        name: input.name.trim(),
+        category: input.category.trim() || "UMUM",
+        description: input.description,
+        imageUrl: input.imageUrl,
+        isOnlineVisible: input.isOnlineVisible,
+        baseUnit: nextBaseUnit,
+        isWeighable: input.isWeighable,
+        costPrice: new Decimal(input.costPrice).toFixed(2),
+        baseSellPrice: new Decimal(input.baseSellPrice).toFixed(2),
+        minStockAlert: new Decimal(input.minStockAlert).toFixed(3),
+        isActive: input.isActive,
+        version: { increment: 1 },
+      };
+
+      let updatedProduct;
+      if (input.expectedVersion !== undefined) {
+        const updateResult = await tx.product.updateMany({
+          where: {
+            id: input.productId,
+            tenantId: input.tenantId,
+            version: input.expectedVersion,
+          },
+          data: productUpdateData,
+        });
+        if (updateResult.count === 0) {
+          throw new ConflictError(
+            "Data produk telah diubah pengguna lain. Muat ulang lalu coba lagi.",
+          );
+        }
+        updatedProduct = await tx.product.findUniqueOrThrow({
+          where: { id: input.productId },
+        });
+      } else {
+        updatedProduct = await tx.product.update({
+          where: { id: input.productId },
+          data: productUpdateData,
+        });
+      }
 
       const existingUnits = await tx.productUnit.findMany({
         where: {
@@ -507,8 +665,10 @@ export const productRepository = {
       }
 
       // 1. Soft-deactivate satuan lama yang dihapus SEBELUM create/update (cegah P2002 barcode & unitName)
+      const deactivatedUnitIds: string[] = [];
       for (const oldUnit of existingUnits) {
         if (!retainedUnitIds.has(oldUnit.id)) {
+          deactivatedUnitIds.push(oldUnit.id);
           const nameCollides = incomingUnitNames.has(
             oldUnit.unitName.toLowerCase(),
           );
@@ -539,14 +699,70 @@ export const productRepository = {
         }
       }
 
-      // 2. Kosongkan sementara barcode satuan yang berubah agar swap barcode antar satuan tidak bentrok
-      for (const { inputUnit, existingUnit } of matchedPairs) {
+      // Nonaktifkan seluruh tier harga milik satuan yang dinonaktifkan di semua cabang
+      if (deactivatedUnitIds.length > 0) {
+        const orphanedOtherStoreTiers = await tx.productPriceTier.findMany({
+          where: {
+            tenantId: input.tenantId,
+            productId: input.productId,
+            productUnitId: { in: deactivatedUnitIds },
+            isActive: true,
+            AND: [
+              { storeId: { not: null } },
+              { storeId: { not: input.storeId } },
+            ],
+          },
+        });
+
+        if (orphanedOtherStoreTiers.length > 0) {
+          await tx.productPriceTier.updateMany({
+            where: {
+              id: { in: orphanedOtherStoreTiers.map((t) => t.id) },
+            },
+            data: { isActive: false },
+          });
+
+          for (const tier of orphanedOtherStoreTiers) {
+            await tx.syncChange.create({
+              data: {
+                tenantId: input.tenantId,
+                storeId: tier.storeId,
+                entityType: "PRICE_TIER",
+                entityId: tier.id,
+                changeType: "UPSERT",
+                payload: JSON.stringify({ ...tier, isActive: false }),
+                changedAt: now,
+              },
+            });
+          }
+        }
+      }
+
+      // 2. Kosongkan sementara barcode & ganti sementara unitName yang bentrok agar swap antar satuan tidak kena P2002
+      for (let idx = 0; idx < matchedPairs.length; idx++) {
+        const { inputUnit, existingUnit } = matchedPairs[idx];
         if (!existingUnit) continue;
+
         const nextBarcode = inputUnit.barcode?.trim() || null;
-        if (existingUnit.barcode && existingUnit.barcode !== nextBarcode) {
+        const barcodeChanged = Boolean(
+          existingUnit.barcode && existingUnit.barcode !== nextBarcode,
+        );
+
+        const nextUnitName = inputUnit.unitName.trim();
+        const existingLower = existingUnit.unitName.toLowerCase();
+        const unitNameCollides =
+          existingLower !== nextUnitName.toLowerCase() &&
+          incomingUnitNames.has(existingLower);
+
+        if (barcodeChanged || unitNameCollides) {
           await tx.productUnit.update({
             where: { id: existingUnit.id },
-            data: { barcode: null },
+            data: {
+              ...(barcodeChanged ? { barcode: null } : {}),
+              ...(unitNameCollides
+                ? { unitName: `__tmp_${existingUnit.id.slice(0, 8)}_${idx}` }
+                : {}),
+            },
           });
         }
       }
@@ -717,5 +933,112 @@ export const productRepository = {
       throw new Error("Produk tidak ditemukan setelah pembaruan.");
     }
     return updated;
+  },
+
+  async setProductStatus(input: {
+    tenantId: string;
+    storeId: string;
+    productId: string;
+    isActive: boolean;
+    actorUserId: string;
+    deviceId: string | null;
+    ipAddress?: string | null;
+  }): Promise<ProductCatalogItemDTO> {
+    const now = nowUtc();
+
+    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const existing = await tx.product.findFirst({
+        where: { id: input.productId, tenantId: input.tenantId },
+      });
+      if (!existing) {
+        throw new NotFoundError("Produk tidak ditemukan.");
+      }
+
+      if (!input.isActive) {
+        const [reservedBalance, activeOrderItem] = await Promise.all([
+          tx.stockBalance.findFirst({
+            where: {
+              tenantId: input.tenantId,
+              productId: input.productId,
+              reservedQty: { gt: 0 },
+            },
+            select: { id: true },
+          }),
+          tx.onlineOrderItem.findFirst({
+            where: {
+              tenantId: input.tenantId,
+              productId: input.productId,
+              order: {
+                status: {
+                  in: [
+                    "NEW",
+                    "CONFIRMED",
+                    "PREPARING",
+                    "OUT_FOR_DELIVERY",
+                    "READY_FOR_PICKUP",
+                  ],
+                },
+              },
+            },
+            select: { id: true },
+          }),
+        ]);
+
+        if (reservedBalance || activeOrderItem) {
+          throw new AppError(
+            "Produk tidak dapat diarsipkan karena masih memiliki stok yang dipesan atau pesanan online yang belum selesai.",
+            400,
+          );
+        }
+      }
+
+      const updatedProduct = await tx.product.update({
+        where: { id: existing.id },
+        data: {
+          isActive: input.isActive,
+          version: { increment: 1 },
+        },
+      });
+
+      await tx.syncChange.create({
+        data: {
+          tenantId: input.tenantId,
+          storeId: null,
+          entityType: "PRODUCT",
+          entityId: updatedProduct.id,
+          changeType: "UPSERT",
+          payload: JSON.stringify(updatedProduct),
+          changedAt: now,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          tenantId: input.tenantId,
+          storeId: input.storeId,
+          actorUserId: input.actorUserId,
+          deviceId: input.deviceId,
+          action: input.isActive ? "PRODUCT_RESTORED" : "PRODUCT_ARCHIVED",
+          entityType: "PRODUCT",
+          entityId: updatedProduct.id,
+          metadata: JSON.stringify({
+            sku: updatedProduct.sku,
+            name: updatedProduct.name,
+            isActive: updatedProduct.isActive,
+          }),
+          ipAddress: input.ipAddress ?? null,
+        },
+      });
+    });
+
+    const refreshed = await this.findById(
+      input.tenantId,
+      input.storeId,
+      input.productId,
+    );
+    if (!refreshed) {
+      throw new NotFoundError("Produk tidak ditemukan setelah pembaruan status.");
+    }
+    return refreshed;
   },
 };

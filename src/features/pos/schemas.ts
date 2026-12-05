@@ -1,33 +1,21 @@
 import { z } from "zod";
+import {
+  nonNegativeMoneyString,
+  positiveMoneyString,
+  positiveQtyString,
+} from "@/lib/decimal-schema";
 import { PAYMENT_METHODS } from "@/types/enums";
-
-const positiveDecimalString = z
-  .string()
-  .trim()
-  .refine((val) => val !== "" && !Number.isNaN(Number(val)) && Number(val) > 0, {
-    message: "Nilai harus berupa angka lebih dari 0.",
-  });
-
-const nonNegativeDecimalString = z
-  .string()
-  .trim()
-  .refine(
-    (val) => val !== "" && !Number.isNaN(Number(val)) && Number(val) >= 0,
-    {
-      message: "Nilai harus berupa angka 0 atau lebih.",
-    },
-  );
 
 export const createSaleItemSchema = z.object({
   productId: z.string().uuid("ID produk tidak valid."),
   productUnitId: z.string().uuid("ID satuan produk tidak valid."),
-  qty: positiveDecimalString,
-  discountAmount: nonNegativeDecimalString.optional().default("0"),
+  qty: positiveQtyString(),
+  discountAmount: nonNegativeMoneyString().optional().default("0"),
 });
 
 export const createSalePaymentSchema = z.object({
   paymentMethod: z.enum(PAYMENT_METHODS),
-  amount: positiveDecimalString,
+  amount: positiveMoneyString(),
   referenceNo: z.string().trim().max(100).nullable().optional(),
 });
 
@@ -37,12 +25,13 @@ export const createSaleSchema = z.object({
   items: z
     .array(createSaleItemSchema)
     .min(1, "Minimal harus ada 1 barang dalam keranjang."),
-  discountTotal: nonNegativeDecimalString.optional().default("0"),
-  taxTotal: nonNegativeDecimalString.optional().default("0"),
+  discountTotal: nonNegativeMoneyString().optional().default("0"),
+  taxTotal: nonNegativeMoneyString().optional().default("0"),
   payments: z
     .array(createSalePaymentSchema)
     .min(1, "Minimal harus ada 1 metode pembayaran."),
   notes: z.string().trim().max(500).nullable().optional(),
+  supervisorApprovalToken: z.string().min(10).max(1500).optional(),
 });
 
 export const voidSaleSchema = z.object({
@@ -51,11 +40,12 @@ export const voidSaleSchema = z.object({
     .trim()
     .min(3, "Alasan pembatalan minimal 3 karakter.")
     .max(300, "Alasan pembatalan maksimal 300 karakter."),
+  supervisorApprovalToken: z.string().min(10).max(1500).optional(),
 });
 
 export const returnSaleItemSchema = z.object({
   saleItemId: z.string().uuid("ID baris transaksi tidak valid."),
-  qty: positiveDecimalString,
+  qty: positiveQtyString(),
 });
 
 export const returnSaleSchema = z.object({
@@ -68,6 +58,7 @@ export const returnSaleSchema = z.object({
     .trim()
     .min(3, "Alasan retur minimal 3 karakter.")
     .max(300, "Alasan retur maksimal 300 karakter."),
+  supervisorApprovalToken: z.string().min(10).max(1500).optional(),
 });
 
 export type CreateSaleInput = z.infer<typeof createSaleSchema>;

@@ -2,11 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createSaleSchema } from "@/features/pos/schemas";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { saleService } from "@/server/services/sale.service";
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await requireAuthContext();
+    const auth = await requireAuthContext({
+      allowedRoles: ["OWNER", "ADMIN", "CASHIER"],
+    });
     const { searchParams } = new URL(request.url);
     const search = searchParams.get("search") ?? undefined;
     const date = searchParams.get("date") ?? undefined;
@@ -42,8 +45,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const parsed = createSaleSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const { sale, isDuplicate } = await saleService.createSale(
       auth,

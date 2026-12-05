@@ -4,11 +4,16 @@ import Decimal from "decimal.js";
 import { calculateCartLine, calculateCartTotals } from "@/features/pos/calculations";
 import { calculatePartialReturn } from "@/features/pos/returns";
 import {
+  calculateExclusiveTax,
+  checkCashierDiscountNeedsApproval,
+} from "@/features/pos/supervisor-policy";
+import {
   detectOfflinePriceDrift,
   OfflinePriceDriftError,
   type ClientItemPriceSnapshot,
   type OfflinePriceDriftInfo,
 } from "@/features/sync/price-drift";
+import { resolveOfflineSoldAt } from "@/features/sync/schemas";
 import { prisma } from "@/infrastructure/database/prisma";
 import {
   formatJakartaDateTime,
@@ -16,10 +21,16 @@ import {
   getJakartaDayRange,
   nowUtc,
 } from "@/lib/date";
-import { AppError, ConflictError, NotFoundError } from "@/lib/errors";
+import { AppError, ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { OptimisticLockError, runWithTransactionRetry } from "@/lib/retry";
+import type { SupervisorApprovalPayload } from "@/server/auth/supervisor-pin";
 import { shiftRepository } from "@/server/repositories/shift.repository";
-import type { PaymentMethod, PaymentStatus, SaleStatus } from "@/types/enums";
+import type {
+  PaymentMethod,
+  PaymentStatus,
+  SaleStatus,
+  TenantRole,
+} from "@/types/enums";
 import type {
   SaleDTO,
   SaleReturnDTO,
@@ -138,6 +149,7 @@ function serializeSale(sale: SaleWithRelations): SaleDTO {
     subtotal: sale.subtotal.toFixed(2),
     discountTotal: sale.discountTotal.toFixed(2),
     taxTotal: sale.taxTotal.toFixed(2),
+    deliveryFee: sale.deliveryFee.toFixed(2),
     grandTotal: sale.grandTotal.toFixed(2),
     returnedTotal: returnedTotal.toFixed(2),
     netGrandTotal: netGrandTotal.toFixed(2),
@@ -181,6 +193,74 @@ function serializeSale(sale: SaleWithRelations): SaleDTO {
   };
 }
 
+function computeBaseUnitCost(
+  costPriceSnapshot: Decimal.Value,
+  factorToBaseSnapshot: Decimal.Value,
+): string {
+  const cost = new Decimal(costPriceSnapshot.toString());
+  const factor = new Decimal(factorToBaseSnapshot.toString());
+  if (factor.lte(0)) {
+    return cost.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
+  }
+  return cost.div(factor).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
+}
+
+function toSqlLikePrefix(prefix: string): string {
+  return `${prefix.replace(/[!%_]/g, "!$&")}%`;
+}
+
+export interface SaleItemMergeInput {
+  productId: string;
+  productUnitId: string;
+  qty: string;
+  discountAmount: string;
+}
+
+/**
+ * Menggabungkan baris keranjang duplikat dengan pasangan (productId, productUnitId) sama
+ * sebelum evaluasi harga grosir bertingkat agar pemecahan baris tidak memotong tier grosir.
+ */
+export function mergeDuplicateSaleItems(
+  items: SaleItemMergeInput[],
+): SaleItemMergeInput[] {
+  const mergedMap = new Map<
+    string,
+    {
+      productId: string;
+      productUnitId: string;
+      qty: Decimal;
+      discountAmount: Decimal;
+    }
+  >();
+
+  for (const item of items) {
+    const key = `${item.productId}::${item.productUnitId}`;
+    const qtyDec = new Decimal(item.qty || 0).toDecimalPlaces(3);
+    const discDec = new Decimal(item.discountAmount || 0).toDecimalPlaces(2);
+    const existing = mergedMap.get(key);
+    if (existing) {
+      existing.qty = existing.qty.plus(qtyDec).toDecimalPlaces(3);
+      existing.discountAmount = existing.discountAmount
+        .plus(discDec)
+        .toDecimalPlaces(2);
+    } else {
+      mergedMap.set(key, {
+        productId: item.productId,
+        productUnitId: item.productUnitId,
+        qty: qtyDec,
+        discountAmount: discDec,
+      });
+    }
+  }
+
+  return Array.from(mergedMap.values()).map((entry) => ({
+    productId: entry.productId,
+    productUnitId: entry.productUnitId,
+    qty: entry.qty.toFixed(3),
+    discountAmount: entry.discountAmount.toFixed(2),
+  }));
+}
+
 export interface CreateSaleRepoInput {
   tenantId: string;
   storeId: string;
@@ -188,7 +268,12 @@ export interface CreateSaleRepoInput {
   deviceId: string;
   deviceCode: string;
   cashierUserId: string;
+  actorRole?: TenantRole;
   stockPolicy: string;
+  taxEnabled?: boolean;
+  taxRatePct?: string;
+  cashierMaxDiscountPct?: string;
+  supervisorApproval?: SupervisorApprovalPayload | null;
   operationId: string;
   customerId?: string | null;
   items: Array<{
@@ -207,6 +292,7 @@ export interface CreateSaleRepoInput {
   notes?: string | null;
   ipAddress?: string | null;
   offlineSync?: {
+    clientCreatedAt?: string | null;
     clientExpectedGrandTotal?: string | null;
     clientItemPrices?: ClientItemPriceSnapshot[] | null;
     resolvePriceDrift?: "NONE" | "ADJUST_DISCOUNT";
@@ -220,6 +306,7 @@ export const saleRepository = {
     sale: SaleDTO;
     isDuplicate: boolean;
     priceDrift?: OfflinePriceDriftInfo | null;
+    needsReview?: boolean;
   }> {
     const payloadHash = createHash("sha256")
       .update(
@@ -250,6 +337,14 @@ export const saleRepository = {
       });
 
       if (existingReceipt) {
+        if (
+          existingReceipt.storeId !== input.storeId ||
+          existingReceipt.payloadHash !== payloadHash
+        ) {
+          throw new ConflictError(
+            "Operation ID sudah digunakan untuk transaksi atau cabang berbeda.",
+          );
+        }
         const cachedSale = JSON.parse(
           existingReceipt.responseSnapshot,
         ) as SaleDTO;
@@ -257,10 +352,14 @@ export const saleRepository = {
       }
 
       const now = nowUtc();
+      const effectiveSoldAt = input.offlineSync
+        ? resolveOfflineSoldAt(input.offlineSync.clientCreatedAt, now)
+        : now;
 
-      // 2. Muat seluruh produk terkait secara otoritatif dari DB
+      // 2. Gabungkan baris duplikat (productId, productUnitId) lalu muat produk secara otoritatif dari DB
+      const mergedItems = mergeDuplicateSaleItems(input.items);
       const productIds = Array.from(
-        new Set(input.items.map((item) => item.productId)),
+        new Set(mergedItems.map((item) => item.productId)),
       );
       const products = await tx.product.findMany({
         where: {
@@ -282,7 +381,7 @@ export const saleRepository = {
       const productMap = new Map(products.map((p) => [p.id, p]));
 
       // 3. Validasi & hitung snapshot per baris item
-      const preparedItems = input.items.map((reqItem) => {
+      const preparedItems = mergedItems.map((reqItem) => {
         const product = productMap.get(reqItem.productId);
         if (!product) {
           throw new NotFoundError(
@@ -330,7 +429,17 @@ export const saleRepository = {
           );
         }
 
-        const unitCostSnapshot = new Decimal(product.costPrice.toString())
+        if (!product.isWeighable && !calc.qty.isInteger()) {
+          throw new AppError(
+            `Kuantitas produk "${product.name}" harus berupa bilangan bulat (bukan barang timbangan).`,
+            400,
+            "NON_INTEGER_QTY",
+          );
+        }
+
+        const baseUnitCost = new Decimal(product.costPrice.toString())
+          .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+        const unitCostSnapshot = baseUnitCost
           .mul(new Decimal(unit.factorToBase.toString()))
           .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 
@@ -346,16 +455,53 @@ export const saleRepository = {
           qtyBase: calc.qtyBase,
           unitPriceSnapshot: calc.effectiveUnitPrice.toFixed(2),
           costPriceSnapshot: unitCostSnapshot.toFixed(2),
+          baseUnitCost: baseUnitCost.toFixed(2),
           discountAmount: calc.discountAmount.toFixed(2),
           lineTotal: calc.lineTotal,
         };
       });
 
-      // 4. Hitung total akhir transaksi
+      // 4. Hitung total akhir transaksi, cek batas diskon kasir, & hitung PPN eksklusif otoritatif
+      const rawSubtotal = preparedItems.reduce(
+        (acc, item) => acc.plus(item.lineTotal),
+        new Decimal(0),
+      );
+      const totalItemDiscount = preparedItems.reduce(
+        (acc, item) => acc.plus(new Decimal(item.discountAmount)),
+        new Decimal(0),
+      );
+      const grossSubtotalBeforeItemDiscount = rawSubtotal.plus(totalItemDiscount);
+
+      if (input.actorRole === "CASHIER") {
+        const discountCheck = checkCashierDiscountNeedsApproval({
+          role: input.actorRole,
+          grossSubtotal: grossSubtotalBeforeItemDiscount,
+          itemDiscountTotal: totalItemDiscount,
+          orderDiscount: input.discountTotal,
+          cashierMaxDiscountPct: input.cashierMaxDiscountPct ?? "0",
+        });
+        if (discountCheck.needsApproval && !input.supervisorApproval) {
+          throw new AppError(
+            `Total diskon (${discountCheck.discountPct.toFixed(2)}%) melebihi batas kasir (${discountCheck.maxAllowedPct.toFixed(2)}%). Diperlukan otorisasi PIN Supervisor.`,
+            403,
+            "SUPERVISOR_PIN_REQUIRED",
+          );
+        }
+      }
+
+      const authoritativeTaxTotal = input.taxEnabled
+        ? calculateExclusiveTax({
+            subtotal: rawSubtotal,
+            orderDiscount: input.discountTotal,
+            taxEnabled: true,
+            taxRatePct: input.taxRatePct ?? "0",
+          }).toFixed(2)
+        : input.taxTotal;
+
       const totals = calculateCartTotals({
         lineTotals: preparedItems.map((i) => i.lineTotal),
         discountTotal: input.discountTotal,
-        taxTotal: input.taxTotal,
+        taxTotal: authoritativeTaxTotal,
       });
 
       // 4b. Deteksi selisih harga offline (PRICE_DRIFT) khusus operasi sinkronisasi offline
@@ -378,6 +524,7 @@ export const saleRepository = {
 
       // 5. Validasi pembayaran (mendukung split payment Tunai / QRIS / Transfer)
       let paidTotal = new Decimal(0);
+      let nonCashPaidTotal = new Decimal(0);
 
       const normalizedPayments = input.payments.map((p) => {
         const amount = new Decimal(p.amount).toDecimalPlaces(
@@ -388,6 +535,9 @@ export const saleRepository = {
           throw new AppError("Nominal pembayaran harus lebih dari 0.", 400);
         }
         paidTotal = paidTotal.plus(amount);
+        if (p.paymentMethod !== "CASH") {
+          nonCashPaidTotal = nonCashPaidTotal.plus(amount);
+        }
         return {
           paymentMethod: p.paymentMethod,
           amount,
@@ -396,6 +546,7 @@ export const saleRepository = {
       });
 
       paidTotal = paidTotal.toDecimalPlaces(2);
+      nonCashPaidTotal = nonCashPaidTotal.toDecimalPlaces(2);
 
       if (priceDrift?.hasPriceDrift) {
         const driftDelta = new Decimal(priceDrift.deltaAmount);
@@ -406,10 +557,72 @@ export const saleRepository = {
           "id-ID",
         );
 
-        if (
-          input.offlineSync?.resolvePriceDrift === "ADJUST_DISCOUNT" &&
-          driftDelta.gt(0)
-        ) {
+        if (input.offlineSync?.resolvePriceDrift === "ADJUST_DISCOUNT") {
+          if (
+            input.actorRole &&
+            input.actorRole !== "OWNER" &&
+            input.actorRole !== "ADMIN"
+          ) {
+            throw new ForbiddenError(
+              "Hanya OWNER atau ADMIN yang dapat menyetujui penyesuaian selisih harga offline.",
+            );
+          }
+
+          if (priceDrift.changedItems.length === 0) {
+            throw new AppError(
+              "Tidak ditemukan perubahan harga katalog pada item transaksi. Penyesuaian selisih harga ditolak.",
+              400,
+              "UNVERIFIED_PRICE_DRIFT",
+            );
+          }
+
+          // Rekonstruksi total klien dari rincian harga item agar nominal offline tidak dapat dipalsukan menjadi 0
+          const clientPriceMap = new Map(
+            (input.offlineSync.clientItemPrices ?? []).map((c) => [
+              `${c.productId}:${c.productUnitId}`,
+              new Decimal(c.unitPrice).toDecimalPlaces(
+                2,
+                Decimal.ROUND_HALF_UP,
+              ),
+            ]),
+          );
+          let expectedClientSubtotal = new Decimal(0);
+          for (const item of preparedItems) {
+            const clientUnitPrice =
+              clientPriceMap.get(`${item.productId}:${item.productUnitId}`) ??
+              new Decimal(item.unitPriceSnapshot);
+            const rawLine = clientUnitPrice
+              .mul(new Decimal(item.qty))
+              .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+            const itemLine = Decimal.max(
+              new Decimal(0),
+              rawLine.minus(new Decimal(item.discountAmount)),
+            );
+            expectedClientSubtotal = expectedClientSubtotal.plus(itemLine);
+          }
+          const expectedClientGrand = Decimal.max(
+            new Decimal(0),
+            expectedClientSubtotal
+              .minus(totals.discountTotal)
+              .plus(totals.taxTotal),
+          ).toDecimalPlaces(2);
+          const clientGrandDec = new Decimal(priceDrift.clientGrandTotal);
+          if (expectedClientGrand.minus(clientGrandDec).abs().gt(1)) {
+            throw new AppError(
+              "Nominal struk offline tidak konsisten dengan rincian harga item.",
+              400,
+              "UNVERIFIED_PRICE_DRIFT",
+            );
+          }
+
+          if (driftDelta.lte(0)) {
+            throw new AppError(
+              "Harga server saat ini lebih rendah dari struk offline. Penyesuaian diskon otomatis hanya berlaku saat harga naik; silakan catat ulang atau rekonsiliasi manual.",
+              409,
+              "PRICE_DRIFT_NEGATIVE",
+            );
+          }
+
           effectiveDiscountTotal = effectiveDiscountTotal
             .plus(driftDelta)
             .toDecimalPlaces(2);
@@ -420,14 +633,10 @@ export const saleRepository = {
           appendNote(
             `[PRICE_DRIFT: Penyesuaian diskon selisih harga offline Rp ${fmtClient} vs Server Rp ${fmtServer}]`,
           );
-        } else if (paidTotal.lt(effectiveGrandTotal)) {
-          throw new OfflinePriceDriftError(
-            `Selisih harga offline terdeteksi: struk offline Rp ${fmtClient}, harga server saat ini Rp ${fmtServer}. Tinjau di Antrean Offline untuk menyesuaikan.`,
-            priceDrift,
-          );
         } else {
-          appendNote(
-            `[PRICE_DRIFT: Struk offline Rp ${fmtClient} vs Server Rp ${fmtServer}]`,
+          throw new OfflinePriceDriftError(
+            `Selisih harga offline terdeteksi: struk offline Rp ${fmtClient}, harga server saat ini Rp ${fmtServer}. Tinjau di Antrean Offline sebelum sinkronisasi.`,
+            priceDrift,
           );
         }
       }
@@ -438,6 +647,14 @@ export const saleRepository = {
           `Jumlah pembayaran kurang Rp ${Number(kurang).toLocaleString("id-ID")} dari total belanja.`,
           400,
           "INSUFFICIENT_PAYMENT",
+        );
+      }
+
+      if (nonCashPaidTotal.gt(effectiveGrandTotal)) {
+        throw new AppError(
+          "Total pembayaran non-tunai (QRIS/Transfer) tidak boleh melebihi total belanja.",
+          400,
+          "NON_CASH_OVERPAYMENT",
         );
       }
 
@@ -465,14 +682,15 @@ export const saleRepository = {
       // 7. Generate nomor struk unik: INV-{STORECODE}-{YYYYMMDD}-{DEVICECODE}-{0001}
       const dateSegment = getJakartaDateSegment(now);
       const receiptPrefix = `INV-${input.storeCode}-${dateSegment}-${input.deviceCode}-`;
-      const lastSale = await tx.sale.findFirst({
-        where: {
-          tenantId: input.tenantId,
-          receiptNumber: { startsWith: receiptPrefix },
-        },
-        orderBy: { receiptNumber: "desc" },
-        select: { receiptNumber: true },
-      });
+      const lastSales = await tx.$queryRaw<Array<{ receiptNumber: string }>>`
+        SELECT receiptNumber
+        FROM sales
+        WHERE tenantId = ${input.tenantId}
+          AND receiptNumber LIKE ${toSqlLikePrefix(receiptPrefix)} ESCAPE '!'
+        ORDER BY CHAR_LENGTH(receiptNumber) DESC, receiptNumber DESC
+        LIMIT 1
+      `;
+      const lastSale = lastSales[0] ?? null;
 
       let nextSeq = 1;
       if (lastSale) {
@@ -498,6 +716,7 @@ export const saleRepository = {
           {
             id: sb.id,
             qty: new Decimal(sb.qtyOnHand.toString()),
+            reserved: new Decimal(sb.reservedQty.toString()),
             version: sb.version,
             exists: true,
           },
@@ -518,16 +737,26 @@ export const saleRepository = {
         const state = balanceMap.get(item.productId) ?? {
           id: "",
           qty: new Decimal(0),
+          reserved: new Decimal(0),
           version: 0,
           exists: false,
         };
 
         const qtyBefore = state.qty;
         const qtyAfter = qtyBefore.minus(item.qtyBase).toDecimalPlaces(3);
+        const availableAfterReserved = qtyBefore
+          .minus(state.reserved)
+          .toDecimalPlaces(3);
 
-        if (input.stockPolicy === "STRICT_STOCK" && qtyAfter.isNegative()) {
+        if (
+          input.stockPolicy === "STRICT_STOCK" &&
+          availableAfterReserved.minus(item.qtyBase).isNegative()
+        ) {
+          const reservedHint = state.reserved.gt(0)
+            ? ` (ditahan pesanan online: ${state.reserved.toFixed(3)} ${item.baseUnit})`
+            : "";
           throw new AppError(
-            `Stok "${item.productNameSnapshot}" tidak mencukupi. Tersedia: ${qtyBefore.toFixed(3)} ${item.baseUnit}, dibutuhkan: ${item.qtyBase.toFixed(3)} ${item.baseUnit}.`,
+            `Stok "${item.productNameSnapshot}" tidak mencukupi. Tersedia bebas: ${Decimal.max(0, availableAfterReserved).toFixed(3)} ${item.baseUnit}${reservedHint}, dibutuhkan: ${item.qtyBase.toFixed(3)} ${item.baseUnit}.`,
             400,
             "INSUFFICIENT_STOCK",
           );
@@ -545,17 +774,47 @@ export const saleRepository = {
           qtyDeltaBase: item.qtyBase.negated().toFixed(3),
           qtyBeforeBase: qtyBefore.toFixed(3),
           qtyAfterBase: qtyAfter.toFixed(3),
-          unitCost: item.costPriceSnapshot,
+          unitCost: item.baseUnitCost,
           notes: `Penjualan ${receiptNumber} (${item.qty} ${item.unitNameSnapshot})`,
         });
       }
 
-      // 9. Kaitkan shift kasir aktif jika sedang terbuka, lalu simpan Sale, SaleItems, dan SalePayments
-      const activeShiftId = await shiftRepository.findOpenShiftIdInTx(tx, {
-        tenantId: input.tenantId,
-        storeId: input.storeId,
-        deviceId: input.deviceId,
-      });
+      // 9. Kaitkan shift kasir aktif (online) atau shift saat soldAt (offline), lalu simpan Sale
+      let activeShiftId: string | null = null;
+      let isLateOfflineSync = false;
+
+      if (input.offlineSync) {
+        const shiftAtSoldAt = await shiftRepository.findShiftAtTimeInTx(tx, {
+          tenantId: input.tenantId,
+          storeId: input.storeId,
+          deviceId: input.deviceId,
+          at: effectiveSoldAt,
+        });
+
+        if (shiftAtSoldAt && shiftAtSoldAt.status === "OPEN") {
+          const lockedShift = await shiftRepository.lockShiftRowInTx(tx, {
+            shiftId: shiftAtSoldAt.id,
+            tenantId: input.tenantId,
+            storeId: input.storeId,
+          });
+          if (lockedShift && lockedShift.status === "OPEN") {
+            activeShiftId = lockedShift.id;
+          }
+        }
+
+        if (!activeShiftId) {
+          isLateOfflineSync = true;
+          appendNote(
+            "[OFFLINE_LATE_SYNC: shift asal sudah ditutup atau tidak ditemukan, perlu rekonsiliasi manual]",
+          );
+        }
+      } else {
+        activeShiftId = await shiftRepository.findOpenShiftIdInTx(tx, {
+          tenantId: input.tenantId,
+          storeId: input.storeId,
+          deviceId: input.deviceId,
+        });
+      }
 
       const createdSale = await tx.sale.create({
         data: {
@@ -571,12 +830,13 @@ export const saleRepository = {
           subtotal: totals.subtotal.toFixed(2),
           discountTotal: effectiveDiscountTotal.toFixed(2),
           taxTotal: totals.taxTotal.toFixed(2),
+          deliveryFee: "0.00",
           grandTotal: effectiveGrandTotal.toFixed(2),
           paidTotal: paidTotal.toFixed(2),
           changeTotal: changeTotal.toFixed(2),
           hasStockShortage,
           notes: effectiveNotes,
-          soldAt: now,
+          soldAt: effectiveSoldAt,
           syncedAt: now,
           items: {
             create: preparedItems.map((item) => ({
@@ -603,7 +863,7 @@ export const saleRepository = {
               paymentMethod: payment.paymentMethod,
               amount: payment.amount.toFixed(2),
               referenceNo: payment.referenceNo,
-              paidAt: now,
+              paidAt: effectiveSoldAt,
             })),
           },
         },
@@ -674,7 +934,7 @@ export const saleRepository = {
           deviceId: input.deviceId,
           createdByUserId: input.cashierUserId,
           notes: m.notes,
-          occurredAt: now,
+          occurredAt: effectiveSoldAt,
         })),
       });
 
@@ -685,6 +945,14 @@ export const saleRepository = {
       });
 
       const saleDto = serializeSale(createdSale);
+      const itemDiscountTotal = preparedItems.reduce(
+        (acc, item) => acc.plus(new Decimal(item.discountAmount)),
+        new Decimal(0),
+      );
+      const needsReview =
+        hasStockShortage ||
+        Boolean(priceDrift?.hasPriceDrift) ||
+        isLateOfflineSync;
 
       // 14. Simpan SyncReceipt (idempotensi) & AuditLog
       await tx.syncReceipt.create({
@@ -695,10 +963,7 @@ export const saleRepository = {
           operationId: input.operationId,
           operationType: "SALE_CREATE",
           payloadHash,
-          status:
-            hasStockShortage || priceDrift?.hasPriceDrift
-              ? "NEEDS_REVIEW"
-              : "PROCESSED",
+          status: needsReview ? "NEEDS_REVIEW" : "PROCESSED",
           responseSnapshot: JSON.stringify(saleDto),
           processedAt: now,
         },
@@ -716,9 +981,21 @@ export const saleRepository = {
           metadata: JSON.stringify({
             receiptNumber,
             grandTotal: saleDto.grandTotal,
+            discountTotal: effectiveDiscountTotal.toFixed(2),
+            itemDiscountTotal: itemDiscountTotal.toFixed(2),
+            taxTotal: totals.taxTotal.toFixed(2),
             itemCount: saleDto.items.length,
             hasStockShortage,
             hasPriceDrift: Boolean(priceDrift?.hasPriceDrift),
+            isLateOfflineSync,
+            ...(input.supervisorApproval
+              ? {
+                  supervisorApprovedByUserId:
+                    input.supervisorApproval.approverUserId,
+                  supervisorApprovedByName:
+                    input.supervisorApproval.approverName,
+                }
+              : {}),
           }),
           ipAddress: input.ipAddress ?? null,
         },
@@ -745,7 +1022,7 @@ export const saleRepository = {
         });
       }
 
-      return { sale: saleDto, isDuplicate: false, priceDrift };
+      return { sale: saleDto, isDuplicate: false, priceDrift, needsReview };
         }),
       {
         exhaustedMessage:
@@ -761,6 +1038,7 @@ export const saleRepository = {
     actorUserId: string;
     deviceId: string | null;
     reason: string;
+    supervisorApproval?: SupervisorApprovalPayload | null;
     ipAddress?: string | null;
   }): Promise<SaleDTO> {
     return runWithTransactionRetry(() =>
@@ -774,6 +1052,12 @@ export const saleRepository = {
         include: {
           items: true,
           customer: true,
+          onlineOrder: {
+            select: { id: true, orderNumber: true, status: true },
+          },
+          shift: {
+            select: { id: true, status: true, shiftNumber: true },
+          },
           returns: {
             select: { id: true },
           },
@@ -786,6 +1070,21 @@ export const saleRepository = {
 
       if (existing.status === "VOIDED") {
         throw new ConflictError("Transaksi ini sudah dibatalkan sebelumnya.");
+      }
+
+      if (existing.shiftId) {
+        const lockedShift = await shiftRepository.lockShiftRowInTx(tx, {
+          shiftId: existing.shiftId,
+          tenantId: input.tenantId,
+          storeId: input.storeId,
+        });
+        if (lockedShift?.status === "CLOSED" || existing.shift?.status === "CLOSED") {
+          const num =
+            lockedShift?.shiftNumber ?? existing.shift?.shiftNumber ?? "-";
+          throw new ConflictError(
+            `Transaksi ini tercatat pada shift yang sudah ditutup (${num}). Gunakan menu Retur Barang agar pengembalian dana tercatat pada shift aktif.`,
+          );
+        }
       }
 
       if (existing.returns.length > 0) {
@@ -842,7 +1141,10 @@ export const saleRepository = {
             qtyDeltaBase: restoreQty.toFixed(3),
             qtyBeforeBase: qtyBefore.toFixed(3),
             qtyAfterBase: qtyAfter.toFixed(3),
-            unitCost: item.costPriceSnapshot.toFixed(2),
+            unitCost: computeBaseUnitCost(
+              item.costPriceSnapshot.toString(),
+              item.factorToBaseSnapshot.toString(),
+            ),
             referenceType: "SALE",
             referenceId: existing.id,
             deviceId: input.deviceId,
@@ -911,6 +1213,39 @@ export const saleRepository = {
         include: SALE_INCLUDE,
       });
 
+      if (existing.onlineOrderId) {
+        const linkedCancelReason = `Transaksi POS dibatalkan (VOID): ${input.reason.trim()}`;
+        await tx.onlineOrder.update({
+          where: { id: existing.onlineOrderId },
+          data: {
+            status: "CANCELLED",
+            cancelReason: linkedCancelReason,
+            cancelledAt: now,
+            handledByUserId: input.actorUserId,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            tenantId: input.tenantId,
+            storeId: input.storeId,
+            actorUserId: input.actorUserId,
+            deviceId: input.deviceId,
+            action: "ONLINE_ORDER_CANCELLED",
+            entityType: "ONLINE_ORDER",
+            entityId: existing.onlineOrderId,
+            metadata: JSON.stringify({
+              orderNumber: existing.onlineOrder?.orderNumber ?? null,
+              previousStatus: existing.onlineOrder?.status ?? null,
+              linkedSaleId: existing.id,
+              receiptNumber: existing.receiptNumber,
+              reason: linkedCancelReason,
+            }),
+            ipAddress: input.ipAddress ?? null,
+          },
+        });
+      }
+
       await tx.auditLog.create({
         data: {
           tenantId: input.tenantId,
@@ -923,6 +1258,14 @@ export const saleRepository = {
           metadata: JSON.stringify({
             receiptNumber: existing.receiptNumber,
             reason: input.reason,
+            ...(input.supervisorApproval
+              ? {
+                  supervisorApprovedByUserId:
+                    input.supervisorApproval.approverUserId,
+                  supervisorApprovedByName:
+                    input.supervisorApproval.approverName,
+                }
+              : {}),
           }),
           ipAddress: input.ipAddress ?? null,
         },
@@ -943,6 +1286,7 @@ export const saleRepository = {
     items: Array<{ saleItemId: string; qty: string }>;
     refundMethod: PaymentMethod;
     reason: string;
+    supervisorApproval?: SupervisorApprovalPayload | null;
     ipAddress?: string | null;
   }): Promise<{ sale: SaleDTO; saleReturn: SaleReturnDTO }> {
     return runWithTransactionRetry(() =>
@@ -973,6 +1317,35 @@ export const saleRepository = {
         );
       }
 
+      // Validasi kuantitas bilangan bulat untuk produk non-timbangan (isWeighable === false)
+      const saleProductIds = Array.from(
+        new Set(existing.items.map((item) => item.productId)),
+      );
+      const saleProducts = await tx.product.findMany({
+        where: {
+          tenantId: input.tenantId,
+          id: { in: saleProductIds },
+        },
+        select: { id: true, isWeighable: true },
+      });
+      const weighableMap = new Map(
+        saleProducts.map((p) => [p.id, p.isWeighable]),
+      );
+      const saleItemById = new Map(existing.items.map((i) => [i.id, i]));
+      for (const reqItem of input.items) {
+        const saleItem = saleItemById.get(reqItem.saleItemId);
+        if (!saleItem) continue;
+        const isWeighable = weighableMap.get(saleItem.productId) ?? false;
+        const reqQtyDec = new Decimal(reqItem.qty);
+        if (!isWeighable && !reqQtyDec.isInteger()) {
+          throw new AppError(
+            `Kuantitas retur untuk "${saleItem.productNameSnapshot}" harus berupa bilangan bulat (bukan barang timbangan).`,
+            400,
+            "NON_INTEGER_QTY",
+          );
+        }
+      }
+
       // Hitung jumlah yang sudah diretur sebelumnya per saleItemId
       const alreadyReturnedMap = new Map<string, Decimal>();
       let previousRefundTotal = new Decimal(0);
@@ -994,6 +1367,7 @@ export const saleRepository = {
         calcResult = calculatePartialReturn({
           saleSubtotal: existing.subtotal.toString(),
           saleGrandTotal: existing.grandTotal.toString(),
+          saleDeliveryFee: existing.deliveryFee.toString(),
           previousRefundTotal,
           saleItems: existing.items.map((item) => ({
             saleItemId: item.id,
@@ -1022,14 +1396,15 @@ export const saleRepository = {
       const now = nowUtc();
       const dateSegment = getJakartaDateSegment(now);
       const returnPrefix = `RET-${input.storeCode}-${dateSegment}-`;
-      const lastReturn = await tx.saleReturn.findFirst({
-        where: {
-          tenantId: input.tenantId,
-          returnNumber: { startsWith: returnPrefix },
-        },
-        orderBy: { returnNumber: "desc" },
-        select: { returnNumber: true },
-      });
+      const lastReturns = await tx.$queryRaw<Array<{ returnNumber: string }>>`
+        SELECT returnNumber
+        FROM sale_returns
+        WHERE tenantId = ${input.tenantId}
+          AND returnNumber LIKE ${toSqlLikePrefix(returnPrefix)} ESCAPE '!'
+        ORDER BY CHAR_LENGTH(returnNumber) DESC, returnNumber DESC
+        LIMIT 1
+      `;
+      const lastReturn = lastReturns[0] ?? null;
 
       let nextSeq = 1;
       if (lastReturn) {
@@ -1042,11 +1417,23 @@ export const saleRepository = {
       const returnNumber = `${returnPrefix}${String(nextSeq).padStart(4, "0")}`;
 
       // Kaitkan shift aktif agar pengembalian uang tunai (CASH) otomatis mengurangi ekspektasi laci
-      const activeShiftId = await shiftRepository.findOpenShiftIdInTx(tx, {
+      let activeShiftId = await shiftRepository.findOpenShiftIdInTx(tx, {
         tenantId: input.tenantId,
         storeId: input.storeId,
         deviceId: input.deviceId,
       });
+
+      // Fallback untuk retur tunai oleh Owner/Admin dari perangkat tak terikat: kaitkan ke shift asal struk bila masih OPEN
+      if (!activeShiftId && input.refundMethod === "CASH" && existing.shiftId) {
+        const originShift = await shiftRepository.lockShiftRowInTx(tx, {
+          shiftId: existing.shiftId,
+          tenantId: input.tenantId,
+          storeId: input.storeId,
+        });
+        if (originShift && originShift.status === "OPEN") {
+          activeShiftId = originShift.id;
+        }
+      }
 
       const createdReturn = await tx.saleReturn.create({
         data: {
@@ -1130,12 +1517,15 @@ export const saleRepository = {
             qtyDeltaBase: line.qtyBase.toFixed(3),
             qtyBeforeBase: qtyBefore.toFixed(3),
             qtyAfterBase: qtyAfter.toFixed(3),
-            unitCost: line.costPriceSnapshot.toFixed(2),
+            unitCost: computeBaseUnitCost(
+              line.costPriceSnapshot,
+              line.factorToBaseSnapshot,
+            ),
             referenceType: "SALE_RETURN",
             referenceId: createdReturn.id,
             deviceId: input.deviceId,
             createdByUserId: input.actorUserId,
-            notes: `RETUR ${returnNumber} (${existing.receiptNumber}): ${line.qty.toFixed(3)} ${line.unitNameSnapshot} — ${input.reason.trim()}`,
+            notes: `RETUR ${returnNumber} (${existing.receiptNumber}): ${line.qty.toFixed(3)} ${line.unitNameSnapshot} - ${input.reason.trim()}`,
             occurredAt: now,
           },
         });
@@ -1210,6 +1600,14 @@ export const saleRepository = {
             refundTotal: calcResult.refundTotal.toFixed(2),
             returnedLineCount: calcResult.items.length,
             reason: input.reason.trim(),
+            ...(input.supervisorApproval
+              ? {
+                  supervisorApprovedByUserId:
+                    input.supervisorApproval.approverUserId,
+                  supervisorApprovedByName:
+                    input.supervisorApproval.approverName,
+                }
+              : {}),
           }),
           ipAddress: input.ipAddress ?? null,
         },
@@ -1292,20 +1690,38 @@ export const saleRepository = {
   }): Promise<TodaySalesSummaryDTO> {
     const { start, end } = getJakartaDayRange(params.date);
 
-    const sales = await prisma.sale.findMany({
-      where: {
-        tenantId: params.tenantId,
-        storeId: params.storeId,
-        soldAt: {
-          gte: start,
-          lte: end,
+    const [sales, periodReturns] = await Promise.all([
+      prisma.sale.findMany({
+        where: {
+          tenantId: params.tenantId,
+          storeId: params.storeId,
+          soldAt: {
+            gte: start,
+            lte: end,
+          },
         },
-      },
-      include: {
-        payments: true,
-        returns: true,
-      },
-    });
+        include: {
+          payments: true,
+        },
+      }),
+      prisma.saleReturn.findMany({
+        where: {
+          tenantId: params.tenantId,
+          storeId: params.storeId,
+          returnedAt: {
+            gte: start,
+            lte: end,
+          },
+          sale: {
+            status: { not: "VOIDED" },
+          },
+        },
+        select: {
+          refundMethod: true,
+          refundTotal: true,
+        },
+      }),
+    ]);
 
     let completedTransactions = 0;
     let voidedTransactions = 0;
@@ -1321,22 +1737,13 @@ export const saleRepository = {
       }
 
       completedTransactions++;
-      let saleReturnedTotal = new Decimal(0);
-      for (const ret of sale.returns) {
-        const retAmt = new Decimal(ret.refundTotal.toString());
-        saleReturnedTotal = saleReturnedTotal.plus(retAmt);
-        if (ret.refundMethod === "CASH") {
-          cashReceived = cashReceived.minus(retAmt);
-        } else {
-          nonCashReceived = nonCashReceived.minus(retAmt);
-        }
-      }
-
-      const netSaleRevenue = Decimal.max(
+      const saleMerchandiseRevenue = Decimal.max(
         new Decimal(0),
-        new Decimal(sale.grandTotal.toString()).minus(saleReturnedTotal),
+        new Decimal(sale.grandTotal.toString()).minus(
+          new Decimal(sale.deliveryFee.toString()),
+        ),
       );
-      grossRevenue = grossRevenue.plus(netSaleRevenue);
+      grossRevenue = grossRevenue.plus(saleMerchandiseRevenue);
 
       if (sale.hasStockShortage) {
         shortageSalesCount++;
@@ -1357,6 +1764,16 @@ export const saleRepository = {
         ) {
           nonCashReceived = nonCashReceived.plus(amt);
         }
+      }
+    }
+
+    for (const ret of periodReturns) {
+      const retAmt = new Decimal(ret.refundTotal.toString());
+      grossRevenue = Decimal.max(new Decimal(0), grossRevenue.minus(retAmt));
+      if (ret.refundMethod === "CASH") {
+        cashReceived = cashReceived.minus(retAmt);
+      } else {
+        nonCashReceived = nonCashReceived.minus(retAmt);
       }
     }
 

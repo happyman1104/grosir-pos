@@ -1,3 +1,4 @@
+import { redactProductCostList } from "@/features/inventory/redact";
 import { OfflinePriceDriftError } from "@/features/sync/price-drift";
 import type {
   SyncPullQueryInput,
@@ -12,13 +13,18 @@ import type { SyncPushResponseDTO, SyncPushResultItemDTO } from "@/types/sync";
 
 export const syncService = {
   async pull(auth: VerifiedAuthContext, query: SyncPullQueryInput) {
-    return syncRepository.pullChanges({
+    const result = await syncRepository.pullChanges({
       tenantId: auth.tenant.id,
       storeId: auth.store.id,
       storeCode: auth.store.code,
       cursor: query.cursor,
       limit: query.limit,
     });
+
+    return {
+      ...result,
+      products: redactProductCostList(result.products, auth.role),
+    };
   },
 
   async push(
@@ -38,26 +44,38 @@ export const syncService = {
 
     for (const op of input.operations) {
       try {
-        const { sale, isDuplicate, priceDrift } = await saleService.createSale(
-          auth,
-          {
-            ...op.payload,
-            operationId: op.operationId,
-          },
-          ipAddress,
-          {
-            clientExpectedGrandTotal: op.clientExpectedGrandTotal ?? null,
-            clientItemPrices: op.clientItemPrices ?? null,
-            resolvePriceDrift: op.resolvePriceDrift ?? "NONE",
-          },
-        );
+        if (
+          op.resolvePriceDrift === "ADJUST_DISCOUNT" &&
+          auth.role !== "OWNER" &&
+          auth.role !== "ADMIN"
+        ) {
+          throw new ForbiddenError(
+            "Hanya OWNER atau ADMIN yang dapat menyetujui penyesuaian selisih harga offline.",
+          );
+        }
+
+        const { sale, isDuplicate, priceDrift, needsReview } =
+          await saleService.createSale(
+            auth,
+            {
+              ...op.payload,
+              operationId: op.operationId,
+            },
+            ipAddress,
+            {
+              clientCreatedAt: op.clientCreatedAt ?? null,
+              clientExpectedGrandTotal: op.clientExpectedGrandTotal ?? null,
+              clientItemPrices: op.clientItemPrices ?? null,
+              resolvePriceDrift: op.resolvePriceDrift ?? "NONE",
+            },
+          );
 
         acceptedCount++;
         results.push({
           operationId: op.operationId,
           status: isDuplicate
             ? "DUPLICATE"
-            : sale.hasStockShortage || priceDrift?.hasPriceDrift
+            : sale.hasStockShortage || priceDrift?.hasPriceDrift || needsReview
               ? "NEEDS_REVIEW"
               : "ACK",
           receiptNumber: sale.receiptNumber,

@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { handleApiError } from "@/lib/errors";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { authService } from "@/server/services/auth.service";
 
 export async function POST(request: NextRequest) {
   try {
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     await authService.logout(ipAddress);
 

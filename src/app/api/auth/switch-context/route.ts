@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { handleApiError } from "@/lib/errors";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { authService } from "@/server/services/auth.service";
 
 const switchContextSchema = z.object({
@@ -13,8 +14,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const parsed = switchContextSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const updatedContext = await authService.switchContext({
       tenantId: parsed.tenantId,

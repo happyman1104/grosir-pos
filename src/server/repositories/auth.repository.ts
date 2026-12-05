@@ -37,7 +37,14 @@ export const authRepository = {
   async updateUserPasswordHash(userId: string, passwordHash: string) {
     return prisma.appUser.update({
       where: { id: userId },
-      data: { passwordHash },
+      data: {
+        passwordHash,
+        tokenVersion: { increment: 1 },
+      },
+      select: {
+        id: true,
+        tokenVersion: true,
+      },
     });
   },
 

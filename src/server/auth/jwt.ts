@@ -21,6 +21,7 @@ export async function signSessionToken(
     storeId: payload.storeId,
     deviceId: payload.deviceId,
     role: payload.role,
+    tv: payload.tokenVersion ?? 1,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -42,6 +43,12 @@ export async function verifySessionToken(
     const deviceId =
       typeof payload.deviceId === "string" ? payload.deviceId : null;
     const role = typeof payload.role === "string" ? payload.role : null;
+    const tokenVersion =
+      typeof payload.tv === "number" &&
+      Number.isInteger(payload.tv) &&
+      payload.tv >= 1
+        ? payload.tv
+        : 1;
 
     if (
       !userId ||
@@ -59,6 +66,7 @@ export async function verifySessionToken(
       storeId,
       deviceId,
       role: role as TenantRole,
+      tokenVersion,
     };
   } catch {
     return null;

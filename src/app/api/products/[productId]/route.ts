@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { redactProductCost } from "@/features/inventory/redact";
 import { saveProductSchema } from "@/features/inventory/schemas";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { productService } from "@/server/services/product.service";
 
 export async function GET(
@@ -15,7 +17,7 @@ export async function GET(
 
     return NextResponse.json({
       success: true,
-      data: product,
+      data: redactProductCost(product, auth.role),
     });
   } catch (error) {
     return handleApiError(error);
@@ -35,8 +37,7 @@ export async function PUT(
     const body = await request.json();
     const parsed = saveProductSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const updated = await productService.updateProduct(
       auth,

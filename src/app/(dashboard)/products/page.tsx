@@ -2,7 +2,11 @@
 
 import {
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   ArrowLeftRight,
+  ClipboardCheck,
+  Download,
   Globe,
   History,
   ImagePlus,
@@ -14,20 +18,25 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
+  Upload,
 } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
 } from "react";
+import { ProductExcelImportModal } from "@/components/inventory/ProductExcelImportModal";
 import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import { calculateMovingAverageCost } from "@/features/inventory/costing";
+import { canViewCostPrice } from "@/features/inventory/redact";
 import type { VerifiedAuthContext } from "@/types/auth";
 import type {
   ProductCatalogItemDTO,
@@ -50,6 +59,7 @@ interface TierFormRow {
   maxQty: string;
   price: string;
   tierLabel: string;
+  storeSpecific: boolean;
 }
 
 function formatRupiah(value: string): string {
@@ -67,14 +77,24 @@ export default function ProductsPage() {
   const [auth, setAuth] = useState<VerifiedAuthContext | null>(null);
   const [products, setProducts] = useState<ProductCatalogItemDTO[]>([]);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<
+    "ACTIVE" | "ARCHIVED" | "ALL"
+  >("ACTIVE");
   const [quickFilter, setQuickFilter] = useState<
     "ALL" | "LOW_STOCK" | "WEIGHABLE"
   >("ALL");
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [exportingCatalog, setExportingCatalog] = useState(false);
+  const [togglingStatusId, setTogglingStatusId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+  const productsAbortRef = useRef<AbortController | null>(null);
 
   // State Modal Tambah / Edit Produk
   const [showProductModal, setShowProductModal] = useState(false);
@@ -131,64 +151,136 @@ export default function ProductsPage() {
   const [movements, setMovements] = useState<StockMovementDTO[]>([]);
   const [loadingLedger, setLoadingLedger] = useState(false);
 
-  const fetchAll = useCallback(
-    async (searchKeyword = "") => {
-      setLoading(true);
-      try {
-        const query = searchKeyword
-          ? `?search=${encodeURIComponent(searchKeyword)}`
-          : "";
-        const [meRes, prodRes] = await Promise.all([
-          fetch("/api/auth/me"),
-          fetch(`/api/products${query}`),
-        ]);
+  const statusFilterRef = useRef<"ACTIVE" | "ARCHIVED" | "ALL">(statusFilter);
+  statusFilterRef.current = statusFilter;
 
-        if (!meRes.ok) {
+  const fetchProducts = useCallback(
+    async (
+      searchKeyword = "",
+      targetStatus: "ACTIVE" | "ARCHIVED" | "ALL" = statusFilterRef.current,
+    ) => {
+      productsAbortRef.current?.abort();
+      const controller = new AbortController();
+      productsAbortRef.current = controller;
+
+      setLoadingProducts(true);
+      setLoadError(null);
+      try {
+        const qs = new URLSearchParams();
+        if (searchKeyword.trim()) {
+          qs.set("search", searchKeyword.trim());
+        }
+        if (targetStatus !== "ACTIVE") {
+          qs.set("includeInactive", "true");
+        }
+        const query = qs.toString() ? `?${qs.toString()}` : "";
+        const prodRes = await fetch(`/api/products${query}`, {
+          signal: controller.signal,
+        });
+
+        if (prodRes.status === 401 || prodRes.status === 403) {
           router.push("/login");
           return;
         }
 
-        const meJson = await meRes.json();
-        const prodJson = await prodRes.json();
+        const prodJson = await prodRes.json().catch(() => null);
+        if (!prodRes.ok || !prodJson?.success) {
+          setLoadError(
+            prodJson?.message ??
+              "Gagal memuat katalog produk dari server. Silakan coba lagi.",
+          );
+          return;
+        }
 
-        setAuth(meJson.data);
         setProducts(prodJson.data ?? []);
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") {
+          return;
+        }
+        setLoadError(
+          "Gagal terhubung ke server saat memuat katalog produk. Silakan coba lagi.",
+        );
       } finally {
-        setLoading(false);
+        if (productsAbortRef.current === controller) {
+          setLoadingProducts(false);
+        }
       }
     },
     [router],
   );
 
+  const loadInitial = useCallback(async () => {
+    setLoading(true);
+    setAuthError(null);
+    try {
+      const meRes = await fetch("/api/auth/me");
+      if (meRes.status === 401 || meRes.status === 403) {
+        router.push("/login");
+        return;
+      }
+
+      const meJson = await meRes.json().catch(() => null);
+      if (!meRes.ok || !meJson?.success) {
+        setAuthError(
+          meJson?.message ??
+            "Terjadi gangguan server saat memuat sesi pengguna. Silakan coba lagi.",
+        );
+        return;
+      }
+
+      setAuth(meJson.data);
+      await fetchProducts("");
+    } catch {
+      setAuthError(
+        "Gagal terhubung ke server. Periksa koneksi jaringan Anda lalu coba lagi.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [router, fetchProducts]);
+
   useEffect(() => {
-    fetchAll();
-  }, [fetchAll]);
+    loadInitial();
+    return () => {
+      productsAbortRef.current?.abort();
+    };
+  }, [loadInitial]);
+
+  const statusFilteredProducts = useMemo(() => {
+    if (statusFilter === "ACTIVE") {
+      return products.filter((p) => p.isActive);
+    }
+    if (statusFilter === "ARCHIVED") {
+      return products.filter((p) => !p.isActive);
+    }
+    return products;
+  }, [products, statusFilter]);
 
   const stats = useMemo(() => {
     let lowStock = 0;
     let weighable = 0;
-    for (const p of products) {
+    for (const p of statusFilteredProducts) {
       const qty = Number(p.stockBalance?.qtyOnHand ?? "0");
       if (qty <= Number(p.minStockAlert) || p.stockBalance?.hasShortage) {
         lowStock++;
       }
       if (p.isWeighable) weighable++;
     }
-    return { total: products.length, lowStock, weighable };
-  }, [products]);
+    return { total: statusFilteredProducts.length, lowStock, weighable };
+  }, [statusFilteredProducts]);
 
   const filteredProducts = useMemo(() => {
     if (quickFilter === "LOW_STOCK") {
-      return products.filter((p) => {
+      return statusFilteredProducts.filter((p) => {
         const qty = Number(p.stockBalance?.qtyOnHand ?? "0");
         return qty <= Number(p.minStockAlert) || p.stockBalance?.hasShortage;
       });
     }
     if (quickFilter === "WEIGHABLE") {
-      return products.filter((p) => p.isWeighable);
+      return statusFilteredProducts.filter((p) => p.isWeighable);
     }
-    return products;
-  }, [products, quickFilter]);
+    return statusFilteredProducts;
+  }, [statusFilteredProducts, quickFilter]);
 
   function openCreateModal() {
     setEditingProduct(null);
@@ -258,6 +350,7 @@ export default function ProductsPage() {
         maxQty: t.maxQty ? String(Number(t.maxQty)) : "",
         price: String(Number(t.price)),
         tierLabel: t.tierLabel ?? "",
+        storeSpecific: Boolean(t.storeId),
       })),
     );
 
@@ -299,6 +392,7 @@ export default function ProductsPage() {
         maxQty: "",
         price: "0",
         tierLabel: "Grosir",
+        storeSpecific: false,
       },
     ]);
   }
@@ -353,7 +447,9 @@ export default function ProductsPage() {
         costPrice,
         baseSellPrice,
         minStockAlert,
-        ...(editingProduct ? {} : { initialStockQty }),
+        ...(editingProduct
+          ? { expectedVersion: editingProduct.version }
+          : { initialStockQty }),
         units: units.map((u) => ({
           ...(u.id ? { id: u.id } : {}),
           unitName: u.unitName,
@@ -369,6 +465,7 @@ export default function ProductsPage() {
           maxQty: t.maxQty.trim() || null,
           price: t.price,
           tierLabel: t.tierLabel.trim() || null,
+          storeSpecific: t.storeSpecific,
         })),
       };
 
@@ -395,7 +492,7 @@ export default function ProductsPage() {
 
       setShowProductModal(false);
       setFeedback({ type: "success", text: json.message });
-      await fetchAll(search);
+      await fetchProducts(search);
     } catch {
       setProductModalError("Tidak dapat terhubung ke server.");
     } finally {
@@ -451,7 +548,7 @@ export default function ProductsPage() {
 
       setAdjustProduct(null);
       setFeedback({ type: "success", text: json.message });
-      await fetchAll(search);
+      await fetchProducts(search);
     } catch {
       setAdjustModalError("Tidak dapat terhubung ke server.");
     } finally {
@@ -508,7 +605,7 @@ export default function ProductsPage() {
 
       setTransferProduct(null);
       setFeedback({ type: "success", text: json.message });
-      await fetchAll(search);
+      await fetchProducts(search);
     } catch {
       setTransferModalError("Tidak dapat terhubung ke server.");
     } finally {
@@ -530,8 +627,118 @@ export default function ProductsPage() {
     }
   }
 
+  async function handleExportCatalogExcel() {
+    setFeedback(null);
+    setExportingCatalog(true);
+    try {
+      const includeInactive = statusFilter !== "ACTIVE" ? "true" : "false";
+      const res = await fetch(
+        `/api/products/export?mode=catalog&includeInactive=${includeInactive}`,
+      );
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        setFeedback({
+          type: "error",
+          text:
+            errJson?.message ?? "Gagal mengekspor katalog produk ke Excel.",
+        });
+        return;
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get("Content-Disposition") ?? "";
+      const filenameMatch = /filename="([^"]+)"/.exec(disposition);
+      const filename = filenameMatch?.[1] ?? "Katalog-Produk-GrosirPOS.xlsx";
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Gagal terhubung ke server saat mengekspor Excel.",
+      });
+    } finally {
+      setExportingCatalog(false);
+    }
+  }
+
+  async function handleToggleProductStatus(product: ProductCatalogItemDTO) {
+    const nextActive = !product.isActive;
+    setTogglingStatusId(product.id);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/products/${product.id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: nextActive }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setFeedback({
+          type: "error",
+          text:
+            json?.message ??
+            (nextActive
+              ? "Gagal mengaktifkan kembali produk."
+              : "Gagal mengarsipkan produk."),
+        });
+        return;
+      }
+      setFeedback({
+        type: "success",
+        text:
+          json.message ??
+          (nextActive
+            ? `Produk "${product.name}" diaktifkan kembali.`
+            : `Produk "${product.name}" berhasil diarsipkan.`),
+      });
+      await fetchProducts(search, statusFilter);
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Tidak dapat terhubung ke server.",
+      });
+    } finally {
+      setTogglingStatusId(null);
+    }
+  }
+
   if (loading && !auth) {
     return <PageSkeleton label="Memuat katalog produk dan persediaan..." />;
+  }
+
+  if (!auth && authError) {
+    return (
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto flex min-h-[70dvh] max-w-lg items-center justify-center px-4 py-12"
+      >
+        <div
+          role="alert"
+          className="w-full rounded-2xl border border-red-200 bg-white p-6 text-center shadow-2xs"
+        >
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-red-50 text-red-700">
+            <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h1 className="mt-3 text-base font-extrabold text-slate-900">
+            Gagal Memuat Halaman Produk
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-600">{authError}</p>
+          <button
+            type="button"
+            onClick={loadInitial}
+            className="mt-5 min-h-11 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white transition hover:bg-emerald-800"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      </main>
+    );
   }
 
   if (!auth) return null;
@@ -540,6 +747,7 @@ export default function ProductsPage() {
     auth.role === "OWNER" ||
     auth.role === "ADMIN" ||
     auth.role === "STOCK_KEEPER";
+  const showCostPrice = canViewCostPrice(auth.role);
   const otherStores = auth.availableStores.filter((s) => s.id !== auth.store.id);
   const canTransferStock = auth.canSwitchStore && otherStores.length > 0;
 
@@ -568,16 +776,49 @@ export default function ProductsPage() {
             </p>
           </div>
 
-          {canManageCatalog && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={openCreateModal}
-              className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-copper px-5 text-sm font-bold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] sm:min-h-12 sm:w-auto"
+              disabled={exportingCatalog}
+              onClick={() => void handleExportCatalogExcel()}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-canvas-border bg-white px-3.5 text-xs font-bold text-ink transition hover:bg-surface-muted disabled:opacity-50"
             >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Tambah Produk Baru</span>
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {exportingCatalog ? "Mengekspor..." : "Ekspor Excel"}
+              </span>
             </button>
-          )}
+
+            {canManageCatalog && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowImportModal(true)}
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-canvas-border bg-white px-3.5 text-xs font-bold text-ink transition hover:bg-surface-muted"
+                >
+                  <Upload className="h-4 w-4" aria-hidden="true" />
+                  <span>Impor Excel</span>
+                </button>
+
+                <Link
+                  href="/inventory/opname"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-pine bg-pine-tint px-3.5 text-xs font-extrabold text-pine transition hover:bg-emerald-100"
+                >
+                  <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+                  <span>Stock Opname</span>
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-copper px-5 text-sm font-bold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] sm:min-h-12 sm:w-auto"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Tambah Produk Baru</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         {/* Kartu Ringkasan Katalog (Panel Aktif Deep Pine) */}
@@ -703,73 +944,137 @@ export default function ProductsPage() {
           </div>
         )}
 
-        {/* Bar Pencarian */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            fetchAll(search);
-          }}
-          className="flex gap-2 sm:gap-3"
-        >
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
-            <label htmlFor="product-search-input" className="sr-only">
-              Cari produk berdasarkan nama, SKU, barcode, atau kategori
-            </label>
-            <input
-              id="product-search-input"
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama barang, SKU, barcode, atau kategori..."
-              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pr-3.5 pl-10 text-sm font-medium text-slate-900 placeholder:text-slate-500 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/20 sm:min-h-12"
-            />
-          </div>
-          <button
-            type="submit"
-            className="min-h-11 shrink-0 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800 transition hover:bg-slate-100 active:scale-[0.99] sm:min-h-12 sm:px-6"
+        {/* Bar Pencarian & Filter Status Aktif / Arsip */}
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void fetchProducts(search, statusFilter);
+            }}
+            className="flex flex-1 gap-2 sm:gap-3"
           >
-            Cari
-          </button>
-        </form>
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <label htmlFor="product-search-input" className="sr-only">
+                Cari produk berdasarkan nama, SKU, barcode, atau kategori
+              </label>
+              <input
+                id="product-search-input"
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari nama barang, SKU, barcode, atau kategori..."
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pr-3.5 pl-10 text-sm font-medium text-slate-900 placeholder:text-slate-500 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/20 sm:min-h-12"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loadingProducts}
+              className="min-h-11 shrink-0 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800 transition hover:bg-slate-100 active:scale-[0.99] disabled:opacity-60 sm:min-h-12 sm:px-6"
+            >
+              {loadingProducts ? "Memuat..." : "Cari"}
+            </button>
+          </form>
+
+          <div
+            role="group"
+            aria-label="Filter status arsip produk"
+            className="inline-flex shrink-0 rounded-xl border border-slate-300 bg-white p-1"
+          >
+            {(
+              [
+                { id: "ACTIVE", label: "Aktif" },
+                { id: "ARCHIVED", label: "Arsip" },
+                { id: "ALL", label: "Semua" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={statusFilter === opt.id}
+                onClick={() => {
+                  setStatusFilter(opt.id);
+                  void fetchProducts(search, opt.id);
+                }}
+                className={`min-h-9 rounded-lg px-3 text-xs font-bold transition ${
+                  statusFilter === opt.id
+                    ? "bg-pine text-white"
+                    : "text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {loadError && (
+          <div
+            role="alert"
+            className="flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0 text-red-700"
+                aria-hidden="true"
+              />
+              <div>
+                <div className="font-bold">Gagal Memuat Katalog Produk</div>
+                <p className="mt-0.5 text-xs text-red-800">{loadError}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchProducts(search)}
+              disabled={loadingProducts}
+              className="min-h-10 shrink-0 rounded-xl border border-red-300 bg-white px-4 text-xs font-bold text-red-800 transition hover:bg-red-100 disabled:opacity-50"
+            >
+              {loadingProducts ? "Memuat..." : "Coba Lagi"}
+            </button>
+          </div>
+        )}
 
         {/* Daftar Produk: Kartu Responsif (HP 1 kolom, Tablet 2 kolom) & Tabel Penuh (Desktop lg+) */}
         {filteredProducts.length === 0 ? (
-          <div className="rounded-2xl border border-canvas-border bg-white shadow-2xs">
-            <div className="flex flex-col items-center justify-center px-6 py-14 text-center sm:py-16">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-                <PackagePlus className="h-8 w-8" />
+          loadError ? null : (
+            <div className="rounded-2xl border border-canvas-border bg-white shadow-2xs">
+              <div className="flex flex-col items-center justify-center px-6 py-14 text-center sm:py-16">
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
+                  <PackagePlus className="h-8 w-8" />
+                </div>
+                <h3 className="mt-4 text-base font-bold text-slate-900">
+                  {products.length === 0
+                    ? "Belum Ada Produk Terdaftar"
+                    : "Tidak Ada Produk yang Cocok dengan Filter"}
+                </h3>
+                <p className="mt-1 max-w-md text-sm text-slate-600">
+                  {products.length === 0
+                    ? "Mulai tambahkan barang dagangan pertama Anda lengkap dengan satuan eceran, renceng, atau dus beserta harga grosirnya."
+                    : "Coba ubah kata kunci pencarian atau pilih filter Semua."}
+                </p>
+                {canManageCatalog && products.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={openCreateModal}
+                    className="mt-5 flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-800"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Tambah Produk Pertama</span>
+                  </button>
+                )}
               </div>
-              <h3 className="mt-4 text-base font-bold text-slate-900">
-                {products.length === 0
-                  ? "Belum Ada Produk Terdaftar"
-                  : "Tidak Ada Produk yang Cocok dengan Filter"}
-              </h3>
-              <p className="mt-1 max-w-md text-sm text-slate-600">
-                {products.length === 0
-                  ? "Mulai tambahkan barang dagangan pertama Anda lengkap dengan satuan eceran, renceng, atau dus beserta harga grosirnya."
-                  : "Coba ubah kata kunci pencarian atau pilih filter Semua."}
-              </p>
-              {canManageCatalog && products.length === 0 && (
-                <button
-                  type="button"
-                  onClick={openCreateModal}
-                  className="mt-5 flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-800"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Tambah Produk Pertama</span>
-                </button>
-              )}
             </div>
-          </div>
+          )
         ) : (
           <>
             {/* Mode HP & Tablet (< lg): Kartu Vertikal 1 Kolom di HP, 2 Kolom di Tablet (tanpa geser kanan-kiri) */}
             <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
               {filteredProducts.map((p) => {
                 const qtyOnHand = Number(p.stockBalance?.qtyOnHand ?? "0");
+                const reservedQty = Number(p.stockBalance?.reservedQty ?? "0");
+                const availableQty = Math.max(0, qtyOnHand - reservedQty);
                 const minAlert = Number(p.minStockAlert);
-                const isLowStock = qtyOnHand <= minAlert;
+                const isLowStock = availableQty <= minAlert;
                 const isShortage =
                   p.stockBalance?.hasShortage || qtyOnHand < 0;
 
@@ -779,32 +1084,62 @@ export default function ProductsPage() {
                     className="flex min-w-0 flex-col justify-between rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs"
                   >
                     <div className="space-y-3">
-                      {/* Baris Atas: Nama, Kategori, SKU & Badge Stok */}
+                      {/* Baris Atas: Thumbnail, Nama, Kategori, SKU & Badge Stok */}
                       <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <h2 className="text-sm font-extrabold leading-snug text-slate-900">
-                            {p.name}
-                          </h2>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-                            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
-                              {p.category}
-                            </span>
-                            <span className="font-mono text-[11px] font-bold text-slate-600">
-                              {p.sku}
-                            </span>
-                            {p.isWeighable && (
-                              <span className="inline-flex items-center gap-1 rounded-md bg-purple-50 px-2 py-0.5 text-[11px] font-bold text-purple-800">
-                                <Scale className="h-3 w-3" />
-                                Timbangan
+                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                          {p.imageUrl ? (
+                            <Image
+                              src={p.imageUrl}
+                              alt={p.name}
+                              width={44}
+                              height={44}
+                              unoptimized
+                              className="h-11 w-11 shrink-0 rounded-xl border border-canvas-border object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-canvas-border bg-surface-muted font-display text-sm font-extrabold text-pine">
+                              {p.name.slice(0, 2).toUpperCase()}
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <h2 className="text-sm font-extrabold leading-snug text-slate-900">
+                              {p.name}
+                            </h2>
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+                                {p.category}
                               </span>
-                            )}
-                          </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
-                            <span>Modal: {formatRupiah(p.costPrice)}</span>
-                            {p.barcode && (
-                              <span className="truncate font-mono">
-                                BC: {p.barcode}
+                              <span className="font-mono text-[11px] font-bold text-slate-600">
+                                {p.sku}
                               </span>
+                              {p.isWeighable && (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-purple-50 px-2 py-0.5 text-[11px] font-bold text-purple-800">
+                                  <Scale className="h-3 w-3" />
+                                  Timbangan
+                                </span>
+                              )}
+                              {!p.isOnlineVisible && (
+                                <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                                  Kasir saja
+                                </span>
+                              )}
+                              {!p.isActive && (
+                                <span className="rounded-md bg-slate-200 px-2 py-0.5 text-[11px] font-extrabold text-slate-700">
+                                  ARSIP
+                                </span>
+                              )}
+                            </div>
+                            {(showCostPrice || p.barcode) && (
+                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+                                {showCostPrice && (
+                                  <span>Modal: {formatRupiah(p.costPrice)}</span>
+                                )}
+                                {p.barcode && (
+                                  <span className="truncate font-mono">
+                                    BC: {p.barcode}
+                                  </span>
+                                )}
+                              </div>
                             )}
                           </div>
                         </div>
@@ -821,6 +1156,11 @@ export default function ProductsPage() {
                           >
                             {qtyOnHand} {p.baseUnit}
                           </div>
+                          {reservedQty > 0 && (
+                            <div className="mt-1 text-[10px] font-bold text-blue-800">
+                              Dipesan: {reservedQty} | Bebas: {availableQty}
+                            </div>
+                          )}
                           {isShortage && (
                             <div className="mt-1 text-[10px] font-extrabold text-red-700">
                               SHORTAGE
@@ -936,6 +1276,39 @@ export default function ProductsPage() {
                           <span>Transfer</span>
                         </button>
                       )}
+
+                      {canManageCatalog && (
+                        <button
+                          type="button"
+                          disabled={togglingStatusId === p.id}
+                          onClick={() => void handleToggleProductStatus(p)}
+                          className={`col-span-2 flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition disabled:opacity-50 ${
+                            p.isActive
+                              ? "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                              : "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                          }`}
+                        >
+                          {p.isActive ? (
+                            <>
+                              <Archive className="h-3.5 w-3.5" />
+                              <span>
+                                {togglingStatusId === p.id
+                                  ? "Mengarsipkan..."
+                                  : "Arsipkan Produk"}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <ArchiveRestore className="h-3.5 w-3.5" />
+                              <span>
+                                {togglingStatusId === p.id
+                                  ? "Mengaktifkan..."
+                                  : "Aktifkan Kembali"}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   </article>
                 );
@@ -958,8 +1331,12 @@ export default function ProductsPage() {
                 <tbody className="divide-y divide-slate-200">
                   {filteredProducts.map((p) => {
                     const qtyOnHand = Number(p.stockBalance?.qtyOnHand ?? "0");
+                    const reservedQty = Number(
+                      p.stockBalance?.reservedQty ?? "0",
+                    );
+                    const availableQty = Math.max(0, qtyOnHand - reservedQty);
                     const minAlert = Number(p.minStockAlert);
-                    const isLowStock = qtyOnHand <= minAlert;
+                    const isLowStock = availableQty <= minAlert;
                     const isShortage =
                       p.stockBalance?.hasShortage || qtyOnHand < 0;
 
@@ -1004,10 +1381,17 @@ export default function ProductsPage() {
                                 <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
                                   {p.category}
                                 </span>
-                                <span>Modal: {formatRupiah(p.costPrice)}</span>
+                                {showCostPrice && (
+                                  <span>Modal: {formatRupiah(p.costPrice)}</span>
+                                )}
                                 {!p.isOnlineVisible && (
                                   <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
                                     Kasir saja
+                                  </span>
+                                )}
+                                {!p.isActive && (
+                                  <span className="rounded-md bg-slate-200 px-2 py-0.5 text-[11px] font-extrabold text-slate-700">
+                                    ARSIP
                                   </span>
                                 )}
                               </div>
@@ -1071,6 +1455,11 @@ export default function ProductsPage() {
                           >
                             {qtyOnHand} {p.baseUnit}
                           </div>
+                          {reservedQty > 0 && (
+                            <div className="mt-1 text-[10px] font-bold text-blue-800">
+                              Dipesan: {reservedQty} | Bebas: {availableQty}
+                            </div>
+                          )}
                           {isShortage && (
                             <span className="mt-1 inline-block rounded-md bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-800">
                               STOCK SHORTAGE
@@ -1118,14 +1507,45 @@ export default function ProductsPage() {
                             </button>
 
                             {canManageCatalog && (
-                              <button
-                                type="button"
-                                onClick={() => openEditModal(p)}
-                                className="flex min-h-10 items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 transition hover:bg-slate-100"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                                <span>Edit</span>
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(p)}
+                                  className="flex min-h-10 items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 transition hover:bg-slate-100"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={togglingStatusId === p.id}
+                                  onClick={() =>
+                                    void handleToggleProductStatus(p)
+                                  }
+                                  title={
+                                    p.isActive
+                                      ? "Arsipkan produk"
+                                      : "Aktifkan kembali produk"
+                                  }
+                                  className={`flex min-h-10 items-center gap-1 rounded-xl border px-3 text-xs font-bold transition disabled:opacity-50 ${
+                                    p.isActive
+                                      ? "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                                      : "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                                  }`}
+                                >
+                                  {p.isActive ? (
+                                    <>
+                                      <Archive className="h-3.5 w-3.5" />
+                                      <span>Arsip</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ArchiveRestore className="h-3.5 w-3.5" />
+                                      <span>Aktifkan</span>
+                                    </>
+                                  )}
+                                </button>
+                              </>
                             )}
                           </div>
                         </td>
@@ -1621,107 +2041,155 @@ export default function ProductsPage() {
                     {priceTiers.map((t, idx) => (
                       <div
                         key={idx}
-                        className="grid grid-cols-2 items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-12 sm:p-2.5"
+                        className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 sm:p-2.5"
                       >
-                        <div className="sm:col-span-3">
-                          <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
-                            Satuan
-                          </span>
-                          <select
-                            value={t.unitName}
-                            onChange={(e) =>
-                              setPriceTiers((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx
-                                    ? { ...row, unitName: e.target.value }
-                                    : row,
-                                ),
-                              )
-                            }
-                            className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900"
-                          >
-                            {units.map((u, uIdx) => (
-                              <option key={uIdx} value={u.unitName}>
-                                Satuan: {u.unitName}
-                              </option>
-                            ))}
-                          </select>
+                        <div className="grid grid-cols-2 items-center gap-2 sm:grid-cols-12">
+                          <div className="sm:col-span-3">
+                            <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
+                              Satuan
+                            </span>
+                            <select
+                              value={t.unitName}
+                              onChange={(e) =>
+                                setPriceTiers((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx
+                                      ? { ...row, unitName: e.target.value }
+                                      : row,
+                                  ),
+                                )
+                              }
+                              className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900"
+                            >
+                              {units.map((u, uIdx) => (
+                                <option key={uIdx} value={u.unitName}>
+                                  Satuan: {u.unitName}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
+                              Min Qty
+                            </span>
+                            <input
+                              type="number"
+                              step="0.001"
+                              min="0.001"
+                              required
+                              value={t.minQty}
+                              onChange={(e) =>
+                                setPriceTiers((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx
+                                      ? { ...row, minQty: e.target.value }
+                                      : row,
+                                  ),
+                                )
+                              }
+                              placeholder="Min Qty"
+                              className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 placeholder:text-slate-500"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
+                              Max Qty (Opsional)
+                            </span>
+                            <input
+                              type="number"
+                              step="0.001"
+                              min="0.001"
+                              value={t.maxQty}
+                              onChange={(e) =>
+                                setPriceTiers((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx
+                                      ? { ...row, maxQty: e.target.value }
+                                      : row,
+                                  ),
+                                )
+                              }
+                              placeholder="Max (opsional)"
+                              className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 placeholder:text-slate-500"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-3">
+                            <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
+                              Harga Grosir (Rp)
+                            </span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              required
+                              value={t.price}
+                              onChange={(e) =>
+                                setPriceTiers((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx
+                                      ? { ...row, price: e.target.value }
+                                      : row,
+                                  ),
+                                )
+                              }
+                              placeholder="Harga Grosir"
+                              className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900 placeholder:text-slate-500"
+                            />
+                          </div>
+
+                          <div className="col-span-2 sm:col-span-2">
+                            <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
+                              Label Tier
+                            </span>
+                            <input
+                              type="text"
+                              value={t.tierLabel}
+                              onChange={(e) =>
+                                setPriceTiers((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx
+                                      ? { ...row, tierLabel: e.target.value }
+                                      : row,
+                                  ),
+                                )
+                              }
+                              placeholder="Label"
+                              className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-500"
+                            />
+                          </div>
                         </div>
 
-                        <div className="sm:col-span-2">
-                          <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
-                            Min Qty
-                          </span>
-                          <input
-                            type="number"
-                            step="0.001"
-                            min="0.001"
-                            required
-                            value={t.minQty}
-                            onChange={(e) =>
-                              setPriceTiers((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx
-                                    ? { ...row, minQty: e.target.value }
-                                    : row,
-                                ),
-                              )
-                            }
-                            placeholder="Min Qty"
-                            className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 placeholder:text-slate-500"
-                          />
-                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={t.storeSpecific}
+                              onChange={(e) =>
+                                setPriceTiers((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx
+                                      ? {
+                                          ...row,
+                                          storeSpecific: e.target.checked,
+                                        }
+                                      : row,
+                                  ),
+                                )
+                              }
+                              className="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-700"
+                            />
+                            <span>
+                              Khusus cabang ini ([{auth.store.code}])
+                            </span>
+                          </label>
 
-                        <div className="sm:col-span-3">
-                          <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
-                            Harga Grosir (Rp)
-                          </span>
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            required
-                            value={t.price}
-                            onChange={(e) =>
-                              setPriceTiers((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx
-                                    ? { ...row, price: e.target.value }
-                                    : row,
-                                ),
-                              )
-                            }
-                            placeholder="Harga Grosir"
-                            className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900 placeholder:text-slate-500"
-                          />
-                        </div>
-
-                        <div className="sm:col-span-3">
-                          <span className="mb-1 block text-[11px] font-bold text-slate-600 sm:hidden">
-                            Label Tier
-                          </span>
-                          <input
-                            type="text"
-                            value={t.tierLabel}
-                            onChange={(e) =>
-                              setPriceTiers((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx
-                                    ? { ...row, tierLabel: e.target.value }
-                                    : row,
-                                ),
-                              )
-                            }
-                            placeholder="Label (Partai 5 Dus)"
-                            className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-500"
-                          />
-                        </div>
-
-                        <div className="col-span-2 text-right sm:col-span-1">
                           <button
                             type="button"
                             onClick={() => removeTierRow(idx)}
-                            className="min-h-10 rounded-lg px-2.5 text-xs font-bold text-red-700 hover:bg-red-50"
+                            className="min-h-9 rounded-lg px-2.5 text-xs font-bold text-red-700 hover:bg-red-50"
                           >
                             Hapus
                           </button>
@@ -1772,11 +2240,28 @@ export default function ProductsPage() {
               Mutasi Stok: {adjustProduct.name}
             </h2>
             <p className="mt-1 text-xs text-slate-600">
-              Stok saat ini di {auth.store.name}:{" "}
+              Stok fisik di {auth.store.name}:{" "}
               <strong>
                 {Number(adjustProduct.stockBalance?.qtyOnHand ?? "0")}{" "}
                 {adjustProduct.baseUnit}
               </strong>
+              {Number(adjustProduct.stockBalance?.reservedQty ?? "0") > 0 && (
+                <span className="ml-1.5 text-blue-800">
+                  (Dipesan online:{" "}
+                  <strong>
+                    {Number(adjustProduct.stockBalance?.reservedQty ?? "0")}
+                  </strong>
+                  , Bebas:{" "}
+                  <strong>
+                    {Math.max(
+                      0,
+                      Number(adjustProduct.stockBalance?.qtyOnHand ?? "0") -
+                        Number(adjustProduct.stockBalance?.reservedQty ?? "0"),
+                    )}
+                  </strong>
+                  )
+                </span>
+              )}
             </p>
 
             <form onSubmit={handleSaveAdjustment} className="mt-4 space-y-4">
@@ -1851,63 +2336,75 @@ export default function ProductsPage() {
                 </div>
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
-                  Harga Modal per {adjustProduct.baseUnit} (Opsional)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={adjustCost}
-                  onChange={(e) => setAdjustCost(e.target.value)}
-                  className={inputClass}
-                />
-                {adjustType === "PURCHASE_IN" && (
-                  <div className="mt-2 space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
-                    <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-emerald-900">
-                      <input
-                        type="checkbox"
-                        checked={adjustUpdateCost}
-                        onChange={(e) => setAdjustUpdateCost(e.target.checked)}
-                        className="h-4 w-4 rounded border-emerald-400 text-emerald-700"
-                      />
-                      <span>
-                        Perbarui HPP produk otomatis (Moving Average)
-                      </span>
-                    </label>
-                    {adjustUpdateCost &&
-                      adjustCost !== "" &&
-                      !Number.isNaN(Number(adjustCost)) &&
-                      Number(adjustCost) >= 0 &&
-                      !Number.isNaN(Number(adjustQty)) &&
-                      Number(adjustQty) > 0 && (
-                        <div className="text-[11px] text-emerald-900">
-                          Estimasi HPP baru:{" "}
-                          <strong>
-                            {formatRupiah(
-                              calculateMovingAverageCost({
-                                currentTotalQtyBase:
-                                  adjustProduct.stockBalance?.qtyOnHand ?? "0",
-                                currentCostPrice: adjustProduct.costPrice,
-                                incomingQtyBase:
-                                  Number(adjustQty) *
-                                  Number(
-                                    adjustProduct.units.find(
-                                      (u) => u.id === adjustUnitId,
-                                    )?.factorToBase ?? "1",
-                                  ),
-                                incomingUnitCostBase: adjustCost,
-                              }).toFixed(2),
-                            )}
-                            /{adjustProduct.baseUnit}
-                          </strong>{" "}
-                          (sebelumnya {formatRupiah(adjustProduct.costPrice)})
-                        </div>
-                      )}
-                  </div>
-                )}
-              </div>
+              {showCostPrice && (
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
+                    Harga Modal per {adjustProduct.baseUnit} (Opsional)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={adjustCost}
+                    onChange={(e) => setAdjustCost(e.target.value)}
+                    className={inputClass}
+                  />
+                  {adjustType === "PURCHASE_IN" && (
+                    <div className="mt-2 space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+                      <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-emerald-900">
+                        <input
+                          type="checkbox"
+                          checked={adjustUpdateCost}
+                          onChange={(e) =>
+                            setAdjustUpdateCost(e.target.checked)
+                          }
+                          className="h-4 w-4 rounded border-emerald-400 text-emerald-700"
+                        />
+                        <span>
+                          Perbarui HPP produk otomatis (Moving Average)
+                        </span>
+                      </label>
+                      {adjustUpdateCost &&
+                        adjustCost !== "" &&
+                        !Number.isNaN(Number(adjustCost)) &&
+                        Number(adjustCost) >= 0 &&
+                        !Number.isNaN(Number(adjustQty)) &&
+                        Number(adjustQty) > 0 && (
+                          <div className="space-y-1 text-[11px] text-emerald-900">
+                            <div>
+                              Estimasi HPP baru:{" "}
+                              <strong>
+                                {formatRupiah(
+                                  calculateMovingAverageCost({
+                                    currentTotalQtyBase:
+                                      adjustProduct.stockBalance?.qtyOnHand ??
+                                      "0",
+                                    currentCostPrice: adjustProduct.costPrice,
+                                    incomingQtyBase:
+                                      Number(adjustQty) *
+                                      Number(
+                                        adjustProduct.units.find(
+                                          (u) => u.id === adjustUnitId,
+                                        )?.factorToBase ?? "1",
+                                      ),
+                                    incomingUnitCostBase: adjustCost,
+                                  }).toFixed(2),
+                                )}
+                                /{adjustProduct.baseUnit}
+                              </strong>{" "}
+                              (sebelumnya {formatRupiah(adjustProduct.costPrice)})
+                            </div>
+                            <p className="text-[11px] leading-snug text-emerald-800/90">
+                              Catatan: jika toko memiliki lebih dari satu cabang,
+                              server menghitung HPP Moving Average dengan bobot
+                              total stok positif di seluruh cabang.
+                            </p>
+                          </div>
+                        )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div>
                 <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
@@ -2144,11 +2641,34 @@ export default function ProductsPage() {
                   <strong>
                     [{auth.store.code}] {auth.store.name}
                   </strong>{" "}
-                  (Stok:{" "}
+                  (Fisik:{" "}
                   <strong>
                     {Number(transferProduct.stockBalance?.qtyOnHand ?? "0")}{" "}
                     {transferProduct.baseUnit}
                   </strong>
+                  {Number(transferProduct.stockBalance?.reservedQty ?? "0") >
+                    0 && (
+                    <>
+                      , Dipesan online:{" "}
+                      <strong>
+                        {Number(
+                          transferProduct.stockBalance?.reservedQty ?? "0",
+                        )}
+                      </strong>
+                      , Bebas:{" "}
+                      <strong className="text-blue-800">
+                        {Math.max(
+                          0,
+                          Number(
+                            transferProduct.stockBalance?.qtyOnHand ?? "0",
+                          ) -
+                            Number(
+                              transferProduct.stockBalance?.reservedQty ?? "0",
+                            ),
+                        )}
+                      </strong>
+                    </>
+                  )}
                   )
                 </p>
               </div>
@@ -2268,6 +2788,17 @@ export default function ProductsPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {showImportModal && (
+        <ProductExcelImportModal
+          onClose={() => setShowImportModal(false)}
+          onImported={(msg) => {
+            setShowImportModal(false);
+            setFeedback({ type: "success", text: msg });
+            void fetchProducts(search, statusFilter);
+          }}
+        />
       )}
     </WorkspaceShell>
   );

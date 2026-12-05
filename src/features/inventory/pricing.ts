@@ -39,7 +39,7 @@ export function resolveEffectiveUnitPrice(params: {
     if (tier.productUnitId && tier.productUnitId !== params.unit.id) {
       return false;
     }
-    if (tier.storeId && params.storeId && tier.storeId !== params.storeId) {
+    if (tier.storeId && tier.storeId !== params.storeId) {
       return false;
     }
 

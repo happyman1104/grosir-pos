@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createRateLimiter, extractClientIp } from "@/server/auth/rate-limit";
+import {
+  createRateLimiter,
+  extractClientIp,
+  loginEmailLimiter,
+} from "@/server/auth/rate-limit";
 
 describe("Auth Sliding-Window Rate Limiter", () => {
   it("allows requests up to maxAttempts and blocks subsequent ones until window expires", () => {
@@ -48,9 +52,60 @@ describe("Auth Sliding-Window Rate Limiter", () => {
     const h1 = new Headers({ "x-forwarded-for": "203.0.113.10, 10.0.0.1" });
     expect(extractClientIp(h1)).toBe("203.0.113.10");
 
+    const hSpoofed = new Headers({
+      "x-forwarded-for": "1.2.3.4, 203.0.113.10, 10.0.0.1",
+    });
+    expect(extractClientIp(hSpoofed)).toBe("203.0.113.10");
+
     const h2 = new Headers({ "x-real-ip": "198.51.100.5" });
     expect(extractClientIp(h2)).toBe("198.51.100.5");
 
     expect(extractClientIp(new Headers())).toBe("unknown");
+  });
+
+  it("ignores cf-connecting-ip unless TRUSTED_PROXY=cloudflare and rejects invalid/oversized IPs", () => {
+    const prevTrusted = process.env.TRUSTED_PROXY;
+    try {
+      delete process.env.TRUSTED_PROXY;
+      const cfSpoof = new Headers({
+        "cf-connecting-ip": "198.51.100.77",
+        "x-forwarded-for": "203.0.113.10",
+      });
+      expect(extractClientIp(cfSpoof)).toBe("203.0.113.10");
+
+      process.env.TRUSTED_PROXY = "cloudflare";
+      expect(extractClientIp(cfSpoof)).toBe("198.51.100.77");
+
+      expect(
+        extractClientIp(
+          new Headers({
+            "x-real-ip": "not-an-ip",
+            "x-forwarded-for": "1".repeat(60),
+          }),
+        ),
+      ).toBe("unknown");
+    } finally {
+      if (prevTrusted === undefined) {
+        delete process.env.TRUSTED_PROXY;
+      } else {
+        process.env.TRUSTED_PROXY = prevTrusted;
+      }
+    }
+  });
+
+  it("blocks repeated cross-IP login failures per email via loginEmailLimiter", () => {
+    const testEmail = "test-brute-force@example.com";
+    loginEmailLimiter.reset(testEmail);
+    try {
+      const t0 = 1_700_000_000_000;
+      for (let i = 0; i < 12; i++) {
+        expect(loginEmailLimiter.consume(testEmail, t0 + i * 100).allowed).toBe(
+          true,
+        );
+      }
+      expect(loginEmailLimiter.check(testEmail, t0 + 5000).allowed).toBe(false);
+    } finally {
+      loginEmailLimiter.reset(testEmail);
+    }
   });
 });

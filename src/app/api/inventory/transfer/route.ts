@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { transferStockSchema } from "@/features/inventory/schemas";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { inventoryService } from "@/server/services/inventory.service";
 
 export async function POST(request: NextRequest) {
@@ -13,8 +14,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const parsed = transferStockSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const result = await inventoryService.transferStock(
       auth,

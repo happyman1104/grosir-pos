@@ -1,4 +1,4 @@
-import type { StockMovementType } from "./enums";
+import type { StockMovementType, StockOpnameStatus } from "./enums";
 
 export interface ProductUnitDTO {
   id: string;
@@ -76,4 +76,69 @@ export interface StockMovementDTO {
   deviceCode: string | null;
   occurredAt: string;
   occurredAtJakarta: string;
+}
+
+export interface StockOpnameItemDTO {
+  id: string;
+  productId: string;
+  productSku: string;
+  productName: string;
+  productCategory: string;
+  baseUnit: string;
+  isWeighable: boolean;
+  systemQtyBase: string;
+  countedQtyBase: string;
+  varianceQtyBase: string;
+  unitCostSnapshot: string;
+  varianceValue: string;
+  notes: string | null;
+}
+
+export interface StockOpnameDTO {
+  id: string;
+  storeId: string;
+  storeCode: string;
+  storeName: string;
+  opnameNumber: string;
+  status: StockOpnameStatus;
+  notes: string | null;
+  createdByUserId: string;
+  createdByName: string;
+  completedByUserId: string | null;
+  completedByName: string | null;
+  completedAt: string | null;
+  completedAtJakarta: string | null;
+  createdAt: string;
+  createdAtJakarta: string;
+  updatedAt: string;
+  itemCount: number;
+  changedItemCount: number;
+  totalPositiveVarianceQty: string;
+  totalNegativeVarianceQty: string;
+  totalVarianceValue: string;
+  items: StockOpnameItemDTO[];
+}
+
+export interface ProductExcelImportRowResult {
+  rowNumber: number;
+  action: "CREATE" | "UPDATE" | "ERROR";
+  sku: string;
+  name: string;
+  category: string;
+  baseUnit: string;
+  costPrice: string;
+  baseSellPrice: string;
+  initialStockQty: string;
+  errors: string[];
+}
+
+export interface ProductExcelImportSummaryDTO {
+  mode: "preview" | "commit";
+  totalRows: number;
+  createCount: number;
+  updateCount: number;
+  errorCount: number;
+  createdCount?: number;
+  updatedCount?: number;
+  rows: ProductExcelImportRowResult[];
 }

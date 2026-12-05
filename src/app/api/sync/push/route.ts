@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { syncPushBodySchema } from "@/features/sync/schemas";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { syncService } from "@/server/services/sync.service";
 
 export async function POST(request: NextRequest) {
@@ -14,8 +15,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const parsed = syncPushBodySchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const result = await syncService.push(auth, parsed, ipAddress);
 

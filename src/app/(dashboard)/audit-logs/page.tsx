@@ -16,7 +16,13 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import type { AuditLogItemDTO, AuditLogListDTO } from "@/types/audit";
@@ -87,6 +93,19 @@ export default function AuditLogsPage() {
 
   // Detail Modal
   const [selectedLog, setSelectedLog] = useState<AuditLogItemDTO | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!selectedLog) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setSelectedLog(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedLog]);
 
   const loadLogs = useCallback(
     async (opts: {
@@ -98,22 +117,13 @@ export default function AuditLogsPage() {
       search: string;
       page: number;
     }) => {
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       setLoading(true);
       setError(null);
       try {
-        const meRes = await fetch("/api/auth/me");
-        if (!meRes.ok) {
-          router.push("/login");
-          return;
-        }
-        const meJson = await meRes.json();
-        const verifiedAuth = meJson.data as VerifiedAuthContext;
-        setAuth(verifiedAuth);
-
-        if (verifiedAuth.role !== "OWNER" && verifiedAuth.role !== "ADMIN") {
-          return;
-        }
-
         const qs = new URLSearchParams();
         if (opts.startDate) qs.set("startDate", opts.startDate);
         if (opts.endDate) qs.set("endDate", opts.endDate);
@@ -124,7 +134,15 @@ export default function AuditLogsPage() {
         qs.set("page", String(opts.page));
         qs.set("pageSize", "30");
 
-        const res = await fetch(`/api/audit-logs?${qs.toString()}`);
+        const res = await fetch(`/api/audit-logs?${qs.toString()}`, {
+          signal: controller.signal,
+        });
+        if (res.status === 401 || res.status === 403) {
+          if (res.status === 401) {
+            router.push("/login?reason=expired");
+            return;
+          }
+        }
         const json = await res.json();
         if (!res.ok || !json.success) {
           setError(
@@ -136,26 +154,68 @@ export default function AuditLogsPage() {
         }
 
         setData(json.data);
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
         setError("Gagal terhubung ke server.");
       } finally {
-        setLoading(false);
+        if (abortControllerRef.current === controller) {
+          setLoading(false);
+        }
       }
     },
     [router],
   );
 
+  const bootstrapAuthAndLogs = useCallback(async () => {
+    setLoading(true);
+    setAuthError(null);
+    try {
+      const meRes = await fetch("/api/auth/me");
+      if (meRes.status === 401 || meRes.status === 403) {
+        router.push("/login?reason=expired");
+        return;
+      }
+      if (!meRes.ok) {
+        setAuthError(
+          `Server sedang mengalami gangguan (HTTP ${meRes.status}). Silakan coba muat ulang.`,
+        );
+        setLoading(false);
+        return;
+      }
+      const meJson = await meRes.json();
+      const verifiedAuth = meJson.data as VerifiedAuthContext;
+      setAuth(verifiedAuth);
+
+      if (verifiedAuth.role !== "OWNER" && verifiedAuth.role !== "ADMIN") {
+        setLoading(false);
+        return;
+      }
+
+      await loadLogs({
+        startDate: getJakartaDateOffset(6),
+        endDate: getJakartaDateOffset(0),
+        scope: "ALL_STORES",
+        action: "",
+        entityType: "",
+        search: "",
+        page: 1,
+      });
+    } catch {
+      setAuthError(
+        "Gagal terhubung ke server. Periksa koneksi internet lalu coba muat ulang.",
+      );
+      setLoading(false);
+    }
+  }, [router, loadLogs]);
+
   useEffect(() => {
-    loadLogs({
-      startDate: getJakartaDateOffset(6),
-      endDate: getJakartaDateOffset(0),
-      scope: "ALL_STORES",
-      action: "",
-      entityType: "",
-      search: "",
-      page: 1,
-    });
-  }, [loadLogs]);
+    bootstrapAuthAndLogs();
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, [bootstrapAuthAndLogs]);
 
   function applyFilterSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -218,7 +278,27 @@ export default function AuditLogsPage() {
     return <PageSkeleton label="Memuat jejak aktivitas audit log..." />;
   }
 
-  if (!auth) return null;
+  if (!auth) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+        <div className="w-full max-w-md rounded-2xl border border-canvas-border bg-white p-6 text-center shadow-sm">
+          <h1 className="text-base font-extrabold text-slate-900">
+            Gagal Memuat Audit Log
+          </h1>
+          <p className="mt-2 text-xs text-slate-600">
+            {authError ?? "Terjadi kendala saat memuat data audit."}
+          </p>
+          <button
+            type="button"
+            onClick={bootstrapAuthAndLogs}
+            className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-emerald-800 px-5 text-xs font-bold text-white hover:bg-emerald-900"
+          >
+            Coba Muat Ulang
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const isManager = auth.role === "OWNER" || auth.role === "ADMIN";
   if (!isManager) {
@@ -665,6 +745,11 @@ export default function AuditLogsPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="audit-detail-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setSelectedLog(null);
+            }
+          }}
           className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 sm:items-center sm:p-4"
         >
           <div className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl">

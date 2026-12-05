@@ -1,17 +1,18 @@
 import { z } from "zod";
+import { isValidCalendarDate } from "@/lib/date";
 
-const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const calendarDateSchema = (label: string) =>
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, `Format ${label} harus YYYY-MM-DD.`)
+    .refine((val) => isValidCalendarDate(val), {
+      message: `${label} bukan tanggal kalender yang valid.`,
+    });
 
 export const auditLogQuerySchema = z
   .object({
-    startDate: z
-      .string()
-      .regex(DATE_REGEX, "Format tanggal mulai harus YYYY-MM-DD.")
-      .optional(),
-    endDate: z
-      .string()
-      .regex(DATE_REGEX, "Format tanggal akhir harus YYYY-MM-DD.")
-      .optional(),
+    startDate: calendarDateSchema("tanggal mulai").optional(),
+    endDate: calendarDateSchema("tanggal akhir").optional(),
     action: z.string().trim().max(80).optional(),
     entityType: z.string().trim().max(50).optional(),
     scope: z

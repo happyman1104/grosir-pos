@@ -9,12 +9,14 @@ import {
   MessageCircle,
   Pencil,
   Receipt,
+  RefreshCw,
   Search,
   ShoppingBag,
   UserPlus,
   Users,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
@@ -52,6 +54,7 @@ export default function CustomersPage() {
   const [auth, setAuth] = useState<VerifiedAuthContext | null>(null);
   const [customers, setCustomers] = useState<CustomerDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [includeInactive, setIncludeInactive] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -82,6 +85,7 @@ export default function CustomersPage() {
   const loadData = useCallback(
     async (keyword = "", withInactive = false) => {
       setLoading(true);
+      setLoadError(null);
       try {
         const qs = new URLSearchParams();
         if (keyword.trim()) qs.set("search", keyword.trim());
@@ -89,20 +93,44 @@ export default function CustomersPage() {
         const queryString = qs.toString() ? `?${qs.toString()}` : "";
 
         const [meRes, custRes] = await Promise.all([
-          fetch("/api/auth/me"),
-          fetch(`/api/customers${queryString}`),
+          fetch("/api/auth/me", { cache: "no-store" }),
+          fetch(`/api/customers${queryString}`, { cache: "no-store" }),
         ]);
 
-        if (!meRes.ok) {
+        if (
+          meRes.status === 401 ||
+          meRes.status === 403 ||
+          custRes.status === 401 ||
+          custRes.status === 403
+        ) {
           router.push("/login");
           return;
         }
 
-        const meJson = await meRes.json();
-        const custJson = await custRes.json();
-
+        const meJson = await meRes.json().catch(() => null);
+        if (!meRes.ok || !meJson?.success) {
+          setLoadError(
+            meJson?.message ??
+              `Gagal memuat sesi pengguna (HTTP ${meRes.status}). Silakan coba muat ulang.`,
+          );
+          return;
+        }
         setAuth(meJson.data);
+
+        const custJson = await custRes.json().catch(() => null);
+        if (!custRes.ok || !custJson?.success) {
+          setLoadError(
+            custJson?.message ??
+              `Gagal memuat daftar pelanggan (HTTP ${custRes.status}).`,
+          );
+          return;
+        }
+
         setCustomers(custJson.data ?? []);
+      } catch {
+        setLoadError(
+          "Gagal terhubung ke server. Periksa koneksi internet lalu coba muat ulang.",
+        );
       } finally {
         setLoading(false);
       }
@@ -162,11 +190,15 @@ export default function CustomersPage() {
     setHistoryDetail(null);
     setLoadingHistory(true);
     try {
-      const res = await fetch(`/api/customers/${customerId}`);
-      const json = await res.json();
-      if (res.ok && json.success) {
+      const res = await fetch(`/api/customers/${customerId}`, {
+        cache: "no-store",
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) {
         setHistoryDetail(json.data);
       }
+    } catch {
+      setHistoryDetail(null);
     } finally {
       setLoadingHistory(false);
     }
@@ -233,7 +265,47 @@ export default function CustomersPage() {
     return <PageSkeleton label="Memuat data pelanggan dan member..." />;
   }
 
-  if (!auth) return null;
+  if (!auth) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+        <div
+          role="alert"
+          className="w-full max-w-md rounded-2xl border border-red-200 bg-white p-6 shadow-sm"
+        >
+          <div className="flex items-start gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-700">
+              <AlertTriangle aria-hidden="true" className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-extrabold text-ink">
+                Gagal Memuat Data Pelanggan
+              </h1>
+              <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                {loadError ??
+                  "Data pelanggan tidak dapat dimuat. Silakan coba muat ulang."}
+              </p>
+            </div>
+          </div>
+          <div className="mt-5 flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={() => void loadData(search, includeInactive)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-pine px-4 text-xs font-extrabold text-white transition hover:bg-pine-deep"
+            >
+              <RefreshCw aria-hidden="true" className="h-4 w-4" />
+              Coba Muat Ulang
+            </button>
+            <Link
+              href="/dashboard"
+              className="inline-flex min-h-11 items-center rounded-xl border border-canvas-border bg-white px-4 text-xs font-bold text-ink transition hover:bg-surface-muted"
+            >
+              Kembali ke Dashboard
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <WorkspaceShell auth={auth}>
@@ -323,6 +395,26 @@ export default function CustomersPage() {
           </div>
         </section>
 
+        {loadError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{loadError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadData(search, includeInactive)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 text-xs font-extrabold text-red-800 hover:bg-red-100"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Coba Lagi
+            </button>
+          </div>
+        )}
+
         {/* Feedback Banner */}
         {feedback && (
           <div
@@ -407,7 +499,7 @@ export default function CustomersPage() {
               <div className="py-12 text-center text-sm text-slate-600">
                 Memuat daftar pelanggan...
               </div>
-            ) : customers.length === 0 ? (
+            ) : loadError && customers.length === 0 ? null : customers.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-14 text-center">
                 <Users className="mx-auto h-10 w-10 text-slate-500" />
                 <div className="mt-3 text-sm font-extrabold text-slate-800">
@@ -927,7 +1019,9 @@ export default function CustomersPage() {
                                 className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
                                   sale.status === "VOIDED"
                                     ? "bg-red-100 text-red-800"
-                                    : "bg-emerald-100 text-emerald-900"
+                                    : sale.status === "PARTIAL_RETURN"
+                                      ? "bg-amber-100 text-amber-900"
+                                      : "bg-emerald-100 text-emerald-900"
                                 }`}
                               >
                                 {sale.status}

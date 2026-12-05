@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { updateCustomerSchema } from "@/features/customers/schemas";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { customerService } from "@/server/services/customer.service";
 
 export async function GET(
@@ -9,7 +10,9 @@ export async function GET(
   context: { params: Promise<{ customerId: string }> },
 ) {
   try {
-    const auth = await requireAuthContext();
+    const auth = await requireAuthContext({
+      allowedRoles: ["OWNER", "ADMIN", "CASHIER"],
+    });
     const { customerId } = await context.params;
 
     const detail = await customerService.getCustomerDetail(auth, customerId);
@@ -36,8 +39,7 @@ export async function PATCH(
     const body = await request.json();
     const parsed = updateCustomerSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const updated = await customerService.updateCustomer(
       auth,

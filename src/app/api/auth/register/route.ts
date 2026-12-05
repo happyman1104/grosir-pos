@@ -23,9 +23,12 @@ const registerSchema = z.object({
     .regex(/^[A-Za-z0-9-]+$/, "Kode outlet hanya boleh huruf dan angka."),
   storeName: z.string().min(3, "Nama outlet minimal 3 karakter.").max(150),
   ownerFullName: z.string().min(2, "Nama pemilik minimal 2 karakter.").max(150),
-  ownerEmail: z.string().email("Format email tidak valid."),
+  ownerEmail: z.string().email("Format email tidak valid.").max(150),
   ownerPhone: z.string().max(30).optional(),
-  password: z.string().min(6, "Kata sandi minimal 6 karakter."),
+  password: z
+    .string()
+    .min(8, "Kata sandi minimal 8 karakter.")
+    .max(100, "Kata sandi maksimal 100 karakter."),
 });
 
 export async function POST(request: NextRequest) {

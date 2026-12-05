@@ -8,7 +8,9 @@ export async function GET(
   context: { params: Promise<{ saleId: string }> },
 ) {
   try {
-    const auth = await requireAuthContext();
+    const auth = await requireAuthContext({
+      allowedRoles: ["OWNER", "ADMIN", "CASHIER"],
+    });
     const { saleId } = await context.params;
     const sale = await saleService.getSaleDetail(auth, saleId);
 

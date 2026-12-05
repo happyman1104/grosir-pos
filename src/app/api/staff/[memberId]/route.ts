@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { updateStaffSchema } from "@/features/settings/schemas";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { settingsService } from "@/server/services/settings.service";
 
 export async function PATCH(
@@ -17,8 +18,7 @@ export async function PATCH(
     const body = await request.json();
     const parsed = updateStaffSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const updated = await settingsService.updateStaff(
       auth,

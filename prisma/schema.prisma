@@ -27,6 +27,9 @@ model Tenant {
   receiptFooter             String?  @db.VarChar(255)
   showStoreContactOnReceipt Boolean  @default(true)
   stockPolicy               String   @default("ALLOW_NEGATIVE_WITH_FLAG") @db.VarChar(40) // ALLOW_NEGATIVE_WITH_FLAG | STRICT_STOCK
+  taxEnabled                Boolean  @default(false)
+  taxRatePct                Decimal  @default(11.00) @db.Decimal(5, 2)
+  cashierMaxDiscountPct     Decimal  @default(0.00) @db.Decimal(5, 2)
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -39,6 +42,8 @@ model Tenant {
   productPriceTiers     ProductPriceTier[]
   stockBalances         StockBalance[]
   stockMovements        StockMovement[]
+  stockOpnames          StockOpname[]
+  stockOpnameItems      StockOpnameItem[]
   sales                 Sale[]
   saleItems             SaleItem[]
   salePayments          SalePayment[]
@@ -84,6 +89,7 @@ model Store {
   productPriceTiers     ProductPriceTier[]
   stockBalances         StockBalance[]
   stockMovements        StockMovement[]
+  stockOpnames          StockOpname[]
   sales                 Sale[]
   saleItems             SaleItem[]
   salePayments          SalePayment[]
@@ -108,6 +114,7 @@ model AppUser {
   phone        String?  @db.VarChar(30)
   fullName     String   @db.VarChar(150)
   passwordHash String   @db.VarChar(255)
+  tokenVersion Int      @default(1)
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -121,6 +128,8 @@ model AppUser {
   processedSaleReturns     SaleReturn[]        @relation("SaleReturnActor")
   auditLogs                AuditLog[]          @relation("AuditLogActor")
   handledOnlineOrders      OnlineOrder[]       @relation("OnlineOrderHandler")
+  createdStockOpnames      StockOpname[]       @relation("StockOpnameCreator")
+  completedStockOpnames    StockOpname[]       @relation("StockOpnameCompleter")
 
   @@map("app_users")
 }
@@ -202,6 +211,7 @@ model Product {
   priceTiers       ProductPriceTier[]
   stockBalances    StockBalance[]
   stockMovements   StockMovement[]
+  stockOpnameItems StockOpnameItem[]
   saleItems        SaleItem[]
   saleReturnItems  SaleReturnItem[]
   onlineOrderItems OnlineOrderItem[]
@@ -211,6 +221,7 @@ model Product {
   @@index([tenantId, name])
   @@index([tenantId, category])
   @@index([tenantId, updatedAt])
+  @@index([tenantId, isActive, isOnlineVisible])
   @@map("products")
 }
 
@@ -255,9 +266,9 @@ model ProductPriceTier {
   updatedAt     DateTime @updatedAt
 
   tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  store       Store?       @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  store       Store?       @relation(fields: [storeId], references: [id], onDelete: Cascade)
   product     Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
-  productUnit ProductUnit? @relation(fields: [productUnitId], references: [id], onDelete: SetNull)
+  productUnit ProductUnit? @relation(fields: [productUnitId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, productId])
   @@index([tenantId, storeId])
@@ -286,7 +297,9 @@ model StockBalance {
 
   @@unique([storeId, productId])
   @@index([tenantId, storeId])
+  @@index([tenantId, productId])
   @@index([tenantId, hasShortage])
+  @@index([tenantId, storeId, hasShortage])
   @@map("stock_balances")
 }
 
@@ -315,9 +328,58 @@ model StockMovement {
   createdByUser AppUser? @relation("StockMovementActor", fields: [createdByUserId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, storeId, productId, occurredAt])
+  @@index([tenantId, storeId, occurredAt])
   @@index([tenantId, referenceType, referenceId])
   @@index([deviceId])
   @@map("stock_movements")
+}
+
+model StockOpname {
+  id                String    @id @default(uuid()) @db.VarChar(36)
+  tenantId          String    @db.VarChar(36)
+  storeId           String    @db.VarChar(36)
+  opnameNumber      String    @db.VarChar(64)
+  status            String    @default("DRAFT") @db.VarChar(20) // DRAFT | COMPLETED | CANCELLED
+  notes             String?   @db.Text
+  createdByUserId   String    @db.VarChar(36)
+  completedByUserId String?   @db.VarChar(36)
+  completedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  store           Store             @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  createdByUser   AppUser           @relation("StockOpnameCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  completedByUser AppUser?          @relation("StockOpnameCompleter", fields: [completedByUserId], references: [id], onDelete: SetNull)
+  items           StockOpnameItem[]
+
+  @@unique([tenantId, opnameNumber])
+  @@index([tenantId, storeId, status])
+  @@index([tenantId, storeId, createdAt])
+  @@map("stock_opnames")
+}
+
+model StockOpnameItem {
+  id               String   @id @default(uuid()) @db.VarChar(36)
+  tenantId         String   @db.VarChar(36)
+  opnameId         String   @db.VarChar(36)
+  productId        String   @db.VarChar(36)
+  systemQtyBase    Decimal  @default(0) @db.Decimal(15, 3)
+  countedQtyBase   Decimal  @db.Decimal(15, 3)
+  varianceQtyBase  Decimal  @default(0) @db.Decimal(15, 3)
+  unitCostSnapshot Decimal  @default(0) @db.Decimal(15, 2)
+  varianceValue    Decimal  @default(0) @db.Decimal(15, 2)
+  notes            String?  @db.VarChar(255)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tenant  Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  opname  StockOpname @relation(fields: [opnameId], references: [id], onDelete: Cascade)
+  product Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([opnameId, productId])
+  @@index([tenantId, productId])
+  @@map("stock_opname_items")
 }
 
 // ==============================================================================
@@ -340,6 +402,7 @@ model Sale {
   subtotal         Decimal   @db.Decimal(15, 2)
   discountTotal    Decimal   @default(0) @db.Decimal(15, 2)
   taxTotal         Decimal   @default(0) @db.Decimal(15, 2)
+  deliveryFee      Decimal   @default(0) @db.Decimal(15, 2)
   grandTotal       Decimal   @db.Decimal(15, 2)
   paidTotal        Decimal   @default(0) @db.Decimal(15, 2)
   changeTotal      Decimal   @default(0) @db.Decimal(15, 2)
@@ -363,6 +426,8 @@ model Sale {
 
   @@unique([tenantId, receiptNumber])
   @@index([tenantId, storeId, soldAt])
+  @@index([tenantId, soldAt])
+  @@index([tenantId, storeId, status])
   @@index([tenantId, customerId, paymentStatus])
   @@index([deviceId])
   @@index([shiftId])
@@ -694,6 +759,7 @@ model OnlineOrder {
   tenantId         String    @db.VarChar(36)
   storeId          String    @db.VarChar(36)
   customerId       String?   @db.VarChar(36)
+  consumerAccountId String?  @db.VarChar(36)
   handledByUserId  String?   @db.VarChar(36)
   orderNumber      String    @unique @db.VarChar(64)
   publicToken      String    @db.VarChar(64)
@@ -720,16 +786,18 @@ model OnlineOrder {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  store         Store             @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  customer      Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  handledByUser AppUser?          @relation("OnlineOrderHandler", fields: [handledByUserId], references: [id], onDelete: SetNull)
-  items         OnlineOrderItem[]
-  sale          Sale?             @relation("OnlineOrderSale")
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store           Store            @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  customer        Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  consumerAccount ConsumerAccount? @relation(fields: [consumerAccountId], references: [id], onDelete: SetNull)
+  handledByUser   AppUser?         @relation("OnlineOrderHandler", fields: [handledByUserId], references: [id], onDelete: SetNull)
+  items           OnlineOrderItem[]
+  sale            Sale?            @relation("OnlineOrderSale")
 
   @@index([tenantId, storeId, status, createdAt])
   @@index([tenantId, createdAt])
   @@index([customerId])
+  @@index([consumerAccountId, createdAt])
   @@index([handledByUserId])
   @@map("online_orders")
 }
@@ -763,4 +831,43 @@ model OnlineOrderItem {
   @@index([orderId])
   @@index([tenantId, storeId, productId])
   @@map("online_order_items")
+}
+
+// ==============================================================================
+// I. CONSUMER ACCOUNTS & SAVED DELIVERY ADDRESSES (O2O CUSTOMER APP)
+// ==============================================================================
+
+model ConsumerAccount {
+  id           String    @id @default(uuid()) @db.VarChar(36)
+  phone        String    @unique @db.VarChar(30)
+  fullName     String    @db.VarChar(150)
+  email        String?   @db.VarChar(150)
+  passwordHash String    @db.VarChar(255)
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  addresses ConsumerAddress[]
+  orders    OnlineOrder[]
+
+  @@map("consumer_accounts")
+}
+
+model ConsumerAddress {
+  id             String   @id @default(uuid()) @db.VarChar(36)
+  consumerId     String   @db.VarChar(36)
+  label          String   @db.VarChar(50)
+  recipientName  String   @db.VarChar(150)
+  recipientPhone String   @db.VarChar(30)
+  fullAddress    String   @db.Text
+  notes          String?  @db.VarChar(300)
+  isDefault      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  consumer ConsumerAccount @relation(fields: [consumerId], references: [id], onDelete: Cascade)
+
+  @@index([consumerId, isDefault])
+  @@map("consumer_addresses")
 }

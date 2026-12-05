@@ -2,6 +2,8 @@ import { Prisma } from "@prisma/client";
 import Decimal from "decimal.js";
 import { prisma } from "@/infrastructure/database/prisma";
 import { formatJakartaDateTime, nowUtc } from "@/lib/date";
+import { ConflictError } from "@/lib/errors";
+import { runWithTransactionRetry } from "@/lib/retry";
 import type {
   CustomerDetailDTO,
   CustomerDTO,
@@ -15,7 +17,7 @@ interface CustomerPurchaseStats {
   lastPurchaseAt: Date | null;
 }
 
-function serializeCustomer(
+export function serializeCustomer(
   customer: {
     id: string;
     code: string;
@@ -50,6 +52,33 @@ function serializeCustomer(
   };
 }
 
+async function generateNextCustomerCodeInTx(
+  db: Prisma.TransactionClient | typeof prisma,
+  tenantId: string,
+): Promise<string> {
+  const prefix = "CUST-";
+  const rows = await db.$queryRaw<Array<{ code: string }>>`
+    SELECT code
+    FROM customers
+    WHERE tenantId = ${tenantId}
+      AND code LIKE 'CUST-%'
+      AND code REGEXP '^CUST-[0-9]+$'
+    ORDER BY CHAR_LENGTH(code) DESC, code DESC
+    LIMIT 1
+  `;
+
+  let nextNum = 1;
+  const latest = rows[0];
+  if (latest) {
+    const parsed = Number.parseInt(latest.code.slice(prefix.length), 10);
+    if (!Number.isNaN(parsed) && parsed >= 1) {
+      nextNum = parsed + 1;
+    }
+  }
+
+  return `${prefix}${String(nextNum).padStart(4, "0")}`;
+}
+
 export const customerRepository = {
   async listByTenant(params: {
     tenantId: string;
@@ -81,26 +110,55 @@ export const customerRepository = {
     }
 
     const customerIds = customers.map((c) => c.id);
-    const aggregated = await prisma.sale.groupBy({
-      by: ["customerId"],
-      where: {
-        tenantId: params.tenantId,
-        status: "COMPLETED",
-        customerId: { in: customerIds },
-      },
-      _count: { _all: true },
-      _sum: { grandTotal: true },
-      _max: { soldAt: true },
-    });
+    const [aggregated, customerReturns] = await Promise.all([
+      prisma.sale.groupBy({
+        by: ["customerId"],
+        where: {
+          tenantId: params.tenantId,
+          status: { in: ["COMPLETED", "PARTIAL_RETURN"] },
+          customerId: { in: customerIds },
+        },
+        _count: { _all: true },
+        _sum: { grandTotal: true },
+        _max: { soldAt: true },
+      }),
+      prisma.saleReturn.findMany({
+        where: {
+          tenantId: params.tenantId,
+          sale: {
+            customerId: { in: customerIds },
+            status: { in: ["COMPLETED", "PARTIAL_RETURN"] },
+          },
+        },
+        select: {
+          refundTotal: true,
+          sale: { select: { customerId: true } },
+        },
+      }),
+    ]);
+
+    const refundByCustomer = new Map<string, Decimal>();
+    for (const ret of customerReturns) {
+      const cid = ret.sale.customerId;
+      if (!cid) continue;
+      const prev = refundByCustomer.get(cid) ?? new Decimal(0);
+      refundByCustomer.set(
+        cid,
+        prev.plus(new Decimal(ret.refundTotal.toString())),
+      );
+    }
 
     const statsMap = new Map<string, CustomerPurchaseStats>();
     for (const row of aggregated) {
       if (!row.customerId) continue;
+      const grossSpent = row._sum.grandTotal
+        ? new Decimal(row._sum.grandTotal.toString())
+        : new Decimal(0);
+      const refunded = refundByCustomer.get(row.customerId) ?? new Decimal(0);
+      const netSpent = Decimal.max(new Decimal(0), grossSpent.minus(refunded));
       statsMap.set(row.customerId, {
         totalTransactions: row._count._all,
-        totalSpent: row._sum.grandTotal
-          ? new Decimal(row._sum.grandTotal.toString()).toFixed(2)
-          : "0.00",
+        totalSpent: netSpent.toFixed(2),
         lastPurchaseAt: row._max.soldAt ?? null,
       });
     }
@@ -120,30 +178,23 @@ export const customerRepository = {
   },
 
   async generateNextCode(tenantId: string): Promise<string> {
-    const prefix = "CUST-";
-    const latest = await prisma.customer.findFirst({
-      where: {
-        tenantId,
-        code: { startsWith: prefix },
-      },
-      orderBy: { code: "desc" },
-      select: { code: true },
-    });
+    return generateNextCustomerCodeInTx(prisma, tenantId);
+  },
 
-    let nextNum = 1;
-    if (latest) {
-      const parsed = Number.parseInt(latest.code.slice(prefix.length), 10);
-      if (!Number.isNaN(parsed) && parsed >= 1) {
-        nextNum = parsed + 1;
-      }
-    }
-
-    return `${prefix}${String(nextNum).padStart(4, "0")}`;
+  async generateNextCodeInTx(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+  ): Promise<string> {
+    return generateNextCustomerCodeInTx(tx, tenantId);
   },
 
   async findByIdWithHistory(
     tenantId: string,
     customerId: string,
+    options?: {
+      storeId?: string;
+      canSwitchStore?: boolean;
+    },
   ): Promise<CustomerDetailDTO | null> {
     const customer = await prisma.customer.findFirst({
       where: {
@@ -156,26 +207,43 @@ export const customerRepository = {
       return null;
     }
 
-    const [aggregate, recentRows] = await Promise.all([
+    const restrictStoreFilter =
+      options && !options.canSwitchStore && options.storeId
+        ? { storeId: options.storeId }
+        : {};
+
+    const [aggregate, returnAggregate, recentRows] = await Promise.all([
       prisma.sale.aggregate({
         where: {
           tenantId,
           customerId: customer.id,
-          status: "COMPLETED",
+          status: { in: ["COMPLETED", "PARTIAL_RETURN"] },
         },
         _count: { _all: true },
         _sum: { grandTotal: true },
         _max: { soldAt: true },
       }),
+      prisma.saleReturn.aggregate({
+        where: {
+          tenantId,
+          sale: {
+            customerId: customer.id,
+            status: { in: ["COMPLETED", "PARTIAL_RETURN"] },
+          },
+        },
+        _sum: { refundTotal: true },
+      }),
       prisma.sale.findMany({
         where: {
           tenantId,
           customerId: customer.id,
+          ...restrictStoreFilter,
         },
         include: {
           store: { select: { code: true, name: true } },
           cashierUser: { select: { fullName: true } },
           payments: { select: { paymentMethod: true } },
+          returns: { select: { refundTotal: true } },
           _count: { select: { items: true } },
         },
         orderBy: [{ soldAt: "desc" }, { createdAt: "desc" }],
@@ -183,30 +251,50 @@ export const customerRepository = {
       }),
     ]);
 
+    const grossSpent = aggregate._sum.grandTotal
+      ? new Decimal(aggregate._sum.grandTotal.toString())
+      : new Decimal(0);
+    const totalRefunded = returnAggregate._sum.refundTotal
+      ? new Decimal(returnAggregate._sum.refundTotal.toString())
+      : new Decimal(0);
+    const netTotalSpent = Decimal.max(
+      new Decimal(0),
+      grossSpent.minus(totalRefunded),
+    );
+
     const baseDto = serializeCustomer(customer, {
       totalTransactions: aggregate._count._all,
-      totalSpent: aggregate._sum.grandTotal
-        ? new Decimal(aggregate._sum.grandTotal.toString()).toFixed(2)
-        : "0.00",
+      totalSpent: netTotalSpent.toFixed(2),
       lastPurchaseAt: aggregate._max.soldAt ?? null,
     });
 
     const recentSales: CustomerPurchaseHistoryItemDTO[] = recentRows.map(
-      (row) => ({
-        id: row.id,
-        receiptNumber: row.receiptNumber,
-        storeCode: row.store.code,
-        storeName: row.store.name,
-        cashierName: row.cashierUser.fullName,
-        status: row.status as SaleStatus,
-        grandTotal: row.grandTotal.toFixed(2),
-        itemCount: row._count.items,
-        paymentMethods: row.payments.map(
-          (p) => p.paymentMethod as PaymentMethod,
-        ),
-        soldAt: row.soldAt.toISOString(),
-        soldAtJakarta: formatJakartaDateTime(row.soldAt),
-      }),
+      (row) => {
+        const saleRefunded = row.returns.reduce(
+          (acc, ret) => acc.plus(new Decimal(ret.refundTotal.toString())),
+          new Decimal(0),
+        );
+        const netSaleTotal = Decimal.max(
+          new Decimal(0),
+          new Decimal(row.grandTotal.toString()).minus(saleRefunded),
+        ).toDecimalPlaces(2);
+
+        return {
+          id: row.id,
+          receiptNumber: row.receiptNumber,
+          storeCode: row.store.code,
+          storeName: row.store.name,
+          cashierName: row.cashierUser.fullName,
+          status: row.status as SaleStatus,
+          grandTotal: netSaleTotal.toFixed(2),
+          itemCount: row._count.items,
+          paymentMethods: row.payments.map(
+            (p) => p.paymentMethod as PaymentMethod,
+          ),
+          soldAt: row.soldAt.toISOString(),
+          soldAtJakarta: formatJakartaDateTime(row.soldAt),
+        };
+      },
     );
 
     return {
@@ -220,58 +308,87 @@ export const customerRepository = {
     storeId: string;
     actorUserId: string;
     deviceId: string | null;
-    code: string;
+    code?: string | null;
     name: string;
     phoneWhatsapp: string | null;
     address: string | null;
     ipAddress?: string | null;
   }): Promise<CustomerDTO> {
-    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const now = nowUtc();
+    return runWithTransactionRetry(
+      () =>
+        prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+          const now = nowUtc();
+          const explicitCode = input.code?.trim().toUpperCase() || null;
 
-      const created = await tx.customer.create({
-        data: {
-          tenantId: input.tenantId,
-          code: input.code,
-          name: input.name,
-          phoneWhatsapp: input.phoneWhatsapp,
-          address: input.address,
-          isActive: true,
-          version: 1,
-        },
-      });
+          if (explicitCode) {
+            const existing = await tx.customer.findUnique({
+              where: {
+                tenantId_code: {
+                  tenantId: input.tenantId,
+                  code: explicitCode,
+                },
+              },
+              select: { id: true },
+            });
+            if (existing) {
+              throw new ConflictError(
+                `Kode pelanggan "${explicitCode}" sudah digunakan pelanggan lain.`,
+              );
+            }
+          }
 
-      await tx.syncChange.create({
-        data: {
-          tenantId: input.tenantId,
-          storeId: null,
-          entityType: "CUSTOMER",
-          entityId: created.id,
-          changeType: "UPSERT",
-          payload: JSON.stringify(created),
-          changedAt: now,
-        },
-      });
+          const finalCode =
+            explicitCode ??
+            (await generateNextCustomerCodeInTx(tx, input.tenantId));
 
-      await tx.auditLog.create({
-        data: {
-          tenantId: input.tenantId,
-          storeId: input.storeId,
-          actorUserId: input.actorUserId,
-          deviceId: input.deviceId,
-          action: "CUSTOMER_CREATED",
-          entityType: "CUSTOMER",
-          entityId: created.id,
-          metadata: JSON.stringify({
-            code: created.code,
-            name: created.name,
-          }),
-          ipAddress: input.ipAddress ?? null,
-        },
-      });
+          const created = await tx.customer.create({
+            data: {
+              tenantId: input.tenantId,
+              code: finalCode,
+              name: input.name,
+              phoneWhatsapp: input.phoneWhatsapp,
+              address: input.address,
+              isActive: true,
+              version: 1,
+            },
+          });
 
-      return serializeCustomer(created);
-    });
+          await tx.syncChange.create({
+            data: {
+              tenantId: input.tenantId,
+              storeId: null,
+              entityType: "CUSTOMER",
+              entityId: created.id,
+              changeType: "UPSERT",
+              payload: JSON.stringify(created),
+              changedAt: now,
+            },
+          });
+
+          await tx.auditLog.create({
+            data: {
+              tenantId: input.tenantId,
+              storeId: input.storeId,
+              actorUserId: input.actorUserId,
+              deviceId: input.deviceId,
+              action: "CUSTOMER_CREATED",
+              entityType: "CUSTOMER",
+              entityId: created.id,
+              metadata: JSON.stringify({
+                code: created.code,
+                name: created.name,
+              }),
+              ipAddress: input.ipAddress ?? null,
+            },
+          });
+
+          return serializeCustomer(created);
+        }),
+      {
+        exhaustedMessage:
+          "Terjadi pembuatan data pelanggan bersamaan. Silakan coba simpan sekali lagi.",
+      },
+    );
   },
 
   async updateCustomer(input: {
@@ -332,22 +449,43 @@ export const customerRepository = {
         },
       });
 
-      const aggregate = await tx.sale.aggregate({
-        where: {
-          tenantId: input.tenantId,
-          customerId: updated.id,
-          status: "COMPLETED",
-        },
-        _count: { _all: true },
-        _sum: { grandTotal: true },
-        _max: { soldAt: true },
-      });
+      const [aggregate, returnAggregate] = await Promise.all([
+        tx.sale.aggregate({
+          where: {
+            tenantId: input.tenantId,
+            customerId: updated.id,
+            status: { in: ["COMPLETED", "PARTIAL_RETURN"] },
+          },
+          _count: { _all: true },
+          _sum: { grandTotal: true },
+          _max: { soldAt: true },
+        }),
+        tx.saleReturn.aggregate({
+          where: {
+            tenantId: input.tenantId,
+            sale: {
+              customerId: updated.id,
+              status: { in: ["COMPLETED", "PARTIAL_RETURN"] },
+            },
+          },
+          _sum: { refundTotal: true },
+        }),
+      ]);
+
+      const grossSpent = aggregate._sum.grandTotal
+        ? new Decimal(aggregate._sum.grandTotal.toString())
+        : new Decimal(0);
+      const totalRefunded = returnAggregate._sum.refundTotal
+        ? new Decimal(returnAggregate._sum.refundTotal.toString())
+        : new Decimal(0);
+      const netSpent = Decimal.max(
+        new Decimal(0),
+        grossSpent.minus(totalRefunded),
+      );
 
       return serializeCustomer(updated, {
         totalTransactions: aggregate._count._all,
-        totalSpent: aggregate._sum.grandTotal
-          ? new Decimal(aggregate._sum.grandTotal.toString()).toFixed(2)
-          : "0.00",
+        totalSpent: netSpent.toFixed(2),
         lastPurchaseAt: aggregate._max.soldAt ?? null,
       });
     });

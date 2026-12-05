@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE `tenants` ADD COLUMN `cashierMaxDiscountPct` DECIMAL(5, 2) NOT NULL DEFAULT 0.00,
+    ADD COLUMN `taxEnabled` BOOLEAN NOT NULL DEFAULT false,
+    ADD COLUMN `taxRatePct` DECIMAL(5, 2) NOT NULL DEFAULT 11.00;

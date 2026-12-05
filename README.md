@@ -119,6 +119,12 @@ Sebelum melanjutkan pengembangan ke fase berikutnya, patuhi keputusan yang telah
 * **Etalase Belanja Publik & Lacak Pesanan**: halaman *mobile-first* `/shop/[tenantSlug]` (pilihan cabang, multi-satuan, harga grosir bertingkat otomatis, stok tersedia `qtyOnHand - reservedQty`, checkout Delivery/Pickup, COD/QRIS/Transfer, integrasi WhatsApp) dan `/track/[orderNumber]` (pelacakan progres status dengan perlindungan privasi berbasis token).
 * **Dashboard Pesanan Online (`/orders`) & Badge Notifikasi**: kelola alur `NEW -> CONFIRMED` (tahan stok atomik di `StockBalance.reservedQty`) `-> PREPARING -> OUT_FOR_DELIVERY / READY_FOR_PICKUP -> COMPLETED` (konversi atomik ke `Sale`, potong stok asli, kaitkan/buat `Customer`, masuk Shift Kasir aktif atau terminal virtual `ONLINE-WEB`, cetak slip 80mm, serta badge pesanan baru di `WorkspaceShell`).
 
+### ✅ Fase O2O-B Inti — Aplikasi Sisi Pelanggan (`/shop`, Akun Konsumen, Buku Alamat & 1-Click Reorder)
+* **Direktori Toko Publik (`/shop`) & Pintu Masuk Beranda**: halaman jelajah seluruh toko/agen grosir yang mengaktifkan etalase online (`GET /api/public/shops`), pencarian nama/kota, chip filter kota, informasi ongkir & ambang gratis ongkir, serta tombol **Belanja Online** di halaman depan.
+* **Akun Pembeli Terisolasi (`ConsumerAccount` & `ConsumerAddress`)**: registrasi & login berbasis No. WhatsApp (`grosir_consumer_session`, terpisah dari sesi staf kasir), normalisasi nomor `628...`, Buku Alamat pengiriman (*Rumah / Warung / Kantor*), serta *autofill* 1 ketukan saat checkout di `/shop/[tenantSlug]` (migrasi: `20261201150000_add_consumer_accounts_and_addresses`).
+* **Pesanan Saya (`/shop/orders`) & *1-Click Reorder***: tab status (*Sedang Berjalan*, *Selesai*, *Dibatalkan*, *Semua*), terhubung ke pesanan sebelumnya berdasarkan akun dan nomor WA, serta tombol **Pesan Lagi** yang mengisi ulang keranjang cabang terkait secara otomatis.
+* **Customer Mobile App Shell (`CustomerAppShell`)**: navigasi bawah khusus HP 4 tab (*Belanja*, *Pesanan*, *Lacak*, *Akun*) dengan badge pesanan aktif dan kontrol jeda animasi latar.
+
 ---
 
 ## 4. Struktur Direktori Proyek

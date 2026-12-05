@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { updateOrderStatusSchema } from "@/features/o2o/schemas";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
-import { extractClientIp } from "@/server/auth/rate-limit";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { o2oService } from "@/server/services/o2o.service";
 
 export async function POST(
@@ -21,7 +21,7 @@ export async function POST(
       auth,
       orderId,
       parsed,
-      extractClientIp(request.headers),
+      extractClientIpOrNull(request.headers),
     );
 
     return NextResponse.json({

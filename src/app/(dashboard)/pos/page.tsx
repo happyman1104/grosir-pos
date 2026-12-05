@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Scale,
   Search,
+  ShieldCheck,
   ShoppingCart,
   Tag,
   Trash2,
@@ -45,11 +46,17 @@ import { OfflineOutboxModal } from "@/components/pos/OfflineOutboxModal";
 import { ReceiptModal } from "@/components/pos/ReceiptModal";
 import { SalesHistoryModal } from "@/components/pos/SalesHistoryModal";
 import { ShiftDrawerModal } from "@/components/pos/ShiftDrawerModal";
+import { SupervisorPinModal } from "@/components/pos/SupervisorPinModal";
 import {
   calculateCartLine,
   calculateCartTotals,
 } from "@/features/pos/calculations";
 import {
+  calculateExclusiveTax,
+  checkCashierDiscountNeedsApproval,
+} from "@/features/pos/supervisor-policy";
+import {
+  clearAllHeldCarts,
   loadHeldCarts,
   saveHeldCarts,
   type HeldCartRecord,
@@ -101,8 +108,14 @@ function formatRupiah(value: string | number | Decimal): string {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
     currency: "IDR",
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(num);
+}
+
+function formatExactAmountInput(val: Decimal): string {
+  const fixed = val.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
+  return fixed.endsWith(".00") ? fixed.slice(0, -3) : fixed;
 }
 
 function formatStock(value: string): string {
@@ -120,6 +133,24 @@ function getDefaultUnit(product: ProductCatalogItemDTO): ProductUnitDTO | null {
     product.units[0] ??
     null
   );
+}
+
+function applyPendingOutboxStockDeductions(
+  catalogProducts: ProductCatalogItemDTO[],
+  outbox: OfflineSaleQueueItem[],
+): ProductCatalogItemDTO[] {
+  const pendingDeductions = outbox
+    .filter((item) => item.status === "PENDING")
+    .flatMap((item) =>
+      item.previewSale.items.map((si) => ({
+        productId: si.productId,
+        qtyBase: si.qtyBase,
+      })),
+    );
+  if (pendingDeductions.length === 0) {
+    return catalogProducts;
+  }
+  return applyOptimisticStockDeduction(catalogProducts, pendingDeductions);
 }
 
 const QUICK_CASH_NOMINALS = [10000, 20000, 50000, 100000];
@@ -175,6 +206,7 @@ export default function PosPage() {
   const [showShiftModal, setShowShiftModal] = useState(false);
   const [heldCarts, setHeldCarts] = useState<HeldCartRecord[]>([]);
   const [showHeldCartsModal, setShowHeldCartsModal] = useState(false);
+  const [showDiscountPinModal, setShowDiscountPinModal] = useState(false);
   const [showParkInput, setShowParkInput] = useState(false);
   const [parkLabel, setParkLabel] = useState("");
 
@@ -183,6 +215,41 @@ export default function PosPage() {
   const [syncing, setSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [outboxItems, setOutboxItems] = useState<OfflineSaleQueueItem[]>([]);
+  const syncInFlightRef = useRef(false);
+  const syncQueuedRef = useRef(false);
+  const syncQueuedSilentRef = useRef(true);
+
+  const hasOpenModal = Boolean(
+    activeReceipt ||
+      showHistoryModal ||
+      showShiftModal ||
+      showHeldCartsModal ||
+      showOutboxModal ||
+      showQuickCustomerModal ||
+      showDiscountPinModal,
+  );
+  const hasOpenModalRef = useRef(hasOpenModal);
+  hasOpenModalRef.current = hasOpenModal;
+
+  const focusBarcodeInput = useCallback((force = false) => {
+    if (typeof window === "undefined") return;
+    window.requestAnimationFrame(() => {
+      if (hasOpenModalRef.current) return;
+      if (!force && !window.matchMedia("(min-width: 1024px)").matches) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (
+        !force &&
+        el &&
+        (el.tagName === "INPUT" ||
+          el.tagName === "TEXTAREA" ||
+          el.tagName === "SELECT") &&
+        el !== searchInputRef.current
+      ) {
+        return;
+      }
+      searchInputRef.current?.focus();
+    });
+  }, []);
 
   const refreshOutbox = useCallback(async (scopeKey: string) => {
     const items = await offlineDb.listOutbox(scopeKey);
@@ -195,11 +262,20 @@ export default function PosPage() {
     try {
       const meRes = await fetch("/api/auth/me");
       if (meRes.status === 401 || meRes.status === 403) {
+        try {
+          await offlineDb.clearLocalAuthCaches();
+          clearAllHeldCarts();
+        } catch {
+          // Abaikan kegagalan storage
+        }
         router.push("/login");
         return;
       }
       if (!meRes.ok) {
-        throw new Error("Server auth error");
+        setLoadError(
+          `Server sedang mengalami gangguan (HTTP ${meRes.status}). Silakan muat ulang halaman beberapa saat lagi.`,
+        );
+        return;
       }
 
       const meJson = await meRes.json();
@@ -210,6 +286,7 @@ export default function PosPage() {
       const scopeKey = buildScopeKey(
         verifiedAuth.tenant.id,
         verifiedAuth.store.id,
+        verifiedAuth.user.id,
       );
 
       const [pullResult, salesRes, shiftsRes, queued] = await Promise.all([
@@ -226,7 +303,12 @@ export default function PosPage() {
           ? await shiftsRes.json().catch(() => null)
           : null;
 
-      setProducts(pullResult.products);
+      const syncedProducts = applyPendingOutboxStockDeductions(
+        pullResult.products,
+        queued,
+      );
+
+      setProducts(syncedProducts);
       setCustomers(pullResult.customers);
       setLastSyncedAt(pullResult.lastSyncedAt);
       setTodaySummary(salesJson?.data?.summary ?? null);
@@ -261,7 +343,14 @@ export default function PosPage() {
 
   const handleSyncNow = useCallback(
     async (silent = false) => {
-      if (!auth || syncing) return;
+      if (!auth) return;
+      if (syncInFlightRef.current) {
+        syncQueuedRef.current = true;
+        if (!silent) {
+          syncQueuedSilentRef.current = false;
+        }
+        return;
+      }
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         setIsOnline(false);
         if (!silent) {
@@ -273,57 +362,82 @@ export default function PosPage() {
         return;
       }
 
-      const scopeKey = buildScopeKey(auth.tenant.id, auth.store.id);
+      const scopeKey = buildScopeKey(
+        auth.tenant.id,
+        auth.store.id,
+        auth.user.id,
+      );
+      syncInFlightRef.current = true;
       setSyncing(true);
+      let currentSilent = silent;
+
       try {
-        const pushSummary = await syncOutboxPush(scopeKey);
-        const pullResult = await syncCatalogPull(auth);
-        const [salesRes, shiftsRes] = await Promise.all([
-          fetch("/api/sales?limit=1").catch(() => null),
-          fetch("/api/shifts?limit=1").catch(() => null),
-        ]);
-        const salesJson =
-          salesRes && salesRes.ok
-            ? await salesRes.json().catch(() => null)
-            : null;
-        const shiftsJson =
-          shiftsRes && shiftsRes.ok
-            ? await shiftsRes.json().catch(() => null)
-            : null;
+        while (true) {
+          syncQueuedRef.current = false;
+          syncQueuedSilentRef.current = true;
 
-        setIsOnline(true);
-        setProducts(pullResult.products);
-        setCustomers(pullResult.customers);
-        setLastSyncedAt(pullResult.lastSyncedAt);
-        if (salesJson?.data?.summary) {
-          setTodaySummary(salesJson.data.summary);
-        }
-        if (shiftsJson?.success) {
-          setActiveShift(shiftsJson.data?.activeShift ?? null);
-        }
-        await refreshOutbox(scopeKey);
+          const pushSummary = await syncOutboxPush(scopeKey);
+          const pullResult = await syncCatalogPull(auth);
+          const [salesRes, shiftsRes, remainingOutbox] = await Promise.all([
+            fetch("/api/sales?limit=1").catch(() => null),
+            fetch("/api/shifts?limit=1").catch(() => null),
+            offlineDb.listOutbox(scopeKey),
+          ]);
+          const salesJson =
+            salesRes && salesRes.ok
+              ? await salesRes.json().catch(() => null)
+              : null;
+          const shiftsJson =
+            shiftsRes && shiftsRes.ok
+              ? await shiftsRes.json().catch(() => null)
+              : null;
 
-        if (pushSummary.attempted > 0) {
-          setFeedback({
-            type: pushSummary.rejected > 0 ? "error" : "success",
-            text:
-              pushSummary.rejected > 0
-                ? `Sinkronisasi selesai: ${pushSummary.accepted} terkirim, ${pushSummary.rejected} perlu ditinjau (cek Antrean Offline).`
-                : pushSummary.priceDriftAccepted > 0
-                  ? `${pushSummary.accepted} transaksi offline tersinkron (${pushSummary.priceDriftAccepted} memiliki catatan selisih harga di Audit Log).`
-                  : `${pushSummary.accepted} transaksi offline berhasil disinkronkan ke server.`,
-          });
-        } else if (!silent) {
-          setFeedback({
-            type: "success",
-            text: "Katalog produk, stok, dan pelanggan sudah tersinkron dengan server.",
-          });
+          const syncedProducts = applyPendingOutboxStockDeductions(
+            pullResult.products,
+            remainingOutbox,
+          );
+
+          setIsOnline(true);
+          setProducts(syncedProducts);
+          setCustomers(pullResult.customers);
+          setLastSyncedAt(pullResult.lastSyncedAt);
+          setOutboxItems(remainingOutbox);
+          if (salesJson?.data?.summary) {
+            setTodaySummary(salesJson.data.summary);
+          }
+          if (shiftsJson?.success) {
+            setActiveShift(shiftsJson.data?.activeShift ?? null);
+          }
+
+          if (pushSummary.attempted > 0) {
+            setFeedback({
+              type: pushSummary.rejected > 0 ? "error" : "success",
+              text:
+                pushSummary.rejected > 0
+                  ? `Sinkronisasi selesai: ${pushSummary.accepted} terkirim, ${pushSummary.rejected} perlu ditinjau (cek Antrean Offline).`
+                  : pushSummary.priceDriftAccepted > 0
+                    ? `${pushSummary.accepted} transaksi offline tersinkron (${pushSummary.priceDriftAccepted} memiliki catatan selisih harga di Audit Log).`
+                    : `${pushSummary.accepted} transaksi offline berhasil disinkronkan ke server.`,
+            });
+          } else if (!currentSilent) {
+            setFeedback({
+              type: "success",
+              text: "Katalog produk, stok, dan pelanggan sudah tersinkron dengan server.",
+            });
+          }
+
+          if (!syncQueuedRef.current) {
+            break;
+          }
+          currentSilent = syncQueuedSilentRef.current;
         }
       } catch (err) {
+        syncQueuedRef.current = false;
+        syncQueuedSilentRef.current = true;
         if (typeof navigator !== "undefined" && !navigator.onLine) {
           setIsOnline(false);
         }
-        if (!silent) {
+        if (!currentSilent) {
           setFeedback({
             type: "error",
             text:
@@ -333,10 +447,11 @@ export default function PosPage() {
           });
         }
       } finally {
+        syncInFlightRef.current = false;
         setSyncing(false);
       }
     },
-    [auth, syncing, refreshOutbox],
+    [auth],
   );
 
   useEffect(() => {
@@ -373,10 +488,11 @@ export default function PosPage() {
     return () => window.clearInterval(timer);
   }, [isOnline, outboxItems, handleSyncNow]);
 
-  // Shortcut Keyboard: F2 fokus ke input scan/cari
+  // Shortcut Keyboard: F2 fokus ke input scan/cari (abaikan jika ada modal terbuka)
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "F2") {
+        if (hasOpenModalRef.current) return;
         e.preventDefault();
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
@@ -465,8 +581,9 @@ export default function PosPage() {
         type: "success",
         text: `Ditambahkan: ${product.name} (${unit.unitName})`,
       });
+      focusBarcodeInput();
     },
-    [],
+    [focusBarcodeInput],
   );
 
   // Dukungan Barcode Scanner (Enter langsung cocokkan barcode satuan -> barcode produk -> SKU)
@@ -484,6 +601,7 @@ export default function PosPage() {
       if (matchedUnit) {
         addToCart(product, matchedUnit);
         setSearch("");
+        focusBarcodeInput(true);
         return;
       }
     }
@@ -497,6 +615,7 @@ export default function PosPage() {
     if (exactProduct) {
       addToCart(exactProduct);
       setSearch("");
+      focusBarcodeInput(true);
       return;
     }
 
@@ -504,6 +623,19 @@ export default function PosPage() {
     if (filteredProducts.length === 1) {
       addToCart(filteredProducts[0]);
       setSearch("");
+      focusBarcodeInput(true);
+      return;
+    }
+
+    // 4. Jika tidak ada kecocokan, beri umpan balik jelas & kosongkan/fokus ulang input agar scan berikutnya tidak menumpuk
+    if (filteredProducts.length === 0) {
+      setFeedback({
+        type: "error",
+        text: `Produk/barcode "${raw}" tidak ditemukan.`,
+      });
+      setSearch("");
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
     }
   }
 
@@ -514,6 +646,13 @@ export default function PosPage() {
     setCart((prev) => {
       const target = prev.find((item) => item.lineKey === lineKey);
       if (!target) return prev;
+
+      if (patch.qty !== undefined && patch.qty !== "") {
+        const product = productMap.get(target.productId);
+        if (product && !product.isWeighable && !/^\d+$/.test(patch.qty)) {
+          return prev;
+        }
+      }
 
       const updated: CartItem = { ...target, ...patch };
 
@@ -612,11 +751,16 @@ export default function PosPage() {
     setOperationId(generateUuid());
     setShowParkInput(false);
     setParkLabel("");
+    focusBarcodeInput();
   }
 
   function parkCurrentCart(customLabel?: string) {
     if (!auth || enrichedCart.length === 0) return;
-    const scopeKey = buildScopeKey(auth.tenant.id, auth.store.id);
+    const scopeKey = buildScopeKey(
+      auth.tenant.id,
+      auth.store.id,
+      auth.user.id,
+    );
     const selectedCustomer = customers.find((c) => c.id === selectedCustomerId);
     const now = new Date();
     const label =
@@ -650,7 +794,11 @@ export default function PosPage() {
 
   function resumeHeldCart(record: HeldCartRecord) {
     if (!auth) return;
-    const scopeKey = buildScopeKey(auth.tenant.id, auth.store.id);
+    const scopeKey = buildScopeKey(
+      auth.tenant.id,
+      auth.store.id,
+      auth.user.id,
+    );
     let next = heldCarts.filter((h) => h.id !== record.id);
 
     // Jika keranjang aktif sedang terisi, parkir otomatis terlebih dahulu agar tidak hilang
@@ -673,23 +821,61 @@ export default function PosPage() {
       next = [autoRecord, ...next];
     }
 
+    const validItems = record.items.filter((item) => {
+      const product = productMap.get(item.productId);
+      if (!product) return false;
+      return product.units.some((u) => u.id === item.productUnitId);
+    });
+    const skippedItemsCount = record.items.length - validItems.length;
+
+    const hasCustomerId = Boolean(record.customerId);
+    const validCustomerId =
+      hasCustomerId && customers.some((c) => c.id === record.customerId)
+        ? record.customerId
+        : "";
+    const skippedCustomer = hasCustomerId && !validCustomerId;
+
     setHeldCarts(next);
     saveHeldCarts(scopeKey, next);
-    setCart(record.items);
-    setSelectedCustomerId(record.customerId);
+    setCart(validItems);
+    setSelectedCustomerId(validCustomerId);
     setOrderDiscount(record.orderDiscount);
     setNotes(record.notes);
     setPayments([{ id: "pay-1", method: "CASH", amount: "", referenceNo: "" }]);
     setShowHeldCartsModal(false);
-    setFeedback({
-      type: "success",
-      text: `Keranjang "${record.label}" dilanjutkan.`,
-    });
+
+    if (skippedItemsCount > 0 || skippedCustomer) {
+      const skippedParts: string[] = [];
+      if (skippedItemsCount > 0) {
+        skippedParts.push(
+          `${skippedItemsCount} item nonaktif atau satuan tidak tersedia dilewati`,
+        );
+      }
+      if (skippedCustomer) {
+        skippedParts.push("pelanggan nonaktif dilepas");
+      }
+      setFeedback({
+        type: "error",
+        text:
+          validItems.length === 0
+            ? `Keranjang "${record.label}" tidak memiliki item aktif yang tersisa (${skippedParts.join(", ")}).`
+            : `Keranjang "${record.label}" dilanjutkan dengan penyesuaian (${skippedParts.join(", ")}).`,
+      });
+    } else {
+      setFeedback({
+        type: "success",
+        text: `Keranjang "${record.label}" dilanjutkan.`,
+      });
+    }
   }
 
   function deleteHeldCart(id: string) {
     if (!auth) return;
-    const scopeKey = buildScopeKey(auth.tenant.id, auth.store.id);
+    const scopeKey = buildScopeKey(
+      auth.tenant.id,
+      auth.store.id,
+      auth.user.id,
+    );
     const next = heldCarts.filter((h) => h.id !== id);
     setHeldCarts(next);
     saveHeldCarts(scopeKey, next);
@@ -787,13 +973,19 @@ export default function PosPage() {
       const stockOnHand = new Decimal(
         row.product.stockBalance?.qtyOnHand ?? "0",
       );
+      const reservedQty = new Decimal(
+        row.product.stockBalance?.reservedQty ?? "0",
+      );
+      const freeStock = stockOnHand.minus(reservedQty).toDecimalPlaces(3);
       const totalRequestedBase =
         productDemandBase.get(row.product.id) ?? row.calc.qtyBase;
-      const exceedsStock = totalRequestedBase.gt(stockOnHand);
+      const exceedsStock = totalRequestedBase.gt(freeStock);
 
       return {
         ...row,
         stockOnHand,
+        reservedQty,
+        freeStock,
         totalRequestedBase,
         exceedsStock,
       };
@@ -808,10 +1000,29 @@ export default function PosPage() {
         ? orderDiscount
         : "0";
 
+    const rawSubtotal = enrichedCart
+      .reduce((acc, r) => acc.plus(r.calc.lineTotal), new Decimal(0))
+      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+
+    const itemDiscountTotal = enrichedCart
+      .reduce((acc, r) => acc.plus(r.calc.discountAmount), new Decimal(0))
+      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+
+    const grossSubtotalBeforeItemDiscount = enrichedCart
+      .reduce((acc, r) => acc.plus(r.calc.grossLineTotal), new Decimal(0))
+      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+
+    const exclusiveTax = calculateExclusiveTax({
+      subtotal: rawSubtotal,
+      orderDiscount: safeOrderDisc,
+      taxEnabled: Boolean(auth?.tenant.taxEnabled),
+      taxRatePct: auth?.tenant.taxRatePct ?? "0",
+    });
+
     const computed = calculateCartTotals({
       lineTotals: enrichedCart.map((r) => r.calc.lineTotal),
       discountTotal: safeOrderDisc,
-      taxTotal: "0",
+      taxTotal: exclusiveTax.toFixed(2),
     });
 
     const totalTierSavings = enrichedCart.reduce(
@@ -823,34 +1034,58 @@ export default function PosPage() {
       auth?.tenant.stockPolicy === "STRICT_STOCK" &&
       enrichedCart.some((r) => r.exceedsStock);
 
+    const discountApproval = auth
+      ? checkCashierDiscountNeedsApproval({
+          role: auth.role,
+          grossSubtotal: grossSubtotalBeforeItemDiscount,
+          itemDiscountTotal,
+          orderDiscount: computed.discountTotal,
+          cashierMaxDiscountPct: auth.tenant.cashierMaxDiscountPct ?? "0",
+        })
+      : null;
+
     return {
       ...computed,
+      itemDiscountTotal,
       totalTierSavings,
       hasStrictStockViolation,
+      discountApproval,
     };
-  }, [enrichedCart, orderDiscount, auth?.tenant.stockPolicy]);
+  }, [
+    enrichedCart,
+    orderDiscount,
+    auth,
+  ]);
 
   // Kalkulasi total pembayaran & kembalian
   const paymentSummary = useMemo(() => {
-    const totalPaid = payments.reduce((acc, p) => {
+    let paidTotal = new Decimal(0);
+    let nonCashPaid = new Decimal(0);
+    for (const p of payments) {
       const val =
         p.amount !== "" && !Number.isNaN(Number(p.amount)) && Number(p.amount) > 0
           ? new Decimal(p.amount)
           : new Decimal(0);
-      return acc.plus(val);
-    }, new Decimal(0));
+      paidTotal = paidTotal.plus(val);
+      if (p.method !== "CASH") {
+        nonCashPaid = nonCashPaid.plus(val);
+      }
+    }
 
-    const diff = totalPaid.minus(totals.grandTotal).toDecimalPlaces(2);
+    const hasNonCashOverpayment = nonCashPaid.gt(totals.grandTotal);
+    const diff = paidTotal.minus(totals.grandTotal).toDecimalPlaces(2);
     const isSufficient =
       enrichedCart.length > 0 &&
       totals.grandTotal.gte(0) &&
-      totalPaid.gte(totals.grandTotal) &&
+      paidTotal.gte(totals.grandTotal) &&
+      !hasNonCashOverpayment &&
       payments.every((p) => Number(p.amount) > 0);
 
     return {
-      totalPaid,
+      totalPaid: paidTotal,
       change: diff.gt(0) ? diff : new Decimal(0),
       shortfall: diff.isNegative() ? diff.abs() : new Decimal(0),
+      hasNonCashOverpayment,
       isSufficient,
     };
   }, [payments, totals.grandTotal, enrichedCart.length]);
@@ -865,7 +1100,7 @@ export default function PosPage() {
       };
       const autoAmount =
         method !== "CASH" && totals.grandTotal.gt(0)
-          ? totals.grandTotal.toFixed(0)
+          ? formatExactAmountInput(totals.grandTotal)
           : first.amount;
       return [{ ...first, method, amount: autoAmount }, ...prev.slice(1)];
     });
@@ -888,13 +1123,16 @@ export default function PosPage() {
         amount: "",
         referenceNo: "",
       };
-      return [{ ...first, amount: remaining.toFixed(0) }, ...prev.slice(1)];
+      return [
+        { ...first, amount: formatExactAmountInput(remaining) },
+        ...prev.slice(1),
+      ];
     });
   }
 
   function addSplitPayment() {
     const remaining = paymentSummary.shortfall.gt(0)
-      ? paymentSummary.shortfall.toFixed(0)
+      ? formatExactAmountInput(paymentSummary.shortfall)
       : "";
     setPayments((prev) => [
       ...prev,
@@ -924,7 +1162,7 @@ export default function PosPage() {
     auth?.role === "OWNER" || auth?.role === "ADMIN" || auth?.role === "CASHIER";
   const canVoidRole = auth?.role === "OWNER" || auth?.role === "ADMIN";
 
-  async function handleCheckout() {
+  async function handleCheckout(supervisorApprovalToken?: string) {
     setFeedback(null);
 
     if (!auth?.device) {
@@ -956,6 +1194,18 @@ export default function PosPage() {
       return;
     }
 
+    if (
+      enrichedCart.some(
+        (r) => !r.product.isWeighable && !r.calc.qty.isInteger(),
+      )
+    ) {
+      setFeedback({
+        type: "error",
+        text: "Kuantitas produk non-timbangan harus berupa bilangan bulat.",
+      });
+      return;
+    }
+
     if (totals.hasStrictStockViolation) {
       setFeedback({
         type: "error",
@@ -969,6 +1219,21 @@ export default function PosPage() {
         type: "error",
         text: `Nominal pembayaran masih kurang ${formatRupiah(paymentSummary.shortfall)}.`,
       });
+      return;
+    }
+
+    if (totals.discountApproval?.needsApproval && !supervisorApprovalToken) {
+      if (
+        !isOnline ||
+        (typeof navigator !== "undefined" && !navigator.onLine)
+      ) {
+        setFeedback({
+          type: "error",
+          text: "Diskon melebihi batas kasir membutuhkan koneksi internet untuk otorisasi PIN Supervisor.",
+        });
+        return;
+      }
+      setShowDiscountPinModal(true);
       return;
     }
 
@@ -989,6 +1254,7 @@ export default function PosPage() {
         referenceNo: p.referenceNo.trim() || null,
       })),
       notes: notes.trim() || null,
+      ...(supervisorApprovalToken ? { supervisorApprovalToken } : {}),
     };
 
     const saveOfflineFallback = async () => {
@@ -1018,6 +1284,7 @@ export default function PosPage() {
         subtotal: totals.subtotal.toFixed(2),
         discountTotal: totals.discountTotal.toFixed(2),
         taxTotal: totals.taxTotal.toFixed(2),
+        deliveryFee: "0.00",
         grandTotal: totals.grandTotal.toFixed(2),
         returnedTotal: "0.00",
         netGrandTotal: totals.grandTotal.toFixed(2),
@@ -1040,7 +1307,9 @@ export default function PosPage() {
           returnedQty: "0.000",
           remainingQty: r.calc.qty.toFixed(3),
           unitPriceSnapshot: r.calc.effectiveUnitPrice.toFixed(2),
-          costPriceSnapshot: r.product.costPrice,
+          costPriceSnapshot: new Decimal(r.product.costPrice)
+            .mul(new Decimal(r.unit.factorToBase))
+            .toFixed(2),
           discountAmount: r.calc.discountAmount.toFixed(2),
           lineTotal: r.calc.lineTotal.toFixed(2),
         })),
@@ -1055,7 +1324,11 @@ export default function PosPage() {
         returns: [],
       };
 
-      const scopeKey = buildScopeKey(auth.tenant.id, auth.store.id);
+      const scopeKey = buildScopeKey(
+        auth.tenant.id,
+        auth.store.id,
+        auth.user.id,
+      );
       await offlineDb.enqueueOfflineSale({
         operationId,
         scopeKey,
@@ -1111,6 +1384,10 @@ export default function PosPage() {
 
       const json = await res.json();
       if (!res.ok || !json.success) {
+        if (json.code === "SUPERVISOR_PIN_REQUIRED") {
+          setShowDiscountPinModal(true);
+          return;
+        }
         setFeedback({
           type: "error",
           text: json.message ?? "Gagal menyimpan transaksi penjualan.",
@@ -1129,8 +1406,15 @@ export default function PosPage() {
       // Segarkan stok katalog & ringkasan harian
       handleSyncNow(true);
     } catch {
-      // Koneksi putus saat kirim -> simpan aman ke Antrean Offline IndexedDB
       setIsOnline(false);
+      if (totals.discountApproval?.needsApproval) {
+        setFeedback({
+          type: "error",
+          text: "Koneksi terputus saat verifikasi diskon. Transaksi dengan diskon di atas batas kasir memerlukan koneksi internet.",
+        });
+        return;
+      }
+      // Koneksi putus saat kirim -> simpan aman ke Antrean Offline IndexedDB
       try {
         await saveOfflineFallback();
       } catch {
@@ -1158,12 +1442,20 @@ export default function PosPage() {
     setPayments((prev) => {
       if (prev.length !== 1 || prev[0].method === "CASH") return prev;
       const expected = totals.grandTotal.gt(0)
-        ? totals.grandTotal.toFixed(0)
+        ? formatExactAmountInput(totals.grandTotal)
         : "";
       if (prev[0].amount === expected) return prev;
       return [{ ...prev[0], amount: expected }];
     });
   }, [totals.grandTotal]);
+
+  const hasNonIntegerNonWeighableQty = useMemo(
+    () =>
+      enrichedCart.some(
+        (r) => !r.product.isWeighable && !r.calc.qty.isInteger(),
+      ),
+    [enrichedCart],
+  );
 
   const checkoutDisabledReason = useMemo(() => {
     if (!auth?.device) {
@@ -1175,8 +1467,14 @@ export default function PosPage() {
     if (enrichedCart.length === 0) {
       return "Klik produk di sebelah kiri atau tekan F2 untuk scan barcode.";
     }
+    if (hasNonIntegerNonWeighableQty) {
+      return "Kuantitas produk non-timbangan harus berupa bilangan bulat.";
+    }
     if (totals.hasStrictStockViolation) {
       return "Ada produk melebihi stok pada mode Stok Ketat.";
+    }
+    if (paymentSummary.hasNonCashOverpayment) {
+      return "Total pembayaran non-tunai (QRIS/Transfer) tidak boleh melebihi total belanja.";
     }
     if (!paymentSummary.isSufficient) {
       return `Masukkan nominal bayar atau klik tombol "Uang Pas" (kurang ${formatRupiah(paymentSummary.shortfall)}).`;
@@ -1187,7 +1485,9 @@ export default function PosPage() {
     auth?.role,
     canCheckoutRole,
     enrichedCart.length,
+    hasNonIntegerNonWeighableQty,
     totals.hasStrictStockViolation,
+    paymentSummary.hasNonCashOverpayment,
     paymentSummary.isSufficient,
     paymentSummary.shortfall,
   ]);
@@ -1212,9 +1512,11 @@ export default function PosPage() {
   useEffect(() => {
     function onFunctionKeys(e: KeyboardEvent) {
       if (e.key === "F9") {
+        if (hasOpenModalRef.current) return;
         e.preventDefault();
         handleCheckoutRef.current();
       } else if (e.key === "F8") {
+        if (hasOpenModalRef.current) return;
         e.preventDefault();
         openParkInputRef.current();
       } else if (e.key === "Escape") {
@@ -1661,13 +1963,20 @@ export default function PosPage() {
               <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-3">
                 {filteredProducts.map((product) => {
                   const defaultUnit = getDefaultUnit(product);
-                  const qtyOnHand = Number(
+                  const qtyOnHandDec = new Decimal(
                     product.stockBalance?.qtyOnHand ?? "0",
                   );
+                  const reservedQtyDec = new Decimal(
+                    product.stockBalance?.reservedQty ?? "0",
+                  );
+                  const freeStockDec = qtyOnHandDec
+                    .minus(reservedQtyDec)
+                    .toDecimalPlaces(3);
+                  const hasReserved = reservedQtyDec.gt(0);
                   const isLow =
-                    qtyOnHand <= Number(product.minStockAlert) ||
+                    freeStockDec.lte(new Decimal(product.minStockAlert)) ||
                     product.stockBalance?.hasShortage;
-                  const isNegative = qtyOnHand < 0;
+                  const isNegative = freeStockDec.isNegative();
                   const hasTiers = product.priceTiers.length > 0;
 
                   return (
@@ -1731,9 +2040,11 @@ export default function PosPage() {
                                   : "text-slate-600"
                             }`}
                           >
-                            Stok:{" "}
+                            {hasReserved ? "Bebas: " : "Stok: "}
                             {formatStock(
-                              product.stockBalance?.qtyOnHand ?? "0",
+                              hasReserved
+                                ? freeStockDec.toFixed(3)
+                                : qtyOnHandDec.toFixed(3),
                             )}{" "}
                             {product.baseUnit}
                           </span>
@@ -1743,6 +2054,13 @@ export default function PosPage() {
                             </span>
                           )}
                         </div>
+                        {hasReserved && (
+                          <div className="mt-0.5 text-[10px] font-semibold text-amber-800">
+                            Ditahan online:{" "}
+                            {formatStock(reservedQtyDec.toFixed(3))}{" "}
+                            {product.baseUnit}
+                          </div>
+                        )}
                       </div>
                     </button>
                   );
@@ -1860,12 +2178,17 @@ export default function PosPage() {
                   {canCheckoutRole && (
                     <button
                       type="button"
+                      disabled={!isOnline}
                       onClick={() => {
                         setQuickCustError(null);
                         setShowQuickCustomerModal(true);
                       }}
-                      title="Tambah pelanggan baru"
-                      className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
+                      title={
+                        isOnline
+                          ? "Tambah pelanggan baru"
+                          : "Butuh koneksi internet"
+                      }
+                      className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50"
                     >
                       <UserPlus aria-hidden="true" className="h-3.5 w-3.5" />
                       Baru
@@ -1889,7 +2212,15 @@ export default function PosPage() {
                   </div>
                 ) : (
                   enrichedCart.map(
-                    ({ item, product, unit, calc, stockOnHand, exceedsStock }) => (
+                    ({
+                      item,
+                      product,
+                      unit,
+                      calc,
+                      reservedQty,
+                      freeStock,
+                      exceedsStock,
+                    }) => (
                       <div key={item.lineKey} className="space-y-2 py-3">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
@@ -1966,7 +2297,10 @@ export default function PosPage() {
                               type="number"
                               aria-label={`Jumlah ${product.name}`}
                               step={product.isWeighable ? "0.001" : "1"}
-                              min="0.001"
+                              min={product.isWeighable ? "0.001" : "1"}
+                              inputMode={
+                                product.isWeighable ? "decimal" : "numeric"
+                              }
                               value={item.qty}
                               onChange={(e) =>
                                 updateCartItem(item.lineKey, {
@@ -2003,6 +2337,37 @@ export default function PosPage() {
                           </div>
                         </div>
 
+                        {/* Diskon Per Item */}
+                        <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-1.5 text-[11px]">
+                          <label
+                            htmlFor={`item-disc-${item.lineKey}`}
+                            className="font-semibold text-slate-600"
+                          >
+                            Diskon Item (Rp)
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            {calc.discountAmount.gt(0) && (
+                              <span className="font-semibold text-emerald-700">
+                                -{formatRupiah(calc.discountAmount)}
+                              </span>
+                            )}
+                            <input
+                              id={`item-disc-${item.lineKey}`}
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              inputMode="decimal"
+                              value={item.discountAmount}
+                              onChange={(e) =>
+                                updateCartItem(item.lineKey, {
+                                  discountAmount: e.target.value,
+                                })
+                              }
+                              className="h-9 w-28 rounded-lg border border-slate-300 bg-white px-2 text-right text-xs font-bold text-slate-900 focus:border-emerald-700"
+                            />
+                          </div>
+                        </div>
+
                         {/* Peringatan Stok Kurang */}
                         {exceedsStock && (
                           <div
@@ -2018,8 +2383,12 @@ export default function PosPage() {
                             />
                             <span>
                               {auth.tenant.stockPolicy === "STRICT_STOCK"
-                                ? `Stok kurang! Sisa ${formatStock(stockOnHand.toFixed(3))} ${product.baseUnit}`
-                                : `Melebihi stok tercatat (${formatStock(stockOnHand.toFixed(3))} ${product.baseUnit}), akan tercatat minus`}
+                                ? reservedQty.gt(0)
+                                  ? `Stok bebas kurang! Tersedia ${formatStock(Decimal.max(0, freeStock).toFixed(3))} ${product.baseUnit} (ditahan online: ${formatStock(reservedQty.toFixed(3))})`
+                                  : `Stok kurang! Sisa ${formatStock(freeStock.toFixed(3))} ${product.baseUnit}`
+                                : reservedQty.gt(0)
+                                  ? `Melebihi stok bebas (${formatStock(freeStock.toFixed(3))} ${product.baseUnit}, ditahan online: ${formatStock(reservedQty.toFixed(3))}), akan tercatat minus`
+                                  : `Melebihi stok tercatat (${formatStock(freeStock.toFixed(3))} ${product.baseUnit}), akan tercatat minus`}
                             </span>
                           </div>
                         )}
@@ -2048,6 +2417,15 @@ export default function PosPage() {
                     </div>
                   )}
 
+                  {totals.itemDiscountTotal.gt(0) && (
+                    <div className="flex justify-between text-emerald-700">
+                      <span>Total Diskon Item</span>
+                      <span className="font-bold">
+                        -{formatRupiah(totals.itemDiscountTotal)}
+                      </span>
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between gap-3">
                     <label
                       htmlFor="order-discount"
@@ -2059,11 +2437,38 @@ export default function PosPage() {
                       id="order-discount"
                       type="number"
                       min="0"
+                      step="0.01"
                       value={orderDiscount}
                       onChange={(e) => setOrderDiscount(e.target.value)}
                       className="min-h-11 w-32 rounded-lg border border-slate-300 bg-white px-2.5 text-right text-xs font-bold text-slate-900 focus:border-emerald-700"
                     />
                   </div>
+
+                  {auth.tenant.taxEnabled && (
+                    <div className="flex justify-between text-slate-700">
+                      <span>
+                        PPN ({Number(auth.tenant.taxRatePct ?? 0)}%)
+                      </span>
+                      <span className="font-bold text-slate-900">
+                        +{formatRupiah(totals.taxTotal)}
+                      </span>
+                    </div>
+                  )}
+
+                  {totals.discountApproval?.needsApproval && (
+                    <div className="flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-900">
+                      <ShieldCheck
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 shrink-0"
+                      />
+                      <span>
+                        Diskon {totals.discountApproval.discountPct.toFixed(1)}%
+                        melampaui batas kasir (
+                        {Number(auth.tenant.cashierMaxDiscountPct ?? 0)}%).
+                        Perlu PIN Supervisor saat bayar.
+                      </span>
+                    </div>
+                  )}
 
                   <div className="mt-2 flex items-center justify-between rounded-xl bg-pine px-3.5 py-2.5 text-white">
                     <span className="text-xs font-bold text-[#d8ede4]">
@@ -2144,6 +2549,7 @@ export default function PosPage() {
                           <input
                             type="number"
                             min="0"
+                            step="0.01"
                             aria-label={`Nominal pembayaran ${entry.method} baris ${idx + 1}`}
                             placeholder={`Nominal ${entry.method}`}
                             value={entry.amount}
@@ -2214,7 +2620,16 @@ export default function PosPage() {
 
                   {/* Status Kembalian / Kurang */}
                   <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-xs">
-                    {paymentSummary.shortfall.gt(0) ? (
+                    {paymentSummary.hasNonCashOverpayment ? (
+                      <>
+                        <span className="font-bold text-red-600">
+                          Non-Tunai Berlebih
+                        </span>
+                        <span className="font-extrabold text-red-600">
+                          Melebihi total belanja
+                        </span>
+                      </>
+                    ) : paymentSummary.shortfall.gt(0) ? (
                       <>
                         <span className="font-bold text-red-600">
                           Kurang Bayar
@@ -2251,7 +2666,7 @@ export default function PosPage() {
                   <button
                     type="button"
                     disabled={submitting || Boolean(checkoutDisabledReason)}
-                    onClick={handleCheckout}
+                    onClick={() => void handleCheckout()}
                     className="flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-copper px-5 text-sm font-extrabold text-white shadow-sm transition hover:bg-copper-hover active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-ink-muted"
                   >
                     <CheckCircle2 aria-hidden="true" className="h-5 w-5" />
@@ -2312,13 +2727,35 @@ export default function PosPage() {
           receiptPhone={auth.store.phone || auth.tenant.phone}
           receiptFooter={auth.tenant.receiptFooter}
           showStoreContact={auth.tenant.showStoreContactOnReceipt ?? true}
-          canVoid={
-            canVoidRole && !activeReceipt.receiptNumber.startsWith("OFFLINE-")
+          onlineShopPath={
+            auth.store.isOnlineEnabled ? `/shop/${auth.tenant.slug}` : null
           }
-          onClose={() => setActiveReceipt(null)}
+          canVoid={
+            !activeReceipt.receiptNumber.startsWith("OFFLINE-") &&
+            (canVoidRole || auth.role === "CASHIER")
+          }
+          requireSupervisorPin={!canVoidRole}
+          onClose={() => {
+            setActiveReceipt(null);
+            focusBarcodeInput();
+          }}
           onVoided={(updated) => {
             setActiveReceipt(updated);
             handleSyncNow(true);
+          }}
+        />
+      )}
+
+      {/* Modal PIN Supervisor untuk Otorisasi Diskon Kasir */}
+      {showDiscountPinModal && (
+        <SupervisorPinModal
+          scope="DISCOUNT"
+          title="Otorisasi Diskon Kasir"
+          description={`Total diskon ${formatRupiah(totals.discountApproval?.totalDiscount ?? 0)} (${totals.discountApproval?.discountPct.toFixed(1) ?? "0"}%) melampaui batas kasir (${Number(auth.tenant.cashierMaxDiscountPct ?? 0)}%). Minta OWNER atau ADMIN memasukkan PIN 6 digit.`}
+          onClose={() => setShowDiscountPinModal(false)}
+          onApproved={(approval) => {
+            setShowDiscountPinModal(false);
+            void handleCheckout(approval.approvalToken);
           }}
         />
       )}
@@ -2329,6 +2766,9 @@ export default function PosPage() {
           items={outboxItems}
           isOnline={isOnline}
           syncing={syncing}
+          canApprovePriceDrift={
+            auth.role === "OWNER" || auth.role === "ADMIN"
+          }
           onClose={() => setShowOutboxModal(false)}
           onSyncNow={() => handleSyncNow(false)}
           onRetryFailed={async (opId) => {
@@ -2339,7 +2779,9 @@ export default function PosPage() {
               priceDrift: null,
               resolvePriceDrift: "NONE",
             });
-            await refreshOutbox(buildScopeKey(auth.tenant.id, auth.store.id));
+            await refreshOutbox(
+              buildScopeKey(auth.tenant.id, auth.store.id, auth.user.id),
+            );
             await handleSyncNow(false);
           }}
           onAcceptPriceDrift={async (opId) => {
@@ -2348,12 +2790,16 @@ export default function PosPage() {
               lastError: null,
               resolvePriceDrift: "ADJUST_DISCOUNT",
             });
-            await refreshOutbox(buildScopeKey(auth.tenant.id, auth.store.id));
+            await refreshOutbox(
+              buildScopeKey(auth.tenant.id, auth.store.id, auth.user.id),
+            );
             await handleSyncNow(false);
           }}
           onRemoveItem={async (opId) => {
             await offlineDb.removeOutboxItem(opId);
-            await refreshOutbox(buildScopeKey(auth.tenant.id, auth.store.id));
+            await refreshOutbox(
+              buildScopeKey(auth.tenant.id, auth.store.id, auth.user.id),
+            );
           }}
           onPreviewReceipt={(sale) => {
             setShowOutboxModal(false);

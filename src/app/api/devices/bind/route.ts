@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { deviceService } from "@/server/services/device.service";
 
 const bindDeviceSchema = z.object({
@@ -10,12 +11,13 @@ const bindDeviceSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = await requireAuthContext();
+    const auth = await requireAuthContext({
+      allowedRoles: ["OWNER", "ADMIN", "CASHIER"],
+    });
     const body = await request.json();
     const parsed = bindDeviceSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const device = await deviceService.bindExistingDevice(auth, {
       deviceId: parsed.deviceId,

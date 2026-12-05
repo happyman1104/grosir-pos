@@ -73,6 +73,7 @@ export interface SaleDTO {
   subtotal: string;
   discountTotal: string;
   taxTotal: string;
+  deliveryFee: string;
   grandTotal: string;
   returnedTotal: string;
   netGrandTotal: string;

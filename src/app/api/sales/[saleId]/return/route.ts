@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { returnSaleSchema } from "@/features/pos/schemas";
 import { handleApiError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import { extractClientIpOrNull } from "@/server/auth/rate-limit";
 import { saleService } from "@/server/services/sale.service";
 
 export async function POST(
@@ -10,15 +11,14 @@ export async function POST(
 ) {
   try {
     const auth = await requireAuthContext({
-      allowedRoles: ["OWNER", "ADMIN"],
+      allowedRoles: ["OWNER", "ADMIN", "CASHIER"],
     });
 
     const { saleId } = await context.params;
     const body = await request.json();
     const parsed = returnSaleSchema.parse(body);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
 
     const result = await saleService.returnSaleItems(
       auth,

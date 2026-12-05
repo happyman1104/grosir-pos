@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { publicCheckoutSchema } from "@/features/o2o/schemas";
-import { AppError, handleApiError } from "@/lib/errors";
+import { handleApiError, TooManyRequestsError } from "@/lib/errors";
+import { getVerifiedConsumerContext } from "@/server/auth/consumer-guard";
 import {
   extractClientIp,
   publicOrderIpLimiter,
@@ -15,21 +16,21 @@ export async function POST(
     const ipAddress = extractClientIp(request.headers);
     const rateStatus = publicOrderIpLimiter.consume(ipAddress);
     if (!rateStatus.allowed) {
-      throw new AppError(
+      throw new TooManyRequestsError(
         `Terlalu banyak permintaan pesanan dalam waktu singkat. Coba lagi dalam ${rateStatus.retryAfterSeconds} detik.`,
-        429,
+        rateStatus.retryAfterSeconds,
       );
     }
 
     const { tenantSlug } = await context.params;
     const body = await request.json();
     const parsed = publicCheckoutSchema.parse(body);
+    const consumer = await getVerifiedConsumerContext();
 
-    const created = await o2oService.createPublicOrder(
-      tenantSlug,
-      parsed,
+    const created = await o2oService.createPublicOrder(tenantSlug, parsed, {
+      consumerAccountId: consumer?.id ?? null,
       ipAddress,
-    );
+    });
 
     return NextResponse.json(
       {

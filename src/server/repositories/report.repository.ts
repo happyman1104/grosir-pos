@@ -51,43 +51,74 @@ export const reportRepository = {
     scope: ReportScope;
     startDate: string;
     endDate: string;
+    maxTransactions?: number;
   }): Promise<SalesReportDTO> {
     const startBoundary = getJakartaDayRange(params.startDate).start;
     const endBoundary = getJakartaDayRange(params.endDate).end;
+    const storeScopeFilter =
+      params.scope === "CURRENT_STORE" ? { storeId: params.storeId } : {};
 
-    const sales = await prisma.sale.findMany({
-      where: {
-        tenantId: params.tenantId,
-        ...(params.scope === "CURRENT_STORE" ? { storeId: params.storeId } : {}),
-        soldAt: {
-          gte: startBoundary,
-          lte: endBoundary,
-        },
-      },
-      include: {
-        store: { select: { id: true, code: true, name: true } },
-        cashierUser: { select: { id: true, fullName: true } },
-        customer: { select: { name: true } },
-        items: {
-          include: {
-            product: { select: { baseUnit: true } },
+    const [sales, periodReturns] = await Promise.all([
+      prisma.sale.findMany({
+        where: {
+          tenantId: params.tenantId,
+          ...storeScopeFilter,
+          soldAt: {
+            gte: startBoundary,
+            lte: endBoundary,
           },
         },
-        payments: true,
-        returns: {
-          include: {
-            items: true,
+        include: {
+          store: { select: { id: true, code: true, name: true } },
+          cashierUser: { select: { id: true, fullName: true } },
+          customer: { select: { name: true } },
+          items: {
+            include: {
+              product: { select: { baseUnit: true } },
+            },
+          },
+          payments: true,
+          returns: {
+            include: {
+              items: true,
+            },
           },
         },
-      },
-      orderBy: [{ soldAt: "desc" }, { createdAt: "desc" }],
-    });
+        orderBy: [{ soldAt: "desc" }, { createdAt: "desc" }],
+      }),
+      prisma.saleReturn.findMany({
+        where: {
+          tenantId: params.tenantId,
+          ...storeScopeFilter,
+          returnedAt: {
+            gte: startBoundary,
+            lte: endBoundary,
+          },
+          sale: {
+            status: { not: "VOIDED" },
+          },
+        },
+        include: {
+          items: true,
+          sale: {
+            select: {
+              id: true,
+              grandTotal: true,
+              deliveryFee: true,
+              cashierUser: { select: { id: true, fullName: true } },
+            },
+          },
+        },
+      }),
+    ]);
 
     let completedTransactions = 0;
     let voidedTransactions = 0;
     let totalLineItems = 0;
     let grossSales = new Decimal(0);
     let totalDiscounts = new Decimal(0);
+    let returnsTotal = new Decimal(0);
+    let deliveryFeeTotal = new Decimal(0);
     let netRevenue = new Decimal(0);
     let estimatedCogs = new Decimal(0);
     let shortageSalesCount = 0;
@@ -95,10 +126,14 @@ export const reportRepository = {
     // Payment breakdown accumulators
     const paymentAcc = new Map<
       PaymentMethod,
-      { amount: Decimal; saleIds: Set<string> }
+      { amount: Decimal; refundAmount: Decimal; saleIds: Set<string> }
     >();
     for (const method of PAYMENT_METHODS) {
-      paymentAcc.set(method, { amount: new Decimal(0), saleIds: new Set() });
+      paymentAcc.set(method, {
+        amount: new Decimal(0),
+        refundAmount: new Decimal(0),
+        saleIds: new Set(),
+      });
     }
 
     // Daily accumulators
@@ -143,6 +178,10 @@ export const reportRepository = {
     >();
 
     const transactions: ReportTransactionRowDTO[] = [];
+    const periodSaleMerchandiseMap = new Map<
+      string,
+      { merchandiseNet: Decimal; dateKey: string }
+    >();
 
     for (const sale of sales) {
       let saleCogs = new Decimal(0);
@@ -158,50 +197,38 @@ export const reportRepository = {
         );
       }
 
-      // Hitung pengurangan akibat retur sebagian (PARTIAL_RETURN)
-      let saleReturnedTotal = new Decimal(0);
-      let saleReturnedCogs = new Decimal(0);
-      const returnedByProduct = new Map<
-        string,
-        { qtyBase: Decimal; revenue: Decimal; cogs: Decimal }
-      >();
-
+      // Hitung total retur atas struk ini untuk tampilan baris Detail Transaksi
+      let saleAllReturnedTotal = new Decimal(0);
+      let saleAllReturnedCogs = new Decimal(0);
       for (const ret of sale.returns) {
-        saleReturnedTotal = saleReturnedTotal.plus(
+        saleAllReturnedTotal = saleAllReturnedTotal.plus(
           new Decimal(ret.refundTotal.toString()),
         );
         for (const ri of ret.items) {
           const riCogs = new Decimal(ri.costPriceSnapshot.toString())
             .mul(new Decimal(ri.qty.toString()))
             .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-          saleReturnedCogs = saleReturnedCogs.plus(riCogs);
-
-          const prev = returnedByProduct.get(ri.productId) ?? {
-            qtyBase: new Decimal(0),
-            revenue: new Decimal(0),
-            cogs: new Decimal(0),
-          };
-          prev.qtyBase = prev.qtyBase.plus(new Decimal(ri.qtyBase.toString()));
-          prev.revenue = prev.revenue.plus(
-            new Decimal(ri.refundAmount.toString()),
-          );
-          prev.cogs = prev.cogs.plus(riCogs);
-          returnedByProduct.set(ri.productId, prev);
+          saleAllReturnedCogs = saleAllReturnedCogs.plus(riCogs);
         }
       }
 
-      const rawSaleGrandTotal = new Decimal(sale.grandTotal.toString());
-      const saleGrandTotal = Decimal.max(
+      const saleDeliveryFee = new Decimal(sale.deliveryFee.toString());
+      const rawMerchandiseTotal = Decimal.max(
         new Decimal(0),
-        rawSaleGrandTotal.minus(saleReturnedTotal),
+        new Decimal(sale.grandTotal.toString()).minus(saleDeliveryFee),
       ).toDecimalPlaces(2);
-      const effectiveSaleCogs = Decimal.max(
+      const txMerchandiseNet = Decimal.max(
         new Decimal(0),
-        saleCogs.minus(saleReturnedCogs),
+        rawMerchandiseTotal.minus(saleAllReturnedTotal),
+      ).toDecimalPlaces(2);
+      const txEffectiveCogs = Decimal.max(
+        new Decimal(0),
+        saleCogs.minus(saleAllReturnedCogs),
       ).toDecimalPlaces(2);
       const saleOrderDiscount = new Decimal(sale.discountTotal.toString());
-      const saleProfit = saleGrandTotal
-        .minus(effectiveSaleCogs)
+      const saleSubtotalDec = new Decimal(sale.subtotal.toString());
+      const txProfit = txMerchandiseNet
+        .minus(txEffectiveCogs)
         .toDecimalPlaces(2);
 
       const cashierEntry = cashierAcc.get(sale.cashierUser.id) ?? {
@@ -217,28 +244,31 @@ export const reportRepository = {
         new Set(sale.payments.map((p) => p.paymentMethod as PaymentMethod)),
       );
 
-      transactions.push({
-        id: sale.id,
-        receiptNumber: sale.receiptNumber,
-        soldAt: sale.soldAt.toISOString(),
-        soldAtJakarta: formatJakartaDateTime(sale.soldAt),
-        storeId: sale.store.id,
-        storeCode: sale.store.code,
-        storeName: sale.store.name,
-        cashierName: sale.cashierUser.fullName,
-        customerName: sale.customer?.name ?? null,
-        status: sale.status as SaleStatus,
-        paymentMethods,
-        itemCount: sale.items.length,
-        subtotal: new Decimal(sale.subtotal.toString())
-          .plus(saleItemDiscounts)
-          .toFixed(2),
-        discountTotal: saleOrderDiscount.plus(saleItemDiscounts).toFixed(2),
-        grandTotal: saleGrandTotal.toFixed(2),
-        cogs: effectiveSaleCogs.toFixed(2),
-        profit: saleProfit.toFixed(2),
-        hasStockShortage: sale.hasStockShortage,
-      });
+      if (
+        params.maxTransactions === undefined ||
+        transactions.length < params.maxTransactions
+      ) {
+        transactions.push({
+          id: sale.id,
+          receiptNumber: sale.receiptNumber,
+          soldAt: sale.soldAt.toISOString(),
+          soldAtJakarta: formatJakartaDateTime(sale.soldAt),
+          storeId: sale.store.id,
+          storeCode: sale.store.code,
+          storeName: sale.store.name,
+          cashierName: sale.cashierUser.fullName,
+          customerName: sale.customer?.name ?? null,
+          status: sale.status as SaleStatus,
+          paymentMethods,
+          itemCount: sale.items.length,
+          subtotal: saleSubtotalDec.plus(saleItemDiscounts).toFixed(2),
+          discountTotal: saleOrderDiscount.plus(saleItemDiscounts).toFixed(2),
+          grandTotal: txMerchandiseNet.toFixed(2),
+          cogs: txEffectiveCogs.toFixed(2),
+          profit: txProfit.toFixed(2),
+          hasStockShortage: sale.hasStockShortage,
+        });
+      }
 
       if (sale.status === "VOIDED") {
         voidedTransactions++;
@@ -253,20 +283,23 @@ export const reportRepository = {
         shortageSalesCount++;
       }
 
-      grossSales = grossSales
-        .plus(new Decimal(sale.subtotal.toString()))
-        .plus(saleItemDiscounts)
-        .minus(saleReturnedTotal);
+      grossSales = grossSales.plus(saleSubtotalDec).plus(saleItemDiscounts);
       totalDiscounts = totalDiscounts
         .plus(saleOrderDiscount)
         .plus(saleItemDiscounts);
-      netRevenue = netRevenue.plus(saleGrandTotal);
-      estimatedCogs = estimatedCogs.plus(effectiveSaleCogs);
+      deliveryFeeTotal = deliveryFeeTotal.plus(saleDeliveryFee);
+      netRevenue = netRevenue.plus(rawMerchandiseTotal);
+      estimatedCogs = estimatedCogs.plus(saleCogs);
 
+      const saleProfitGrossOfPeriodReturns = rawMerchandiseTotal
+        .minus(saleCogs)
+        .toDecimalPlaces(2);
       cashierEntry.completedTransactions++;
-      cashierEntry.netRevenue = cashierEntry.netRevenue.plus(saleGrandTotal);
-      cashierEntry.estimatedProfit =
-        cashierEntry.estimatedProfit.plus(saleProfit);
+      cashierEntry.netRevenue =
+        cashierEntry.netRevenue.plus(rawMerchandiseTotal);
+      cashierEntry.estimatedProfit = cashierEntry.estimatedProfit.plus(
+        saleProfitGrossOfPeriodReturns,
+      );
       cashierAcc.set(sale.cashierUser.id, cashierEntry);
 
       // Daily series aggregation (zona WIB)
@@ -277,11 +310,16 @@ export const reportRepository = {
         cogs: new Decimal(0),
       };
       dayEntry.transactions++;
-      dayEntry.revenue = dayEntry.revenue.plus(saleGrandTotal);
-      dayEntry.cogs = dayEntry.cogs.plus(effectiveSaleCogs);
+      dayEntry.revenue = dayEntry.revenue.plus(rawMerchandiseTotal);
+      dayEntry.cogs = dayEntry.cogs.plus(saleCogs);
       dailyAcc.set(dateKey, dayEntry);
 
-      // Payment breakdown (kurangi kembalian dari porsi CASH + kurangi refund retur)
+      periodSaleMerchandiseMap.set(sale.id, {
+        merchandiseNet: rawMerchandiseTotal,
+        dateKey,
+      });
+
+      // Payment breakdown (kurangi kembalian dari porsi CASH)
       let remainingChange = new Decimal(sale.changeTotal.toString());
       for (const payment of sale.payments) {
         const method = payment.paymentMethod as PaymentMethod;
@@ -299,19 +337,39 @@ export const reportRepository = {
         bucket.saleIds.add(sale.id);
       }
 
-      for (const ret of sale.returns) {
-        const method = ret.refundMethod as PaymentMethod;
-        const bucket = paymentAcc.get(method);
-        if (bucket) {
-          bucket.amount = bucket.amount.minus(
-            new Decimal(ret.refundTotal.toString()),
-          );
+      // Alokasikan diskon level-order & pajak barang secara proporsional ke tiap produk
+      const orderScaleFactor = saleSubtotalDec.gt(0)
+        ? rawMerchandiseTotal.div(saleSubtotalDec)
+        : new Decimal(1);
+
+      const allocatedItemRevenues = sale.items.map((item) =>
+        new Decimal(item.lineTotal.toString())
+          .mul(orderScaleFactor)
+          .toDecimalPlaces(2, Decimal.ROUND_HALF_UP),
+      );
+      const allocatedSum = allocatedItemRevenues.reduce(
+        (acc, val) => acc.plus(val),
+        new Decimal(0),
+      );
+      const roundingDiff = rawMerchandiseTotal.minus(allocatedSum);
+      if (!roundingDiff.isZero() && allocatedItemRevenues.length > 0) {
+        let targetIdx = -1;
+        for (let idx = allocatedItemRevenues.length - 1; idx >= 0; idx--) {
+          if (new Decimal(sale.items[idx].lineTotal.toString()).gt(0)) {
+            targetIdx = idx;
+            break;
+          }
+        }
+        if (targetIdx >= 0) {
+          allocatedItemRevenues[targetIdx] = Decimal.max(
+            new Decimal(0),
+            allocatedItemRevenues[targetIdx].plus(roundingDiff),
+          ).toDecimalPlaces(2);
         }
       }
 
-      // Product aggregation (net setelah retur sebagian)
-      for (const item of sale.items) {
-        const lineRevenue = new Decimal(item.lineTotal.toString());
+      sale.items.forEach((item, idx) => {
+        const lineRevenue = allocatedItemRevenues[idx] ?? new Decimal(0);
         const lineCogs = new Decimal(item.costPriceSnapshot.toString())
           .mul(new Decimal(item.qty.toString()))
           .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
@@ -334,24 +392,88 @@ export const reportRepository = {
         prodEntry.cogs = prodEntry.cogs.plus(lineCogs);
         prodEntry.saleIds.add(sale.id);
         productAcc.set(item.productId, prodEntry);
+      });
+    }
+
+    // Atribusikan seluruh retur berdasarkan tanggal returnedAt dalam periode laporan
+    const periodRefundBySale = new Map<string, Decimal>();
+    for (const ret of periodReturns) {
+      const retAmount = new Decimal(ret.refundTotal.toString());
+      returnsTotal = returnsTotal.plus(retAmount);
+
+      const prevForSale = periodRefundBySale.get(ret.saleId) ?? new Decimal(0);
+      periodRefundBySale.set(ret.saleId, prevForSale.plus(retAmount));
+
+      let retCogs = new Decimal(0);
+      for (const ri of ret.items) {
+        const riCogs = new Decimal(ri.costPriceSnapshot.toString())
+          .mul(new Decimal(ri.qty.toString()))
+          .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+        retCogs = retCogs.plus(riCogs);
+
+        const prodEntry = productAcc.get(ri.productId);
+        if (prodEntry) {
+          prodEntry.qtyBaseSold = Decimal.max(
+            new Decimal(0),
+            prodEntry.qtyBaseSold.minus(new Decimal(ri.qtyBase.toString())),
+          );
+          prodEntry.revenue = Decimal.max(
+            new Decimal(0),
+            prodEntry.revenue.minus(new Decimal(ri.refundAmount.toString())),
+          );
+          prodEntry.cogs = Decimal.max(
+            new Decimal(0),
+            prodEntry.cogs.minus(riCogs),
+          );
+          productAcc.set(ri.productId, prodEntry);
+        }
       }
 
-      for (const [productId, prodRet] of returnedByProduct.entries()) {
-        const prodEntry = productAcc.get(productId);
-        if (!prodEntry) continue;
-        prodEntry.qtyBaseSold = Decimal.max(
-          new Decimal(0),
-          prodEntry.qtyBaseSold.minus(prodRet.qtyBase),
-        );
-        prodEntry.revenue = Decimal.max(
-          new Decimal(0),
-          prodEntry.revenue.minus(prodRet.revenue),
-        );
-        prodEntry.cogs = Decimal.max(
-          new Decimal(0),
-          prodEntry.cogs.minus(prodRet.cogs),
-        );
-        productAcc.set(productId, prodEntry);
+      netRevenue = netRevenue.minus(retAmount);
+      estimatedCogs = estimatedCogs.minus(retCogs).toDecimalPlaces(2);
+
+      const retDateKey = getJakartaDateString(ret.returnedAt);
+      const dayEntry = dailyAcc.get(retDateKey) ?? {
+        transactions: 0,
+        revenue: new Decimal(0),
+        cogs: new Decimal(0),
+      };
+      dayEntry.revenue = dayEntry.revenue.minus(retAmount);
+      dayEntry.cogs = dayEntry.cogs.minus(retCogs).toDecimalPlaces(2);
+      dailyAcc.set(retDateKey, dayEntry);
+
+      const cashierId = ret.sale.cashierUser.id;
+      const cashierEntry = cashierAcc.get(cashierId) ?? {
+        cashierUserId: cashierId,
+        cashierName: ret.sale.cashierUser.fullName,
+        completedTransactions: 0,
+        voidedTransactions: 0,
+        netRevenue: new Decimal(0),
+        estimatedProfit: new Decimal(0),
+      };
+      cashierEntry.netRevenue = cashierEntry.netRevenue.minus(retAmount);
+      cashierEntry.estimatedProfit = cashierEntry.estimatedProfit.minus(
+        retAmount.minus(retCogs),
+      );
+      cashierAcc.set(cashierId, cashierEntry);
+
+      const refundMethod = ret.refundMethod as PaymentMethod;
+      const paymentBucket = paymentAcc.get(refundMethod);
+      if (paymentBucket) {
+        paymentBucket.refundAmount = paymentBucket.refundAmount.plus(retAmount);
+        paymentBucket.amount = paymentBucket.amount.minus(retAmount);
+      }
+    }
+
+    // Kurangi jumlah transaksi selesai jika struk periode ini diretur 100% nilainya
+    for (const [saleId, totalReturnedInPeriod] of periodRefundBySale.entries()) {
+      const meta = periodSaleMerchandiseMap.get(saleId);
+      if (meta && totalReturnedInPeriod.gte(meta.merchandiseNet)) {
+        completedTransactions = Math.max(0, completedTransactions - 1);
+        const dayEntry = dailyAcc.get(meta.dateKey);
+        if (dayEntry) {
+          dayEntry.transactions = Math.max(0, dayEntry.transactions - 1);
+        }
       }
     }
 
@@ -364,22 +486,29 @@ export const reportRepository = {
         ? netRevenue.div(completedTransactions).toDecimalPlaces(2)
         : new Decimal(0);
 
-    // Serialize payment breakdown
-    let totalPaymentsSum = new Decimal(0);
+    // Hitung proporsi hanya dari metode pembayaran yang bernilai positif agar persentase tidak negatif
+    let positivePaymentsSum = new Decimal(0);
     for (const bucket of paymentAcc.values()) {
-      totalPaymentsSum = totalPaymentsSum.plus(bucket.amount);
+      if (bucket.amount.gt(0)) {
+        positivePaymentsSum = positivePaymentsSum.plus(bucket.amount);
+      }
     }
 
     const paymentBreakdown: PaymentMethodBreakdownDTO[] = PAYMENT_METHODS.map(
       (method) => {
         const bucket = paymentAcc.get(method)!;
-        const pct = totalPaymentsSum.gt(0)
-          ? bucket.amount.div(totalPaymentsSum).mul(100).toDecimalPlaces(1)
-          : new Decimal(0);
+        const pct =
+          bucket.amount.gt(0) && positivePaymentsSum.gt(0)
+            ? bucket.amount
+                .div(positivePaymentsSum)
+                .mul(100)
+                .toDecimalPlaces(1)
+            : new Decimal(0);
         return {
           method,
           transactionCount: bucket.saleIds.size,
           totalAmount: bucket.amount.toFixed(2),
+          refundAmount: bucket.refundAmount.toFixed(2),
           percentage: pct.toFixed(1),
         };
       },
@@ -441,6 +570,11 @@ export const reportRepository = {
         estimatedProfit: c.estimatedProfit.toFixed(2),
       }));
 
+    const transactionsTotal = sales.length;
+    const transactionsTruncated =
+      params.maxTransactions !== undefined &&
+      transactionsTotal > params.maxTransactions;
+
     return {
       meta: {
         tenantName: params.tenantName,
@@ -461,6 +595,8 @@ export const reportRepository = {
         totalLineItems,
         grossSales: grossSales.toFixed(2),
         totalDiscounts: totalDiscounts.toFixed(2),
+        returnsTotal: returnsTotal.toFixed(2),
+        deliveryFeeTotal: deliveryFeeTotal.toFixed(2),
         netRevenue: netRevenue.toFixed(2),
         estimatedCogs: estimatedCogs.toFixed(2),
         grossProfit: grossProfit.toFixed(2),
@@ -473,6 +609,8 @@ export const reportRepository = {
       topProducts,
       cashierPerformance,
       transactions,
+      transactionsTruncated,
+      transactionsTotal,
     };
   },
 };

@@ -32,10 +32,13 @@ export async function middleware(request: NextRequest) {
   }
 
   if (AUTH_PAGES.includes(pathname) && session) {
-    if (request.nextUrl.searchParams.get("reason") === "expired") {
-      const response = NextResponse.next();
-      response.cookies.delete(SESSION_COOKIE_NAME);
-      return response;
+    // Jangan hapus cookie via GET (mencegah GET-based logout CSRF); biarkan /login?reason=expired
+    // memverifikasi ke /api/auth/me di sisi klien agar hanya sesi yang benar-benar tidak valid yang dibersihkan.
+    if (
+      pathname === "/login" &&
+      request.nextUrl.searchParams.get("reason") === "expired"
+    ) {
+      return NextResponse.next();
     }
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }

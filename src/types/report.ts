@@ -9,6 +9,8 @@ export interface ReportSummaryDTO {
   totalLineItems: number;
   grossSales: string;
   totalDiscounts: string;
+  returnsTotal?: string;
+  deliveryFeeTotal?: string;
   netRevenue: string;
   estimatedCogs: string;
   grossProfit: string;
@@ -21,6 +23,7 @@ export interface PaymentMethodBreakdownDTO {
   method: PaymentMethod;
   transactionCount: number;
   totalAmount: string;
+  refundAmount?: string;
   percentage: string;
 }
 
@@ -93,4 +96,6 @@ export interface SalesReportDTO {
   topProducts: TopProductReportDTO[];
   cashierPerformance: CashierPerformanceDTO[];
   transactions: ReportTransactionRowDTO[];
+  transactionsTruncated?: boolean;
+  transactionsTotal?: number;
 }

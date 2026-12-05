@@ -5,6 +5,7 @@ import {
   Calendar,
   FileText,
   Receipt,
+  RefreshCw,
   Search,
   X,
 } from "lucide-react";
@@ -50,21 +51,33 @@ export function SalesHistoryModal({
   const [sales, setSales] = useState<SaleDTO[]>([]);
   const [summary, setSummary] = useState<TodaySalesSummaryDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadHistory = useCallback(async (targetDate: string, keyword: string) => {
     setLoading(true);
+    setLoadError(null);
     try {
       const qs = new URLSearchParams();
       if (targetDate) qs.set("date", targetDate);
       if (keyword.trim()) qs.set("search", keyword.trim());
       qs.set("limit", "100");
 
-      const res = await fetch(`/api/sales?${qs.toString()}`);
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setSales(json.data.sales ?? []);
-        setSummary(json.data.summary ?? null);
+      const res = await fetch(`/api/sales?${qs.toString()}`, {
+        cache: "no-store",
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setLoadError(
+          json?.message ?? `Gagal memuat riwayat transaksi (HTTP ${res.status}).`,
+        );
+        return;
       }
+      setSales(json.data.sales ?? []);
+      setSummary(json.data.summary ?? null);
+    } catch {
+      setLoadError(
+        "Gagal terhubung ke server. Periksa koneksi internet lalu coba lagi.",
+      );
     } finally {
       setLoading(false);
     }
@@ -204,11 +217,34 @@ export function SalesHistoryModal({
 
         {/* Daftar Transaksi */}
         <div className="flex-1 overflow-y-auto px-6 py-4">
+          {loadError && (
+            <div
+              role="alert"
+              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800"
+            >
+              <div className="flex items-center gap-2">
+                <AlertTriangle
+                  aria-hidden="true"
+                  className="h-4 w-4 shrink-0"
+                />
+                <span>{loadError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadHistory(date, search)}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 text-xs font-extrabold text-red-800 hover:bg-red-100"
+              >
+                <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                Coba Lagi
+              </button>
+            </div>
+          )}
+
           {loading ? (
             <div className="py-12 text-center text-sm text-slate-500">
               Memuat riwayat transaksi...
             </div>
-          ) : sales.length === 0 ? (
+          ) : loadError && sales.length === 0 ? null : sales.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 py-12 text-center">
               <FileText
                 aria-hidden="true"

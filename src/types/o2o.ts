@@ -119,6 +119,7 @@ export interface OnlineOrderDTO {
   deliveryFee: string;
   grandTotal: string;
   stockReserved: boolean;
+  canConsumerCancel?: boolean;
   cancelReason: string | null;
   handledByName: string | null;
   linkedSaleId: string | null;
@@ -139,4 +140,37 @@ export interface OnlineOrderListStatsDTO {
   readyOrDeliveryCount: number;
   completedCount: number;
   cancelledCount: number;
+}
+
+export interface PublicShopDirectoryStoreDTO {
+  id: string;
+  code: string;
+  name: string;
+  address: string | null;
+  onlineDeliveryEnabled: boolean;
+  onlinePickupEnabled: boolean;
+  deliveryFee: string;
+  minOrderAmount: string;
+  freeDeliveryMinAmount: string | null;
+}
+
+export interface PublicShopDirectoryItemDTO {
+  id: string;
+  name: string;
+  slug: string;
+  businessType: BusinessType;
+  tagline: string | null;
+  city: string | null;
+  operatingHours: string | null;
+  productCount: number;
+  lowestDeliveryFee: string | null;
+  lowestFreeDeliveryMin: string | null;
+  hasDelivery: boolean;
+  hasPickup: boolean;
+  onlineStores: PublicShopDirectoryStoreDTO[];
+}
+
+export interface PublicShopDirectoryResponseDTO {
+  cities: string[];
+  shops: PublicShopDirectoryItemDTO[];
 }

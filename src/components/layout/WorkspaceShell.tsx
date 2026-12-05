@@ -3,6 +3,7 @@
 import {
   BarChart3,
   Building2,
+  ClipboardCheck,
   ClipboardList,
   KeyRound,
   LayoutDashboard,
@@ -32,7 +33,10 @@ import {
   CommandPaletteModal,
   type CommandPaletteNavItem,
 } from "@/components/layout/CommandPaletteModal";
+import { clearAllHeldCarts } from "@/features/pos/held-carts";
+import { offlineDb } from "@/features/sync/offline-db";
 import type { VerifiedAuthContext } from "@/types/auth";
+import type { TenantRole } from "@/types/enums";
 
 interface WorkspaceShellProps {
   auth: VerifiedAuthContext;
@@ -44,6 +48,7 @@ interface NavItem {
   label: string;
   icon: typeof LayoutDashboard;
   managerOnly: boolean;
+  hideForRoles?: TenantRole[];
   group: "ops" | "mgmt";
   highlight?: boolean;
 }
@@ -61,6 +66,7 @@ const NAV_ITEMS: NavItem[] = [
     label: "Kasir (POS)",
     icon: ShoppingCart,
     managerOnly: false,
+    hideForRoles: ["STOCK_KEEPER"],
     group: "ops",
     highlight: true,
   },
@@ -76,6 +82,7 @@ const NAV_ITEMS: NavItem[] = [
     label: "Shift Kasir",
     icon: Wallet,
     managerOnly: false,
+    hideForRoles: ["STOCK_KEEPER"],
     group: "ops",
   },
   {
@@ -86,10 +93,19 @@ const NAV_ITEMS: NavItem[] = [
     group: "ops",
   },
   {
+    href: "/inventory/opname",
+    label: "Stock Opname",
+    icon: ClipboardCheck,
+    managerOnly: false,
+    hideForRoles: ["CASHIER"],
+    group: "ops",
+  },
+  {
     href: "/customers",
     label: "Pelanggan",
     icon: Users,
     managerOnly: false,
+    hideForRoles: ["STOCK_KEEPER"],
     group: "ops",
   },
   {
@@ -130,6 +146,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
   const isPosRoute = pathname === "/pos" || pathname.startsWith("/pos/");
   const [collapsed, setCollapsed] = useState(isPosRoute);
   const [switching, setSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
@@ -192,8 +209,13 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
   }, [mobileMenuOpen]);
 
   const visibleItems = useMemo(
-    () => NAV_ITEMS.filter((item) => !item.managerOnly || auth.canSwitchStore),
-    [auth.canSwitchStore],
+    () =>
+      NAV_ITEMS.filter(
+        (item) =>
+          (!item.managerOnly || auth.canSwitchStore) &&
+          (!item.hideForRoles || !item.hideForRoles.includes(auth.role)),
+      ),
+    [auth.canSwitchStore, auth.role],
   );
   const opsItems = visibleItems.filter((item) => item.group === "ops");
   const mgmtItems = visibleItems.filter((item) => item.group === "mgmt");
@@ -221,6 +243,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
   async function handleStoreChange(nextStoreId: string) {
     if (nextStoreId === auth.store.id) return;
     setSwitching(true);
+    setSwitchError(null);
     try {
       const res = await fetch("/api/auth/switch-context", {
         method: "POST",
@@ -233,7 +256,12 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
 
       if (res.ok) {
         window.location.reload();
+        return;
       }
+      const json = await res.json().catch(() => null);
+      setSwitchError(json?.message ?? "Gagal berpindah cabang.");
+    } catch {
+      setSwitchError("Gagal terhubung ke server saat berpindah cabang.");
     } finally {
       setSwitching(false);
     }
@@ -242,7 +270,25 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
   async function handleLogout() {
     setLoggingOut(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      try {
+        await fetch("/api/auth/logout", { method: "POST" });
+      } catch {
+        // Tetap bersihkan cache lokal dan arahkan ke login meski sedang offline
+      }
+      try {
+        await offlineDb.clearLocalAuthCaches();
+        clearAllHeldCarts();
+        if (typeof window !== "undefined" && "caches" in window) {
+          const cacheKeys = await window.caches.keys();
+          await Promise.all(
+            cacheKeys
+              .filter((key) => key.startsWith("grosir-pos-shell-"))
+              .map((key) => window.caches.delete(key)),
+          );
+        }
+      } catch {
+        // Jangan gagalkan logout jika browser storage diblokir
+      }
       router.push("/login");
       router.refresh();
     } finally {
@@ -619,7 +665,25 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
         </header>
 
         {/* Konten Utama (Sisakan ruang bawah di HP agar tidak tertutup bottom nav) */}
-        <div className="min-w-0 flex-1 pb-24 md:pb-0">{children}</div>
+        <div className="min-w-0 flex-1 pb-24 md:pb-0">
+          {switchError && (
+            <div
+              role="alert"
+              className="mx-3 mt-3 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-bold text-red-800 sm:mx-4"
+            >
+              <span>{switchError}</span>
+              <button
+                type="button"
+                onClick={() => setSwitchError(null)}
+                aria-label="Tutup pesan gagal pindah cabang"
+                className="rounded-md p-1 text-red-700 hover:bg-red-100"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          {children}
+        </div>
       </div>
 
       {/* Bottom Navigation Bar Khusus Mobile (< md) */}
@@ -628,13 +692,23 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
         className="fixed inset-x-0 bottom-0 z-30 border-t border-canvas-border bg-[#faf7f2] pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_10px_rgba(22,27,24,0.08)] md:hidden print:hidden"
       >
         <div className="grid grid-cols-5 gap-0.5 px-1.5 py-1">
-          {(
-            [
-              { href: "/dashboard", label: "Beranda", icon: LayoutDashboard },
-              { href: "/pos", label: "Kasir", icon: ShoppingCart },
-              { href: "/products", label: "Produk", icon: Package },
-              { href: "/shifts", label: "Shift", icon: Wallet },
-            ] as const
+          {(auth.role === "STOCK_KEEPER"
+            ? ([
+                { href: "/dashboard", label: "Beranda", icon: LayoutDashboard },
+                { href: "/orders", label: "Pesanan", icon: ShoppingBag },
+                { href: "/products", label: "Produk", icon: Package },
+                {
+                  href: "/devices",
+                  label: "Perangkat",
+                  icon: MonitorSmartphone,
+                },
+              ] as const)
+            : ([
+                { href: "/dashboard", label: "Beranda", icon: LayoutDashboard },
+                { href: "/pos", label: "Kasir", icon: ShoppingCart },
+                { href: "/products", label: "Produk", icon: Package },
+                { href: "/shifts", label: "Shift", icon: Wallet },
+              ] as const)
           ).map((tab) => {
             const Icon = tab.icon;
             const isActive =

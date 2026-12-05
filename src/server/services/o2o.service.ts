@@ -7,9 +7,14 @@ import type {
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import { o2oRepository } from "@/server/repositories/o2o.repository";
 import type { VerifiedAuthContext } from "@/types/auth";
+import type { VerifiedConsumerContext } from "@/types/consumer";
 import type { OnlineOrderStatus } from "@/types/enums";
 
 export const o2oService = {
+  async listPublicShops(params?: { q?: string; city?: string }) {
+    return o2oRepository.listPublicShops(params);
+  },
+
   async getPublicStorefront(tenantSlug: string, storeId?: string) {
     return o2oRepository.getPublicStorefront({ tenantSlug, storeId });
   },
@@ -17,11 +22,15 @@ export const o2oService = {
   async createPublicOrder(
     tenantSlug: string,
     input: PublicCheckoutInput,
-    ipAddress?: string | null,
+    options?: {
+      consumerAccountId?: string | null;
+      ipAddress?: string | null;
+    },
   ) {
     return o2oRepository.createPublicOrder({
       tenantSlug,
       storeId: input.storeId,
+      consumerAccountId: options?.consumerAccountId ?? null,
       fulfillmentType: input.fulfillmentType,
       paymentMethod: input.paymentMethod,
       customerName: input.customerName,
@@ -29,14 +38,19 @@ export const o2oService = {
       deliveryAddress: input.deliveryAddress?.trim() || null,
       deliveryNotes: input.deliveryNotes?.trim() || null,
       items: input.items,
-      ipAddress,
+      ipAddress: options?.ipAddress,
     });
   },
 
-  async trackPublicOrder(orderNumber: string, token?: string | null) {
+  async trackPublicOrder(
+    orderNumber: string,
+    token?: string | null,
+    options?: { viewerConsumerId?: string | null },
+  ) {
     const order = await o2oRepository.findPublicOrderByNumber(
       orderNumber,
       token,
+      options,
     );
     if (!order) {
       throw new NotFoundError(
@@ -73,6 +87,16 @@ export const o2oService = {
     input: UpdateOrderStatusInput,
     ipAddress?: string | null,
   ) {
+    if (
+      auth.role === "STOCK_KEEPER" &&
+      (input.paymentStatus !== undefined ||
+        input.paymentReference !== undefined)
+    ) {
+      throw new ForbiddenError(
+        "STOCK_KEEPER tidak diizinkan mengubah status pembayaran pesanan.",
+      );
+    }
+
     return o2oRepository.transitionOrderStatusAtomic({
       tenantId: auth.tenant.id,
       storeId: auth.store.id,
@@ -138,6 +162,20 @@ export const o2oService = {
       actorUserId: auth.user.id,
       deviceId: auth.device?.id ?? null,
       reason: input.reason,
+      ipAddress,
+    });
+  },
+
+  async cancelOrderByConsumer(
+    consumer: VerifiedConsumerContext,
+    orderId: string,
+    reason: string,
+    ipAddress?: string | null,
+  ) {
+    return o2oRepository.cancelOrderByConsumerAtomic({
+      consumerId: consumer.id,
+      orderId,
+      reason,
       ipAddress,
     });
   },

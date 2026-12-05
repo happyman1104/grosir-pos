@@ -7,6 +7,11 @@ import { getJakartaDateSegment } from "../src/lib/date";
 const prisma = new PrismaClient();
 
 const DEMO_TENANT_SLUG = "agen-berkah-demo";
+const DEMO_TENANT_SLUGS = [
+  DEMO_TENANT_SLUG,
+  "grosir-nusantara-demo",
+  "kelontong-makmur-demo",
+];
 const DEMO_PASSWORD_PLAIN = "Demo1234!";
 const DEMO_USERS = [
   {
@@ -27,7 +32,20 @@ const DEMO_USERS = [
     phone: "081234560003",
     role: "STOCK_KEEPER" as const,
   },
+  {
+    email: "owner.nusantara@grosirpos.id",
+    fullName: "Hendra Wijaya (Owner Nusantara)",
+    phone: "081299001122",
+    role: "OWNER" as const,
+  },
+  {
+    email: "owner.makmur@grosirpos.id",
+    fullName: "Ibu Kartini (Owner Maju Makmur)",
+    phone: "081388007766",
+    role: "OWNER" as const,
+  },
 ];
+const DEMO_CONSUMER_PHONES = ["6281211112222", "6281333334444"];
 
 function daysAgoUtc(days: number, hourWib = 10, minute = 0): Date {
   const now = new Date();
@@ -39,40 +57,63 @@ function daysAgoUtc(days: number, hourWib = 10, minute = 0): Date {
 }
 
 async function cleanupExistingDemoTenant() {
-  const existing = await prisma.tenant.findUnique({
-    where: { slug: DEMO_TENANT_SLUG },
+  for (const slug of DEMO_TENANT_SLUGS) {
+    const existing = await prisma.tenant.findUnique({
+      where: { slug },
+      select: { id: true },
+    });
+
+    if (existing) {
+      const tid = existing.id;
+      await prisma.$transaction(async (tx) => {
+        await tx.saleReturnItem.deleteMany({ where: { tenantId: tid } });
+        await tx.saleReturn.deleteMany({ where: { tenantId: tid } });
+        await tx.salePayment.deleteMany({ where: { tenantId: tid } });
+        await tx.saleItem.deleteMany({ where: { tenantId: tid } });
+        await tx.sale.deleteMany({ where: { tenantId: tid } });
+        await tx.onlineOrderItem.deleteMany({ where: { tenantId: tid } });
+        await tx.onlineOrder.deleteMany({ where: { tenantId: tid } });
+        await tx.shiftCashMovement.deleteMany({ where: { tenantId: tid } });
+        await tx.cashierShift.deleteMany({ where: { tenantId: tid } });
+        await tx.stockMovement.deleteMany({ where: { tenantId: tid } });
+        await tx.stockBalance.deleteMany({ where: { tenantId: tid } });
+        await tx.productPriceTier.deleteMany({ where: { tenantId: tid } });
+        await tx.productUnit.deleteMany({ where: { tenantId: tid } });
+        await tx.product.deleteMany({ where: { tenantId: tid } });
+        await tx.customer.deleteMany({ where: { tenantId: tid } });
+        await tx.syncReceipt.deleteMany({ where: { tenantId: tid } });
+        await tx.syncChange.deleteMany({ where: { tenantId: tid } });
+        await tx.auditLog.deleteMany({ where: { tenantId: tid } });
+        await tx.walletTransaction.deleteMany({ where: { tenantId: tid } });
+        await tx.tenantWallet.deleteMany({ where: { tenantId: tid } });
+        await tx.device.deleteMany({ where: { tenantId: tid } });
+        await tx.tenantMember.deleteMany({ where: { tenantId: tid } });
+        await tx.store.deleteMany({ where: { tenantId: tid } });
+        await tx.tenant.delete({ where: { id: tid } });
+      });
+    }
+  }
+
+  // Bersihkan akun demo pembeli
+  const existingConsumers = await prisma.consumerAccount.findMany({
+    where: { phone: { in: DEMO_CONSUMER_PHONES } },
     select: { id: true },
   });
-
-  if (existing) {
-    const tid = existing.id;
-    await prisma.$transaction(async (tx) => {
-      await tx.saleReturnItem.deleteMany({ where: { tenantId: tid } });
-      await tx.saleReturn.deleteMany({ where: { tenantId: tid } });
-      await tx.salePayment.deleteMany({ where: { tenantId: tid } });
-      await tx.saleItem.deleteMany({ where: { tenantId: tid } });
-      await tx.sale.deleteMany({ where: { tenantId: tid } });
-      await tx.shiftCashMovement.deleteMany({ where: { tenantId: tid } });
-      await tx.cashierShift.deleteMany({ where: { tenantId: tid } });
-      await tx.stockMovement.deleteMany({ where: { tenantId: tid } });
-      await tx.stockBalance.deleteMany({ where: { tenantId: tid } });
-      await tx.productPriceTier.deleteMany({ where: { tenantId: tid } });
-      await tx.productUnit.deleteMany({ where: { tenantId: tid } });
-      await tx.product.deleteMany({ where: { tenantId: tid } });
-      await tx.customer.deleteMany({ where: { tenantId: tid } });
-      await tx.syncReceipt.deleteMany({ where: { tenantId: tid } });
-      await tx.syncChange.deleteMany({ where: { tenantId: tid } });
-      await tx.auditLog.deleteMany({ where: { tenantId: tid } });
-      await tx.walletTransaction.deleteMany({ where: { tenantId: tid } });
-      await tx.tenantWallet.deleteMany({ where: { tenantId: tid } });
-      await tx.device.deleteMany({ where: { tenantId: tid } });
-      await tx.tenantMember.deleteMany({ where: { tenantId: tid } });
-      await tx.store.deleteMany({ where: { tenantId: tid } });
-      await tx.tenant.delete({ where: { id: tid } });
+  if (existingConsumers.length > 0) {
+    const consumerIds = existingConsumers.map((c) => c.id);
+    await prisma.onlineOrder.updateMany({
+      where: { consumerAccountId: { in: consumerIds } },
+      data: { consumerAccountId: null },
+    });
+    await prisma.consumerAddress.deleteMany({
+      where: { consumerId: { in: consumerIds } },
+    });
+    await prisma.consumerAccount.deleteMany({
+      where: { id: { in: consumerIds } },
     });
   }
 
-  // Bersihkan akun demo khusus bila tidak terikat tenant lain
+  // Bersihkan akun staf demo khusus bila tidak terikat tenant lain
   for (const u of DEMO_USERS) {
     const found = await prisma.appUser.findUnique({
       where: { email: u.email },
@@ -130,6 +171,15 @@ async function main() {
       address: "Jl. Raya Pasar Induk No. 88",
       isMain: true,
       isActive: true,
+      isOnlineEnabled: true,
+      onlineDeliveryEnabled: true,
+      onlinePickupEnabled: true,
+      deliveryFee: "8000.00",
+      minOrderAmount: "50000.00",
+      freeDeliveryMinAmount: "150000.00",
+      onlineWhatsapp: null,
+      onlinePaymentNotes:
+        "Transfer BCA 1234567890 a.n. Agen Berkah Jaya atau minta QRIS via WhatsApp.",
     },
   });
 
@@ -142,12 +192,21 @@ async function main() {
       address: "Ruko Pasar Baru Blok C-12",
       isMain: false,
       isActive: true,
+      isOnlineEnabled: true,
+      onlineDeliveryEnabled: true,
+      onlinePickupEnabled: true,
+      deliveryFee: "5000.00",
+      minOrderAmount: "30000.00",
+      freeDeliveryMinAmount: "100000.00",
+      onlineWhatsapp: null,
+      onlinePaymentNotes:
+        "Bayar COD kurir atau Transfer Mandiri 9001234567 a.n. Agen Berkah Jaya.",
     },
   });
 
-  // 2. Buat 3 User Staf Demo
+  // 2. Buat 3 User Staf Demo untuk Toko 1 (agen-berkah-demo)
   const userRecords: Record<string, { id: string; fullName: string }> = {};
-  for (const u of DEMO_USERS) {
+  for (const u of DEMO_USERS.slice(0, 3)) {
     const user = await prisma.appUser.upsert({
       where: { email: u.email },
       update: { fullName: u.fullName, phone: u.phone, passwordHash, isActive: true },
@@ -981,15 +1040,669 @@ async function main() {
     },
   });
 
-  console.log("\n✅ Lingkungan Demo GrosirPOS siap digunakan untuk presentasi klien!");
-  console.log("---------------------------------------------------------------");
-  console.log("Toko Demo : Agen Sembako Berkah Jaya (Demo) [slug: agen-berkah-demo]");
-  console.log("Cabang    : [PST] Gudang & Toko Pusat  |  [CBG2] Cabang Pasar Baru");
-  console.log("Password  : Demo1234! (berlaku untuk semua akun demo)");
-  console.log("Akun Owner: demo.owner@grosirpos.id");
-  console.log("Akun Kasir: demo.kasir@grosirpos.id");
-  console.log("Akun Gudang: demo.gudang@grosirpos.id");
-  console.log("---------------------------------------------------------------\n");
+  // 9. Tambahkan 2 Toko Online Demo Lainnya agar Pembeli Punya Banyak Pilihan di /shop
+  async function seedAdditionalO2OShop(shopSpec: {
+    name: string;
+    slug: string;
+    businessType: "GROSIR" | "KELONTONG" | "HYBRID";
+    tagline: string;
+    ownerEmail: string;
+    ownerName: string;
+    ownerPhone: string;
+    city: string;
+    address: string;
+    operatingHours: string;
+    storeCode: string;
+    storeName: string;
+    deliveryFee: string;
+    minOrderAmount: string;
+    freeDeliveryMinAmount: string | null;
+    paymentNotes: string;
+    products: Array<{
+      sku: string;
+      name: string;
+      category: string;
+      baseUnit: string;
+      isWeighable: boolean;
+      costPrice: string;
+      baseSellPrice: string;
+      stockQty: string;
+      units: Array<{
+        unitName: string;
+        factorToBase: string;
+        sellPrice: string;
+        isBaseUnit: boolean;
+        isDefaultSaleUnit: boolean;
+      }>;
+      tiers: Array<{
+        unitName: string;
+        minQty: string;
+        price: string;
+        tierLabel: string;
+      }>;
+    }>;
+  }) {
+    const newTenant = await prisma.tenant.create({
+      data: {
+        name: shopSpec.name,
+        slug: shopSpec.slug,
+        businessType: shopSpec.businessType,
+        tagline: shopSpec.tagline,
+        ownerName: shopSpec.ownerName,
+        email: shopSpec.ownerEmail,
+        phone: shopSpec.ownerPhone,
+        city: shopSpec.city,
+        address: shopSpec.address,
+        operatingHours: shopSpec.operatingHours,
+        stockPolicy: "ALLOW_NEGATIVE_WITH_FLAG",
+        isActive: true,
+      },
+    });
+
+    await prisma.tenantWallet.create({
+      data: {
+        tenantId: newTenant.id,
+        balance: "0.00",
+        currency: "IDR",
+        isActive: true,
+      },
+    });
+
+    const newStore = await prisma.store.create({
+      data: {
+        tenantId: newTenant.id,
+        code: shopSpec.storeCode,
+        name: shopSpec.storeName,
+        phone: null,
+        address: shopSpec.address,
+        isMain: true,
+        isActive: true,
+        isOnlineEnabled: true,
+        onlineDeliveryEnabled: true,
+        onlinePickupEnabled: true,
+        deliveryFee: shopSpec.deliveryFee,
+        minOrderAmount: shopSpec.minOrderAmount,
+        freeDeliveryMinAmount: shopSpec.freeDeliveryMinAmount,
+        onlineWhatsapp: null,
+        onlinePaymentNotes: shopSpec.paymentNotes,
+      },
+    });
+
+    const ownerUser = await prisma.appUser.upsert({
+      where: { email: shopSpec.ownerEmail },
+      update: {
+        fullName: shopSpec.ownerName,
+        phone: shopSpec.ownerPhone,
+        passwordHash,
+        isActive: true,
+      },
+      create: {
+        email: shopSpec.ownerEmail,
+        fullName: shopSpec.ownerName,
+        phone: shopSpec.ownerPhone,
+        passwordHash,
+        isActive: true,
+      },
+    });
+
+    await prisma.tenantMember.create({
+      data: {
+        tenantId: newTenant.id,
+        userId: ownerUser.id,
+        defaultStoreId: newStore.id,
+        role: "OWNER",
+        isActive: true,
+      },
+    });
+
+    await prisma.device.create({
+      data: {
+        tenantId: newTenant.id,
+        storeId: newStore.id,
+        deviceCode: "KASIR-01",
+        deviceName: `Kasir Utama ${shopSpec.storeName}`,
+        lastSeenAt: new Date(),
+        isActive: true,
+      },
+    });
+
+    const seededProds: Array<{
+      id: string;
+      sku: string;
+      name: string;
+      costPrice: string;
+      units: Array<{ id: string; unitName: string; factorToBase: string; sellPrice: string }>;
+    }> = [];
+
+    for (const pSpec of shopSpec.products) {
+      const p = await prisma.product.create({
+        data: {
+          tenantId: newTenant.id,
+          sku: pSpec.sku,
+          name: pSpec.name,
+          category: pSpec.category,
+          baseUnit: pSpec.baseUnit,
+          isWeighable: pSpec.isWeighable,
+          costPrice: pSpec.costPrice,
+          baseSellPrice: pSpec.baseSellPrice,
+          minStockAlert: "20.000",
+          isActive: true,
+          isOnlineVisible: true,
+        },
+      });
+
+      const createdUnits = [];
+      const unitByName = new Map<string, string>();
+      for (const u of pSpec.units) {
+        const createdU = await prisma.productUnit.create({
+          data: {
+            tenantId: newTenant.id,
+            productId: p.id,
+            unitName: u.unitName,
+            factorToBase: u.factorToBase,
+            sellPrice: u.sellPrice,
+            isBaseUnit: u.isBaseUnit,
+            isDefaultSaleUnit: u.isDefaultSaleUnit,
+            isActive: true,
+          },
+        });
+        unitByName.set(u.unitName, createdU.id);
+        createdUnits.push({
+          id: createdU.id,
+          unitName: createdU.unitName,
+          factorToBase: u.factorToBase,
+          sellPrice: u.sellPrice,
+        });
+      }
+
+      for (const t of pSpec.tiers) {
+        await prisma.productPriceTier.create({
+          data: {
+            tenantId: newTenant.id,
+            productId: p.id,
+            productUnitId: unitByName.get(t.unitName) ?? null,
+            minQty: t.minQty,
+            price: t.price,
+            tierLabel: t.tierLabel,
+            isActive: true,
+          },
+        });
+      }
+
+      await prisma.stockBalance.create({
+        data: {
+          tenantId: newTenant.id,
+          storeId: newStore.id,
+          productId: p.id,
+          qtyOnHand: pSpec.stockQty,
+          reservedQty: "0.000",
+          hasShortage: false,
+          version: 1,
+        },
+      });
+
+      seededProds.push({
+        id: p.id,
+        sku: p.sku,
+        name: p.name,
+        costPrice: pSpec.costPrice,
+        units: createdUnits,
+      });
+    }
+
+    return { tenant: newTenant, store: newStore, ownerUser, products: seededProds };
+  }
+
+  await seedAdditionalO2OShop({
+    name: "Grosir Minuman & Snack Nusantara (Demo)",
+    slug: "grosir-nusantara-demo",
+    businessType: "GROSIR",
+    tagline: "Distributor Minuman Karton, Air Mineral & Aneka Snack",
+    ownerEmail: "owner.nusantara@grosirpos.id",
+    ownerName: "Hendra Wijaya",
+    ownerPhone: "081299001122",
+    city: "Jakarta Timur",
+    address: "Jl. Raya Penggilingan No. 45, Cakung, Jakarta Timur",
+    operatingHours: "Senin - Sabtu, 08.00 - 20.00 WIB",
+    storeCode: "JKT",
+    storeName: "Gudang Cakung",
+    deliveryFee: "10000.00",
+    minOrderAmount: "75000.00",
+    freeDeliveryMinAmount: "200000.00",
+    paymentNotes:
+      "Transfer BNI 4455667788 a.n. Grosir Nusantara atau bayar COD di tempat.",
+    products: [
+      {
+        sku: "AQU-GLS-240",
+        name: "Aqua Air Mineral Gelas 220ml",
+        category: "Minuman",
+        baseUnit: "PCS",
+        isWeighable: false,
+        costPrice: "650.00",
+        baseSellPrice: "1000.00",
+        stockQty: "2400.000",
+        units: [
+          { unitName: "PCS", factorToBase: "1.000", sellPrice: "1000.00", isBaseUnit: true, isDefaultSaleUnit: false },
+          { unitName: "Dus (48 Cup)", factorToBase: "48.000", sellPrice: "36000.00", isBaseUnit: false, isDefaultSaleUnit: true },
+        ],
+        tiers: [
+          { unitName: "Dus (48 Cup)", minQty: "5.000", price: "34000.00", tierLabel: "Grosir 5+ Dus" },
+          { unitName: "Dus (48 Cup)", minQty: "15.000", price: "32500.00", tierLabel: "Partai 15+ Dus" },
+        ],
+      },
+      {
+        sku: "TEH-PUC-350",
+        name: "Teh Pucuk Harum 350ml",
+        category: "Minuman",
+        baseUnit: "PCS",
+        isWeighable: false,
+        costPrice: "2600.00",
+        baseSellPrice: "3500.00",
+        stockQty: "720.000",
+        units: [
+          { unitName: "Botol", factorToBase: "1.000", sellPrice: "3500.00", isBaseUnit: true, isDefaultSaleUnit: true },
+          { unitName: "Karton (24 Btl)", factorToBase: "24.000", sellPrice: "70000.00", isBaseUnit: false, isDefaultSaleUnit: false },
+        ],
+        tiers: [
+          { unitName: "Karton (24 Btl)", minQty: "3.000", price: "67000.00", tierLabel: "Grosir 3+ Karton" },
+        ],
+      },
+      {
+        sku: "LMI-600ML",
+        name: "Le Minerale Botol 600ml",
+        category: "Minuman",
+        baseUnit: "PCS",
+        isWeighable: false,
+        costPrice: "2100.00",
+        baseSellPrice: "3000.00",
+        stockQty: "960.000",
+        units: [
+          { unitName: "Botol", factorToBase: "1.000", sellPrice: "3000.00", isBaseUnit: true, isDefaultSaleUnit: false },
+          { unitName: "Dus (24 Btl)", factorToBase: "24.000", sellPrice: "56000.00", isBaseUnit: false, isDefaultSaleUnit: true },
+        ],
+        tiers: [
+          { unitName: "Dus (24 Btl)", minQty: "5.000", price: "53500.00", tierLabel: "Grosir 5+ Dus" },
+        ],
+      },
+      {
+        sku: "KPL-API-MIX",
+        name: "Kopi Kapal Api Special Mix",
+        category: "Minuman Sachet",
+        baseUnit: "PCS",
+        isWeighable: false,
+        costPrice: "1200.00",
+        baseSellPrice: "1500.00",
+        stockQty: "1000.000",
+        units: [
+          { unitName: "Sachet", factorToBase: "1.000", sellPrice: "1500.00", isBaseUnit: true, isDefaultSaleUnit: false },
+          { unitName: "Renceng (10)", factorToBase: "10.000", sellPrice: "13500.00", isBaseUnit: false, isDefaultSaleUnit: true },
+        ],
+        tiers: [
+          { unitName: "Renceng (10)", minQty: "6.000", price: "12800.00", tierLabel: "Grosir 6+ Renceng" },
+        ],
+      },
+      {
+        sku: "CHT-BBQ-68",
+        name: "Chitato Rasa Sapi Panggang 68g",
+        category: "Snack",
+        baseUnit: "PCS",
+        isWeighable: false,
+        costPrice: "7800.00",
+        baseSellPrice: "10500.00",
+        stockQty: "240.000",
+        units: [
+          { unitName: "PCS", factorToBase: "1.000", sellPrice: "10500.00", isBaseUnit: true, isDefaultSaleUnit: true },
+          { unitName: "Pack (10)", factorToBase: "10.000", sellPrice: "90000.00", isBaseUnit: false, isDefaultSaleUnit: false },
+        ],
+        tiers: [
+          { unitName: "PCS", minQty: "5.000", price: "9500.00", tierLabel: "Hemat 5+ PCS" },
+        ],
+      },
+    ],
+  });
+
+  const makmurShop = await seedAdditionalO2OShop({
+    name: "Warung Kelontong Maju Makmur (Demo)",
+    slug: "kelontong-makmur-demo",
+    businessType: "KELONTONG",
+    tagline: "Kebutuhan Dapur Segar & Harian Gratis Ongkir Sekitar Margonda",
+    ownerEmail: "owner.makmur@grosirpos.id",
+    ownerName: "Ibu Kartini",
+    ownerPhone: "081388007766",
+    city: "Kota Depok",
+    address: "Jl. Margonda Raya Gang Kober No. 18, Depok",
+    operatingHours: "Setiap hari, 06.30 - 21.30 WIB",
+    storeCode: "DPK",
+    storeName: "Toko Margonda",
+    deliveryFee: "0.00",
+    minOrderAmount: "25000.00",
+    freeDeliveryMinAmount: null,
+    paymentNotes:
+      "Gratis ongkir area Margonda & sekitarnya. Pembayaran bisa COD atau QRIS di toko.",
+    products: [
+      {
+        sku: "TLR-AYM-KG",
+        name: "Telur Ayam Negeri Segar Curah",
+        category: "Dapur Segar",
+        baseUnit: "KG",
+        isWeighable: true,
+        costPrice: "25000.00",
+        baseSellPrice: "28500.00",
+        stockQty: "120.000",
+        units: [
+          { unitName: "KG", factorToBase: "1.000", sellPrice: "28500.00", isBaseUnit: true, isDefaultSaleUnit: true },
+        ],
+        tiers: [
+          { unitName: "KG", minQty: "5.000", price: "27500.00", tierLabel: "Grosir 5+ Kg" },
+        ],
+      },
+      {
+        sku: "BRS-PDW-5KG",
+        name: "Beras Pandan Wangi Pulen Curah",
+        category: "Sembako",
+        baseUnit: "KG",
+        isWeighable: true,
+        costPrice: "14500.00",
+        baseSellPrice: "16500.00",
+        stockQty: "200.000",
+        units: [
+          { unitName: "KG", factorToBase: "1.000", sellPrice: "16500.00", isBaseUnit: true, isDefaultSaleUnit: true },
+          { unitName: "Karung 10Kg", factorToBase: "10.000", sellPrice: "158000.00", isBaseUnit: false, isDefaultSaleUnit: false },
+        ],
+        tiers: [
+          { unitName: "KG", minQty: "5.000", price: "16000.00", tierLabel: "Hemat 5+ Kg" },
+        ],
+      },
+      {
+        sku: "KCP-BGO-520",
+        name: "Kecap Manis Bango Pouch 520ml",
+        category: "Bumbu Dapur",
+        baseUnit: "PCS",
+        isWeighable: false,
+        costPrice: "21500.00",
+        baseSellPrice: "24500.00",
+        stockQty: "60.000",
+        units: [
+          { unitName: "PCS", factorToBase: "1.000", sellPrice: "24500.00", isBaseUnit: true, isDefaultSaleUnit: true },
+        ],
+        tiers: [
+          { unitName: "PCS", minQty: "3.000", price: "23500.00", tierLabel: "Hemat 3+ Pcs" },
+        ],
+      },
+      {
+        sku: "SKM-FRL-545",
+        name: "Susu Kental Manis Frisian Flag 545g",
+        category: "Sarapan",
+        baseUnit: "PCS",
+        isWeighable: false,
+        costPrice: "15200.00",
+        baseSellPrice: "17500.00",
+        stockQty: "72.000",
+        units: [
+          { unitName: "Pouch", factorToBase: "1.000", sellPrice: "17500.00", isBaseUnit: true, isDefaultSaleUnit: true },
+        ],
+        tiers: [],
+      },
+      {
+        sku: "SLG-LQT-750",
+        name: "Sunlight Sabun Cuci Piring Jeruk Nipis 750ml",
+        category: "Kebersihan",
+        baseUnit: "PCS",
+        isWeighable: false,
+        costPrice: "12500.00",
+        baseSellPrice: "15000.00",
+        stockQty: "84.000",
+        units: [
+          { unitName: "Pouch", factorToBase: "1.000", sellPrice: "15000.00", isBaseUnit: true, isDefaultSaleUnit: true },
+        ],
+        tiers: [
+          { unitName: "Pouch", minQty: "4.000", price: "14000.00", tierLabel: "Hemat 4+ Pouch" },
+        ],
+      },
+    ],
+  });
+
+  // 10. Buat 2 Akun Demo Pembeli + Buku Alamat + Contoh Pesanan Online O2O
+  const consumerSiti = await prisma.consumerAccount.create({
+    data: {
+      phone: "6281211112222",
+      fullName: "Ibu Siti (Warung Barokah)",
+      email: "siti.warung@demo.id",
+      passwordHash,
+      isActive: true,
+      addresses: {
+        create: [
+          {
+            label: "Warung",
+            recipientName: "Ibu Siti",
+            recipientPhone: "6281211112222",
+            fullAddress: "Jl. Kemerdekaan Barat Blok D No. 14, Bekasi Utara",
+            notes: "Sebelah konter pulsa",
+            isDefault: true,
+          },
+          {
+            label: "Rumah",
+            recipientName: "Ibu Siti",
+            recipientPhone: "6281211112222",
+            fullAddress: "Perum Taman Harapan Blok A2 No. 7, Bekasi",
+            notes: "Pagar hitam dekat pos satpam",
+            isDefault: false,
+          },
+        ],
+      },
+    },
+  });
+
+  const consumerHendra = await prisma.consumerAccount.create({
+    data: {
+      phone: "6281333334444",
+      fullName: "Bapak Hendra",
+      email: "hendra.pembeli@demo.id",
+      passwordHash,
+      isActive: true,
+      addresses: {
+        create: [
+          {
+            label: "Rumah",
+            recipientName: "Bapak Hendra",
+            recipientPhone: "6281333334444",
+            fullAddress: "Jl. Kober Gang Anggrek No. 5, Margonda, Depok",
+            notes: "Rumah cat krem",
+            isDefault: true,
+          },
+        ],
+      },
+    },
+  });
+
+  const minyakProd = createdProducts.find((p) => p.sku === "MYK-TRP-1L") ?? createdProducts[1];
+  const indomieDusUnit = indomie.units.find((u) => u.unitName === "Dus") ?? indomie.units[0];
+  const minyakDusUnit = minyakProd.units.find((u) => u.unitName === "Dus") ?? minyakProd.units[0];
+
+  // Pesanan Selesai di Agen Berkah Jaya (untuk uji 1-Click Reorder Ibu Siti)
+  await prisma.onlineOrder.create({
+    data: {
+      tenantId: tenant.id,
+      storeId: storePusat.id,
+      consumerAccountId: consumerSiti.id,
+      handledByUserId: userRecords.CASHIER.id,
+      orderNumber: "ORD-PST-DEMO-DONE",
+      publicToken: "demo-token-siti-done-01",
+      status: "COMPLETED",
+      fulfillmentType: "DELIVERY",
+      paymentMethod: "TRANSFER",
+      paymentStatus: "PAID",
+      customerName: consumerSiti.fullName,
+      customerPhone: consumerSiti.phone,
+      deliveryAddress: "Jl. Kemerdekaan Barat Blok D No. 14, Bekasi Utara",
+      deliveryNotes: "Titip di meja depan warung",
+      subtotal: "787000.00",
+      wholesaleSavings: "21000.00",
+      deliveryFee: "0.00",
+      grandTotal: "787000.00",
+      stockReserved: false,
+      confirmedAt: daysAgoUtc(1, 9, 10),
+      preparedAt: daysAgoUtc(1, 9, 25),
+      dispatchedAt: daysAgoUtc(1, 10, 0),
+      completedAt: daysAgoUtc(1, 10, 45),
+      createdAt: daysAgoUtc(1, 9, 0),
+      items: {
+        create: [
+          {
+            tenantId: tenant.id,
+            storeId: storePusat.id,
+            productId: indomie.id,
+            productUnitId: indomieDusUnit.id,
+            productNameSnapshot: indomie.name,
+            skuSnapshot: indomie.sku,
+            unitNameSnapshot: indomieDusUnit.unitName,
+            factorToBaseSnapshot: "40.000",
+            qty: "5.000",
+            qtyBase: "200.000",
+            regularUnitPriceSnapshot: "118000.00",
+            unitPriceSnapshot: "115000.00",
+            costPriceSnapshot: "110000.00",
+            appliedTierLabel: "Grosir 5+ Dus",
+            lineTotal: "575000.00",
+          },
+          {
+            tenantId: tenant.id,
+            storeId: storePusat.id,
+            productId: minyakProd.id,
+            productUnitId: minyakDusUnit.id,
+            productNameSnapshot: minyakProd.name,
+            skuSnapshot: minyakProd.sku,
+            unitNameSnapshot: minyakDusUnit.unitName,
+            factorToBaseSnapshot: "12.000",
+            qty: "1.000",
+            qtyBase: "12.000",
+            regularUnitPriceSnapshot: "212000.00",
+            unitPriceSnapshot: "212000.00",
+            costPriceSnapshot: "194400.00",
+            appliedTierLabel: null,
+            lineTotal: "212000.00",
+          },
+        ],
+      },
+    },
+  });
+
+  // Pesanan Baru Menunggu Konfirmasi di Agen Berkah Jaya (muncul di badge /orders)
+  await prisma.onlineOrder.create({
+    data: {
+      tenantId: tenant.id,
+      storeId: storePusat.id,
+      consumerAccountId: consumerSiti.id,
+      orderNumber: "ORD-PST-DEMO-NEW1",
+      publicToken: "demo-token-siti-new-02",
+      status: "NEW",
+      fulfillmentType: "DELIVERY",
+      paymentMethod: "CASH",
+      paymentStatus: "UNPAID",
+      customerName: consumerSiti.fullName,
+      customerPhone: consumerSiti.phone,
+      deliveryAddress: "Jl. Kemerdekaan Barat Blok D No. 14, Bekasi Utara",
+      deliveryNotes: "Siapkan kembalian Rp 50.000",
+      subtotal: "236000.00",
+      wholesaleSavings: "0.00",
+      deliveryFee: "0.00",
+      grandTotal: "236000.00",
+      stockReserved: false,
+      items: {
+        create: [
+          {
+            tenantId: tenant.id,
+            storeId: storePusat.id,
+            productId: indomie.id,
+            productUnitId: indomieDusUnit.id,
+            productNameSnapshot: indomie.name,
+            skuSnapshot: indomie.sku,
+            unitNameSnapshot: indomieDusUnit.unitName,
+            factorToBaseSnapshot: "40.000",
+            qty: "2.000",
+            qtyBase: "80.000",
+            regularUnitPriceSnapshot: "118000.00",
+            unitPriceSnapshot: "118000.00",
+            costPriceSnapshot: "110000.00",
+            appliedTierLabel: null,
+            lineTotal: "236000.00",
+          },
+        ],
+      },
+    },
+  });
+
+  // Pesanan Aktif (PREPARING) Bapak Hendra di Warung Maju Makmur (tahan stok 2 KG telur)
+  const telurProd = makmurShop.products[0];
+  const telurUnit = telurProd.units[0];
+  await prisma.onlineOrder.create({
+    data: {
+      tenantId: makmurShop.tenant.id,
+      storeId: makmurShop.store.id,
+      consumerAccountId: consumerHendra.id,
+      handledByUserId: makmurShop.ownerUser.id,
+      orderNumber: "ORD-DPK-DEMO-PREP",
+      publicToken: "demo-token-hendra-03",
+      status: "PREPARING",
+      fulfillmentType: "PICKUP",
+      paymentMethod: "QRIS",
+      paymentStatus: "PAID",
+      customerName: consumerHendra.fullName,
+      customerPhone: consumerHendra.phone,
+      deliveryNotes: "Diambil jam 4 sore",
+      subtotal: "57000.00",
+      wholesaleSavings: "0.00",
+      deliveryFee: "0.00",
+      grandTotal: "57000.00",
+      stockReserved: true,
+      confirmedAt: daysAgoUtc(0, 10, 5),
+      preparedAt: daysAgoUtc(0, 10, 15),
+      items: {
+        create: [
+          {
+            tenantId: makmurShop.tenant.id,
+            storeId: makmurShop.store.id,
+            productId: telurProd.id,
+            productUnitId: telurUnit.id,
+            productNameSnapshot: telurProd.name,
+            skuSnapshot: telurProd.sku,
+            unitNameSnapshot: telurUnit.unitName,
+            factorToBaseSnapshot: "1.000",
+            qty: "2.000",
+            qtyBase: "2.000",
+            regularUnitPriceSnapshot: "28500.00",
+            unitPriceSnapshot: "28500.00",
+            costPriceSnapshot: telurProd.costPrice,
+            appliedTierLabel: null,
+            lineTotal: "57000.00",
+          },
+        ],
+      },
+    },
+  });
+  await prisma.stockBalance.update({
+    where: {
+      storeId_productId: {
+        storeId: makmurShop.store.id,
+        productId: telurProd.id,
+      },
+    },
+    data: { reservedQty: "2.000" },
+  });
+
+  console.log("\nLingkungan Demo GrosirPOS (Multi-Toko + Akun Pembeli) siap digunakan!");
+  console.log("--------------------------------------------------------------------");
+  console.log("Password semua akun demo (Toko & Pembeli): Demo1234!");
+  console.log("1. Toko 1: Agen Sembako Berkah Jaya (Demo) [slug: agen-berkah-demo | Bekasi]");
+  console.log("   Owner : demo.owner@grosirpos.id | Kasir: demo.kasir@grosirpos.id | Gudang: demo.gudang@grosirpos.id");
+  console.log("2. Toko 2: Grosir Minuman & Snack Nusantara (Demo) [slug: grosir-nusantara-demo | Jakarta Timur]");
+  console.log("   Owner : owner.nusantara@grosirpos.id");
+  console.log("3. Toko 3: Warung Kelontong Maju Makmur (Demo) [slug: kelontong-makmur-demo | Kota Depok]");
+  console.log("   Owner : owner.makmur@grosirpos.id");
+  console.log("Akun Pembeli Demo (/shop/login):");
+  console.log("   Pembeli 1: 081211112222 (Ibu Siti / Warung Barokah - punya 2 alamat & riwayat reorder)");
+  console.log("   Pembeli 2: 081333334444 (Bapak Hendra - punya 1 pesanan pickup aktif)");
+  console.log("--------------------------------------------------------------------\n");
 }
 
 main()

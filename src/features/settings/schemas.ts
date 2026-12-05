@@ -1,6 +1,26 @@
 import { z } from "zod";
 import { BUSINESS_TYPES, STOCK_POLICIES, TENANT_ROLES } from "@/types/enums";
 
+const percentageSchema = z
+  .union([z.string(), z.number()])
+  .transform((val) => String(val).trim())
+  .refine(
+    (val) =>
+      /^\d+(\.\d{1,2})?$/.test(val) &&
+      Number.isFinite(Number(val)) &&
+      Number(val) >= 0 &&
+      Number(val) <= 100,
+    { message: "Persentase harus bernilai antara 0 sampai 100." },
+  );
+
+const optionalSupervisorPinSchema = z
+  .union([
+    z.string().trim().regex(/^\d{6}$/, "PIN Supervisor harus 6 digit angka."),
+    z.literal(""),
+    z.null(),
+  ])
+  .optional();
+
 export const updateTenantSettingsSchema = z.object({
   name: z
     .string()
@@ -68,6 +88,9 @@ export const updateTenantSettingsSchema = z.object({
     .nullable()
     .optional(),
   showStoreContactOnReceipt: z.boolean().optional(),
+  taxEnabled: z.boolean().optional(),
+  taxRatePct: percentageSchema.optional(),
+  cashierMaxDiscountPct: percentageSchema.optional(),
 });
 
 export const createStoreSchema = z.object({
@@ -174,6 +197,7 @@ export const createStaffSchema = z.object({
     .uuid("Outlet penugasan tidak valid.")
     .nullable()
     .optional(),
+  supervisorPin: optionalSupervisorPinSchema,
 });
 
 export const updateStaffSchema = z.object({
@@ -202,6 +226,8 @@ export const updateStaffSchema = z.object({
       message: "Kata sandi baru minimal 8 karakter.",
     })
     .optional(),
+  supervisorPin: optionalSupervisorPinSchema,
+  clearSupervisorPin: z.boolean().optional(),
 });
 
 export type UpdateTenantSettingsInput = z.infer<

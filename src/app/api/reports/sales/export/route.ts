@@ -1,7 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { salesReportQuerySchema } from "@/features/reports/schemas";
-import { handleApiError } from "@/lib/errors";
+import { handleApiError, TooManyRequestsError } from "@/lib/errors";
 import { requireAuthContext } from "@/server/auth/guard";
+import {
+  extractClientIpOrNull,
+  reportExportLimiter,
+} from "@/server/auth/rate-limit";
 import { buildSalesReportExcel } from "@/server/reports/excel-builder";
 import { reportService } from "@/server/services/report.service";
 
@@ -10,6 +14,14 @@ export async function GET(request: NextRequest) {
     const auth = await requireAuthContext({
       allowedRoles: ["OWNER", "ADMIN"],
     });
+
+    const rateLimit = reportExportLimiter.consume(auth.user.id);
+    if (!rateLimit.allowed) {
+      throw new TooManyRequestsError(
+        "Terlalu banyak permintaan ekspor Excel. Silakan tunggu beberapa saat lalu coba lagi.",
+        rateLimit.retryAfterSeconds,
+      );
+    }
 
     const { searchParams } = new URL(request.url);
     const parsed = salesReportQuerySchema.parse({
@@ -21,8 +33,7 @@ export async function GET(request: NextRequest) {
     const report = await reportService.getSalesReport(auth, parsed);
     const excelBytes = await buildSalesReportExcel(report);
 
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const ipAddress = extractClientIpOrNull(request.headers);
     await reportService.logExcelExport(
       auth,
       parsed,
@@ -34,7 +45,7 @@ export async function GET(request: NextRequest) {
       parsed.scope === "ALL_STORES" ? "SEMUA-CABANG" : auth.store.code;
     const filename = `Laporan-Penjualan-${scopeLabel}-${parsed.startDate}-sd-${parsed.endDate}.xlsx`;
 
-    return new NextResponse(Buffer.from(excelBytes), {
+    return new NextResponse(excelBytes as Uint8Array<ArrayBuffer>, {
       status: 200,
       headers: {
         "Content-Type":

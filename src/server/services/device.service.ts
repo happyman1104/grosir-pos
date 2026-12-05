@@ -67,12 +67,15 @@ export const deviceService = {
       deviceFingerprint: input.deviceFingerprint,
     });
 
+    const currentUser = await authRepository.findUserById(auth.user.id);
+
     await setSessionCookie({
       userId: auth.user.id,
       tenantId: auth.tenant.id,
       storeId: auth.store.id,
       deviceId: created.id,
       role: auth.role,
+      tokenVersion: currentUser?.tokenVersion ?? 1,
     });
 
     await authRepository.createAuditLog({
@@ -118,12 +121,15 @@ export const deviceService = {
 
     await deviceRepository.touchLastSeen(auth.tenant.id, device.id);
 
+    const currentUser = await authRepository.findUserById(auth.user.id);
+
     await setSessionCookie({
       userId: auth.user.id,
       tenantId: auth.tenant.id,
       storeId: auth.store.id,
       deviceId: device.id,
       role: auth.role,
+      tokenVersion: currentUser?.tokenVersion ?? 1,
     });
 
     await authRepository.createAuditLog({
@@ -187,12 +193,14 @@ export const deviceService = {
 
     // Jika perangkat yang sedang terikat pada sesi ini dinonaktifkan, lepaskan ikatannya
     if (input.isActive === false && auth.device?.id === updated.id) {
+      const currentUser = await authRepository.findUserById(auth.user.id);
       await setSessionCookie({
         userId: auth.user.id,
         tenantId: auth.tenant.id,
         storeId: auth.store.id,
         deviceId: null,
         role: auth.role,
+        tokenVersion: currentUser?.tokenVersion ?? 1,
       });
     }
 
@@ -200,7 +208,7 @@ export const deviceService = {
       tenantId: auth.tenant.id,
       storeId: auth.store.id,
       actorUserId: auth.user.id,
-      deviceId: updated.id,
+      deviceId: auth.device?.id ?? null,
       action: "DEVICE_UPDATED",
       entityType: "DEVICE",
       entityId: updated.id,

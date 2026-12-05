@@ -8,7 +8,9 @@ export async function GET(
   context: { params: Promise<{ shiftId: string }> },
 ) {
   try {
-    const auth = await requireAuthContext();
+    const auth = await requireAuthContext({
+      allowedRoles: ["OWNER", "ADMIN", "CASHIER"],
+    });
     const { shiftId } = await context.params;
 
     const shift = await shiftService.getShiftDetail(auth, shiftId);

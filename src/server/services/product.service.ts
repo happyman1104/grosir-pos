@@ -5,6 +5,7 @@ import {
   type UpsertPriceTierInput,
   type UpsertProductUnitInput,
 } from "@/server/repositories/product.repository";
+import { productImageStorage } from "@/server/storage/image-storage";
 import type { VerifiedAuthContext } from "@/types/auth";
 
 export interface SaveProductInput {
@@ -22,11 +23,26 @@ export interface SaveProductInput {
   minStockAlert: string;
   initialStockQty?: string;
   isActive?: boolean;
+  expectedVersion?: number;
   units: UpsertProductUnitInput[];
   priceTiers: UpsertPriceTierInput[];
 }
 
-function normalizeAndValidateUnits(
+function validateProductImageUrlTenant(
+  tenantId: string,
+  imageUrl: string | null | undefined,
+): void {
+  const clean = imageUrl?.trim();
+  if (!clean) return;
+  if (
+    clean.startsWith("/api/uploads/products/") &&
+    !clean.startsWith(`/api/uploads/products/${tenantId}/`)
+  ) {
+    throw new AppError("URL foto produk tidak valid untuk tenant ini.", 400);
+  }
+}
+
+export function normalizeAndValidateUnits(
   baseUnit: string,
   baseSellPrice: string,
   productBarcode: string | null,
@@ -54,9 +70,10 @@ function normalizeAndValidateUnits(
   } else {
     units[existingBaseIdx] = {
       ...units[existingBaseIdx],
-      unitName: units[existingBaseIdx].unitName.trim() || cleanBaseUnit,
+      unitName: cleanBaseUnit,
       barcode: units[existingBaseIdx].barcode?.trim() || productBarcode,
       factorToBase: "1.000",
+      sellPrice: baseSellPrice,
       isBaseUnit: true,
     };
   }
@@ -118,13 +135,24 @@ function normalizeAndValidateUnits(
   return normalized;
 }
 
-function validatePriceTiers(
-  normalizedUnits: readonly UpsertProductUnitInput[],
+export function validatePriceTiersLogic(
+  normalizedUnits: readonly Pick<UpsertProductUnitInput, "unitName">[],
   priceTiers: readonly UpsertPriceTierInput[],
 ): void {
   const validUnitNames = new Set(
     normalizedUnits.map((u) => u.unitName.trim().toLowerCase()),
   );
+
+  const grouped = new Map<
+    string,
+    Array<{
+      unitName: string;
+      minQty: Decimal;
+      maxQty: Decimal | null;
+      rawMinQty: string;
+      rawMaxQty: string | null;
+    }>
+  >();
 
   for (const tier of priceTiers) {
     const unitKey = tier.unitName.trim().toLowerCase();
@@ -136,8 +164,20 @@ function validatePriceTiers(
     }
 
     const minQty = new Decimal(tier.minQty);
-    if (tier.maxQty !== null && tier.maxQty !== undefined && tier.maxQty !== "") {
-      const maxQty = new Decimal(tier.maxQty);
+    if (minQty.lte(0)) {
+      throw new AppError(
+        `Minimal kuantitas (${tier.minQty}) pada tier harga harus lebih besar dari 0.`,
+        400,
+      );
+    }
+
+    let maxQty: Decimal | null = null;
+    if (
+      tier.maxQty !== null &&
+      tier.maxQty !== undefined &&
+      tier.maxQty !== ""
+    ) {
+      maxQty = new Decimal(tier.maxQty);
       if (maxQty.lt(minQty)) {
         throw new AppError(
           `Maksimal kuantitas (${tier.maxQty}) tidak boleh lebih kecil dari minimal kuantitas (${tier.minQty}) pada tier harga.`,
@@ -145,19 +185,72 @@ function validatePriceTiers(
         );
       }
     }
+
+    const scopeKey = tier.storeSpecific ? "STORE" : "GLOBAL";
+    const groupKey = `${unitKey}::${scopeKey}`;
+    const list = grouped.get(groupKey) ?? [];
+    list.push({
+      unitName: tier.unitName.trim(),
+      minQty,
+      maxQty,
+      rawMinQty: tier.minQty,
+      rawMaxQty: maxQty ? tier.maxQty ?? null : null,
+    });
+    grouped.set(groupKey, list);
+  }
+
+  for (const entries of grouped.values()) {
+    if (entries.length <= 1) continue;
+
+    entries.sort((a, b) => {
+      const cmpMin = a.minQty.comparedTo(b.minQty);
+      if (cmpMin !== 0) return cmpMin;
+      if (a.maxQty === null && b.maxQty === null) return 0;
+      if (a.maxQty === null) return 1;
+      if (b.maxQty === null) return -1;
+      return a.maxQty.comparedTo(b.maxQty);
+    });
+
+    for (let i = 1; i < entries.length; i++) {
+      const prev = entries[i - 1];
+      const curr = entries[i];
+
+      if (prev.minQty.eq(curr.minQty)) {
+        throw new AppError(
+          `Minimal kuantitas (${curr.rawMinQty}) duplikat untuk satuan "${curr.unitName}" pada tier harga grosir.`,
+          400,
+        );
+      }
+
+      if (prev.maxQty === null || curr.minQty.lte(prev.maxQty)) {
+        throw new AppError(
+          `Rentang kuantitas tier harga untuk satuan "${curr.unitName}" saling tumpang tindih. Pastikan batas maksimal tier sebelumnya lebih kecil dari minimal tier berikutnya.`,
+          400,
+        );
+      }
+    }
   }
 }
+
+export const validatePriceTiers = validatePriceTiersLogic;
 
 export const productService = {
   async listProducts(
     auth: VerifiedAuthContext,
-    params?: { search?: string; includeInactive?: boolean },
+    params?: {
+      search?: string;
+      includeInactive?: boolean;
+      limit?: number;
+      offset?: number;
+    },
   ) {
     return productRepository.listByTenantAndStore({
       tenantId: auth.tenant.id,
       storeId: auth.store.id,
       search: params?.search,
       includeInactive: params?.includeInactive,
+      limit: params?.limit,
+      offset: params?.offset,
     });
   },
 
@@ -178,6 +271,8 @@ export const productService = {
     input: SaveProductInput,
     ipAddress?: string | null,
   ) {
+    validateProductImageUrlTenant(auth.tenant.id, input.imageUrl);
+
     const normalizedSku = input.sku.toUpperCase().trim();
     const existingSku = await productRepository.findBySku(
       auth.tenant.id,
@@ -196,7 +291,7 @@ export const productService = {
       cleanBarcode,
       input.units,
     );
-    validatePriceTiers(normalizedUnits, input.priceTiers);
+    validatePriceTiersLogic(normalizedUnits, input.priceTiers);
 
     // Validasi keunikan seluruh barcode (produk & satuan) dalam satu tenant
     const barcodesToCheck = new Set<string>();
@@ -256,6 +351,49 @@ export const productService = {
       throw new NotFoundError("Produk tidak ditemukan.");
     }
 
+    if (
+      input.expectedVersion !== undefined &&
+      input.expectedVersion !== existing.version
+    ) {
+      throw new ConflictError(
+        "Data produk telah diubah pengguna lain. Muat ulang lalu coba lagi.",
+      );
+    }
+
+    const nextImageUrl =
+      input.imageUrl !== undefined
+        ? input.imageUrl?.trim() || null
+        : existing.imageUrl;
+    validateProductImageUrlTenant(auth.tenant.id, nextImageUrl);
+
+    const nextBaseUnit = input.baseUnit.toUpperCase().trim();
+    if (nextBaseUnit !== existing.baseUnit.toUpperCase().trim()) {
+      const locked = await productRepository.hasBaseUnitLockHistory(
+        auth.tenant.id,
+        productId,
+      );
+      if (locked) {
+        throw new AppError(
+          "Satuan dasar tidak dapat diubah karena produk sudah memiliki riwayat mutasi stok, transaksi penjualan, atau saldo stok aktif.",
+          400,
+        );
+      }
+    }
+
+    const nextIsActive = input.isActive ?? existing.isActive;
+    if (!nextIsActive) {
+      const blocked = await productRepository.hasActiveDeactivationBlocker(
+        auth.tenant.id,
+        productId,
+      );
+      if (blocked) {
+        throw new AppError(
+          "Produk tidak dapat dinonaktifkan karena masih memiliki stok yang dipesan atau pesanan online yang belum selesai.",
+          400,
+        );
+      }
+    }
+
     const normalizedSku = input.sku.toUpperCase().trim();
     if (normalizedSku !== existing.sku) {
       const skuTaken = await productRepository.findBySku(
@@ -276,7 +414,7 @@ export const productService = {
       cleanBarcode,
       input.units,
     );
-    validatePriceTiers(normalizedUnits, input.priceTiers);
+    validatePriceTiersLogic(normalizedUnits, input.priceTiers);
 
     const barcodesToCheck = new Set<string>();
     if (cleanBarcode) barcodesToCheck.add(cleanBarcode);
@@ -297,7 +435,7 @@ export const productService = {
       }
     }
 
-    return productRepository.updateProduct({
+    const updated = await productRepository.updateProduct({
       tenantId: auth.tenant.id,
       storeId: auth.store.id,
       productId,
@@ -308,19 +446,43 @@ export const productService = {
       name: input.name,
       category: input.category ?? "UMUM",
       description: input.description?.trim() || null,
-      imageUrl:
-        input.imageUrl !== undefined
-          ? input.imageUrl?.trim() || null
-          : existing.imageUrl,
+      imageUrl: nextImageUrl,
       isOnlineVisible: input.isOnlineVisible ?? existing.isOnlineVisible,
       baseUnit: input.baseUnit,
       isWeighable: input.isWeighable,
       costPrice: input.costPrice,
       baseSellPrice: input.baseSellPrice,
       minStockAlert: input.minStockAlert,
-      isActive: input.isActive ?? existing.isActive,
+      isActive: nextIsActive,
+      expectedVersion: input.expectedVersion,
       units: normalizedUnits,
       priceTiers: input.priceTiers,
+      ipAddress,
+    });
+
+    if (existing.imageUrl && existing.imageUrl !== updated.imageUrl) {
+      await productImageStorage.deleteProductImageByUrl(
+        auth.tenant.id,
+        existing.imageUrl,
+      );
+    }
+
+    return updated;
+  },
+
+  async setProductStatus(
+    auth: VerifiedAuthContext,
+    productId: string,
+    isActive: boolean,
+    ipAddress?: string | null,
+  ) {
+    return productRepository.setProductStatus({
+      tenantId: auth.tenant.id,
+      storeId: auth.store.id,
+      productId,
+      isActive,
+      actorUserId: auth.user.id,
+      deviceId: auth.device?.id ?? null,
       ipAddress,
     });
   },

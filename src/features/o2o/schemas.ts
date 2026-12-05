@@ -1,4 +1,6 @@
+import Decimal from "decimal.js";
 import { z } from "zod";
+import { normalizeWhatsappNumber } from "@/features/o2o/calculations";
 import {
   FULFILLMENT_TYPES,
   ONLINE_ORDER_STATUSES,
@@ -9,9 +11,17 @@ import {
 const decimalStringSchema = z
   .union([z.string(), z.number()])
   .transform((val) => String(val).trim())
-  .refine((val) => /^\d+(\.\d{1,3})?$/.test(val) && Number(val) > 0, {
-    message: "Jumlah barang harus angka positif (maks. 3 angka desimal).",
-  });
+  .refine(
+    (val) => {
+      if (!/^\d+(\.\d{1,3})?$/.test(val)) return false;
+      const dec = new Decimal(val);
+      return dec.gt(0) && dec.lte(100000);
+    },
+    {
+      message:
+        "Jumlah barang harus angka positif maks. 100.000 (maks. 3 angka desimal).",
+    },
+  );
 
 const nonNegativeMoneySchema = z
   .union([z.string(), z.number()])
@@ -41,8 +51,8 @@ export const publicCheckoutSchema = z
       .trim()
       .min(8, "Nomor WhatsApp minimal 8 digit.")
       .max(30, "Nomor WhatsApp maksimal 30 karakter.")
-      .refine((v) => /^[0-9+\-\s()]+$/.test(v), {
-        message: "Format nomor WhatsApp tidak valid.",
+      .refine((v) => normalizeWhatsappNumber(v) !== null, {
+        message: "Format nomor WhatsApp tidak valid (gunakan nomor seluler aktif, misal 0812...).",
       }),
     deliveryAddress: z
       .string()

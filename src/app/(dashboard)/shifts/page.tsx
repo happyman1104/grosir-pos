@@ -2,6 +2,7 @@
 
 import Decimal from "decimal.js";
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock,
   Lock,
@@ -10,6 +11,7 @@ import {
   Unlock,
   Wallet,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -37,6 +39,7 @@ export default function ShiftsPage() {
   const [statusFilter, setStatusFilter] = useState<"ALL" | ShiftStatus>("ALL");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Modal Shift: undefined = tertutup, null = buka shift baru, CashierShiftDTO = kelola/lihat detail shift
   const [modalShift, setModalShift] = useState<
@@ -49,21 +52,41 @@ export default function ShiftsPage() {
     } else {
       setLoading(true);
     }
+    setLoadError(null);
     try {
-      const meRes = await fetch("/api/auth/me");
+      const meRes = await fetch("/api/auth/me", { cache: "no-store" });
       if (meRes.status === 401 || meRes.status === 403) {
         router.push("/login");
         return;
       }
-      const meJson = await meRes.json();
+      const meJson = await meRes.json().catch(() => null);
+      if (!meRes.ok || !meJson?.success) {
+        setLoadError(
+          meJson?.message ??
+            `Gagal memuat sesi pengguna (HTTP ${meRes.status}). Silakan coba muat ulang.`,
+        );
+        return;
+      }
       setAuth(meJson.data as VerifiedAuthContext);
 
-      const res = await fetch("/api/shifts?limit=100");
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setActiveShift(json.data.activeShift ?? null);
-        setShifts(json.data.shifts ?? []);
+      const res = await fetch("/api/shifts?limit=100", { cache: "no-store" });
+      if (res.status === 401 || res.status === 403) {
+        router.push("/login");
+        return;
       }
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setLoadError(
+          json?.message ?? `Gagal memuat data shift kasir (HTTP ${res.status}).`,
+        );
+        return;
+      }
+      setActiveShift(json.data.activeShift ?? null);
+      setShifts(json.data.shifts ?? []);
+    } catch {
+      setLoadError(
+        "Gagal terhubung ke server. Periksa koneksi internet lalu coba muat ulang.",
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -113,8 +136,50 @@ export default function ShiftsPage() {
   const canOperate =
     auth?.role === "OWNER" || auth?.role === "ADMIN" || auth?.role === "CASHIER";
 
-  if (loading || !auth) {
+  if (loading && !auth) {
     return <PageSkeleton label="Memuat data shift kasir..." />;
+  }
+
+  if (!auth) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+        <div
+          role="alert"
+          className="w-full max-w-md rounded-2xl border border-red-200 bg-white p-6 shadow-sm"
+        >
+          <div className="flex items-start gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-700">
+              <AlertTriangle aria-hidden="true" className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-extrabold text-ink">
+                Gagal Memuat Shift Kasir
+              </h1>
+              <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                {loadError ??
+                  "Data shift kasir tidak dapat dimuat. Silakan coba muat ulang."}
+              </p>
+            </div>
+          </div>
+          <div className="mt-5 flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={() => void loadShifts(false)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-pine px-4 text-xs font-extrabold text-white transition hover:bg-pine-deep"
+            >
+              <RefreshCw aria-hidden="true" className="h-4 w-4" />
+              Coba Muat Ulang
+            </button>
+            <Link
+              href="/dashboard"
+              className="inline-flex min-h-11 items-center rounded-xl border border-canvas-border bg-white px-4 text-xs font-bold text-ink transition hover:bg-surface-muted"
+            >
+              Kembali ke Dashboard
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -175,6 +240,26 @@ export default function ShiftsPage() {
               ))}
           </div>
         </section>
+
+        {loadError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{loadError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadShifts(true)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 text-xs font-extrabold text-red-800 hover:bg-red-100"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Coba Lagi
+            </button>
+          </div>
+        )}
 
         {/* Panel Fokus Gelap: Shift Sedang Aktif */}
         {activeShift ? (
@@ -363,7 +448,7 @@ export default function ShiftsPage() {
             </div>
           </div>
 
-          {filteredShifts.length === 0 ? (
+          {loadError && filteredShifts.length === 0 ? null : filteredShifts.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 py-12 text-center text-xs font-semibold text-slate-600">
               Belum ada data shift kasir pada filter ini.
             </div>

@@ -5,6 +5,7 @@ import {
   Layers,
   Printer,
   ShieldCheck,
+  ShoppingBag,
   ShoppingCart,
   Store,
   Wallet,
@@ -77,17 +78,25 @@ export default async function HomePage() {
             </a>
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <AmbientMotionToggle variant="dark" compact />
             <Link
+              href="/shop"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#f3b699]/40 bg-white/10 px-2.5 text-xs font-bold text-[#f3b699] transition hover:bg-white/20 hover:text-white focus-visible:outline-white sm:px-3.5"
+            >
+              <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="sm:hidden">Belanja</span>
+              <span className="hidden sm:inline">Belanja Online</span>
+            </Link>
+            <Link
               href="/login"
-              className="inline-flex min-h-11 items-center rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white sm:px-4"
+              className="inline-flex min-h-11 items-center rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white sm:px-4"
             >
               Masuk
             </Link>
             <Link
               href="/register"
-              className="inline-flex min-h-11 items-center rounded-xl bg-copper px-3.5 text-xs font-extrabold text-white transition hover:bg-copper-hover focus-visible:outline-white sm:px-4"
+              className="inline-flex min-h-11 items-center rounded-xl bg-copper px-3 text-xs font-extrabold text-white transition hover:bg-copper-hover focus-visible:outline-white sm:px-4"
             >
               Daftar Toko
             </Link>
@@ -131,7 +140,7 @@ export default async function HomePage() {
                   rapi, dan laporan laba siap diekspor ke Excel.
                 </p>
 
-                <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                   <Link
                     href="/register"
                     className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-copper px-6 text-sm font-extrabold text-white shadow-xs transition hover:bg-copper-hover focus-visible:outline-white active:scale-[0.99]"
@@ -140,10 +149,17 @@ export default async function HomePage() {
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Link>
                   <Link
-                    href="/login"
-                    className="inline-flex min-h-12 items-center justify-center rounded-xl border border-white/25 bg-white/10 px-6 text-sm font-bold text-white transition hover:bg-white/20 focus-visible:outline-white"
+                    href="/shop"
+                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white px-5 text-sm font-extrabold text-pine transition hover:bg-canvas focus-visible:outline-white"
                   >
-                    Masuk ke Akun Toko
+                    <ShoppingBag className="h-4 w-4 text-copper" aria-hidden="true" />
+                    <span>Belanja Online (Pembeli)</span>
+                  </Link>
+                  <Link
+                    href="/login"
+                    className="inline-flex min-h-12 items-center justify-center rounded-xl border border-white/25 bg-white/10 px-5 text-sm font-bold text-white transition hover:bg-white/20 focus-visible:outline-white"
+                  >
+                    Masuk Akun Toko
                   </Link>
                 </div>
 
@@ -550,7 +566,13 @@ export default async function HomePage() {
           <div className="font-bold text-ink">
             GrosirPOS · Sistem Kasir &amp; Persediaan Multi-Cabang
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <Link
+              href="/shop"
+              className="inline-flex min-h-11 items-center font-bold text-pine hover:underline"
+            >
+              Belanja Online
+            </Link>
             <Link
               href="/login"
               className="inline-flex min-h-11 items-center font-bold text-pine hover:underline"
