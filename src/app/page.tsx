@@ -128,16 +128,13 @@ export default async function HomePage() {
                 <div className="font-mono text-xs font-bold text-[#f3b699]">
                   BUKU KAS &amp; KASIR MULTI-CABANG INDONESIA
                 </div>
-                <h1 className="font-display mt-2.5 text-3xl font-extrabold leading-[1.12] tracking-tight text-white sm:text-4xl lg:text-[2.85rem]">
-                  Kasir cepat dan kendali stok untuk toko grosir, agen sembako,
-                  dan eceran.
+                <h1 className="font-display mt-2.5 text-3xl font-extrabold leading-[1.12] tracking-tight text-white sm:text-4xl lg:text-[2.75rem]">
+                  Kasir cepat dan kontrol stok untuk grosir &amp; sembako.
                 </h1>
 
-                <p className="mt-4 max-w-2xl text-sm leading-relaxed text-[#d8ede4] sm:text-base">
-                  Hitung harga bertingkat per Pcs, Renceng, Dus, atau Kilogram
-                  secara otomatis. Banyak meja kasir tetap bisa melayani antrean
-                  bersamaan walau internet putus, laci uang tiap shift terpisah
-                  rapi, dan laporan laba siap diekspor ke Excel.
+                <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-[#d8ede4] sm:text-base">
+                  Harga bertingkat otomatis, kasir siap offline, shift terpisah
+                  per meja, dan laporan laba siap ekspor ke Excel.
                 </p>
 
                 <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
@@ -145,7 +142,7 @@ export default async function HomePage() {
                     href="/register"
                     className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-copper px-6 text-sm font-extrabold text-white shadow-xs transition hover:bg-copper-hover focus-visible:outline-white active:scale-[0.99]"
                   >
-                    <span>Daftarkan Toko Baru</span>
+                    <span>Daftar Toko</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Link>
                   <Link
@@ -153,7 +150,7 @@ export default async function HomePage() {
                     className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white px-5 text-sm font-extrabold text-pine transition hover:bg-canvas focus-visible:outline-white"
                   >
                     <ShoppingBag className="h-4 w-4 text-copper" aria-hidden="true" />
-                    <span>Belanja Online (Pembeli)</span>
+                    <span>Belanja Online</span>
                   </Link>
                   <Link
                     href="/login"
@@ -340,9 +337,9 @@ export default async function HomePage() {
                   Dibangun untuk antrean ramai dan stok multi-satuan.
                 </h2>
               </div>
-              <p className="max-w-md text-xs leading-relaxed text-ink-muted sm:text-sm">
-                Setiap transaksi di meja kasir langsung menyambung ke saldo
-                gudang, laci uang shift, dan hitungan laba kotor cabang.
+              <p className="max-w-sm text-xs leading-relaxed text-ink-muted sm:text-sm">
+                Transaksi kasir langsung memperbarui stok, laci shift, dan
+                laporan laba.
               </p>
             </div>
 
@@ -354,22 +351,20 @@ export default async function HomePage() {
                     <WifiOff className="h-5 w-5" aria-hidden="true" />
                   </div>
                   <h3 className="font-display text-lg font-extrabold text-white">
-                    Kasir Multi-Satuan yang Tetap Jalan Saat Offline
+                    Kasir Multi-Satuan Siap Offline
                   </h3>
                 </div>
-                <p className="mt-3 text-sm leading-relaxed text-[#d8ede4]">
-                  Pindai barcode per Pcs, Renceng, atau Dus dengan konversi stok
-                  otomatis ke satuan dasar. Saat internet putus, transaksi
-                  disimpan di antrean lokal browser dan tersinkron otomatis
-                  ketika jaringan pulih, lengkap dengan deteksi selisih harga (
-                  <em>price drift</em>).
+                <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#d8ede4]">
+                  Scan Pcs, Renceng, atau Dus dengan konversi stok otomatis.
+                  Saat internet putus, transaksi tersimpan lokal dan sinkron
+                  otomatis saat online.
                 </p>
                 <div className="mt-5 grid gap-2.5 text-xs font-semibold text-[#d8ede4] sm:grid-cols-2">
                   <div className="rounded-xl border border-white/15 bg-pine-deep/75 px-3.5 py-2.5">
                     Parkir keranjang (F8) &amp; bayar cepat (F9)
                   </div>
                   <div className="rounded-xl border border-white/15 bg-pine-deep/75 px-3.5 py-2.5">
-                    3+ kasir paralel per cabang dengan stok anti-bentrok
+                    Banyak meja kasir paralel tanpa bentrok stok
                   </div>
                 </div>
               </div>
@@ -381,14 +376,12 @@ export default async function HomePage() {
                       <Wallet className="h-5 w-5" aria-hidden="true" />
                     </div>
                     <h3 className="font-display text-lg font-extrabold text-ink">
-                      Shift per Terminal &amp; Retur Sebagian
+                      Shift per Meja &amp; Retur
                     </h3>
                   </div>
                   <p className="mt-3 text-sm leading-relaxed text-ink-muted">
-                    Setiap meja kasir membuka laci uang sendiri agar rekonsiliasi
-                    tidak pernah tercampur. Catat kas keluar operasional, cek
-                    selisih fisik laci saat tutup shift, dan proses retur
-                    sebagian langsung ke stok.
+                    Laci uang terpisah tiap terminal. Catat kas keluar, cek
+                    selisih tutup shift, dan retur sebagian langsung ke stok.
                   </p>
                 </div>
                 <div className="mt-5 flex items-center gap-2 rounded-xl border border-canvas-border bg-[#faf7f2] px-3.5 py-2.5 text-xs font-bold text-ink">
@@ -396,10 +389,7 @@ export default async function HomePage() {
                     className="h-4 w-4 shrink-0 text-copper"
                     aria-hidden="true"
                   />
-                  <span>
-                    Kop, slogan, alamat cabang &amp; footer struk 80mm dapat
-                    diatur mandiri
-                  </span>
+                  <span>Kop, alamat cabang &amp; QR toko pada struk 80mm</span>
                 </div>
               </div>
             </div>
@@ -412,9 +402,8 @@ export default async function HomePage() {
                   <span>HPP &amp; Transfer Cabang</span>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-                  Restok pembelian otomatis menghitung HPP rata-rata bergerak (
-                  <em>moving average</em>). Transfer stok antar cabang tercatat
-                  atomik keluar-masuk tanpa risiko selisih.
+                  Hitung HPP rata-rata otomatis saat restok dan transfer stok
+                  antar cabang tanpa selisih.
                 </p>
               </div>
 
@@ -424,12 +413,11 @@ export default async function HomePage() {
                     className="h-4 w-4 text-copper"
                     aria-hidden="true"
                   />
-                  <span>Laporan Laba &amp; Excel (.xlsx)</span>
+                  <span>Laporan Laba &amp; Excel</span>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-                  Pantau omzet bersih, estimasi HPP, laba kotor, dan margin per
-                  cabang atau gabungan seluruh outlet. Unduh file Excel murni 4
-                  worksheet siap pembukuan.
+                  Omzet bersih, HPP, dan margin per cabang atau gabungan. Siap
+                  unduh Excel (.xlsx).
                 </p>
               </div>
 
@@ -439,12 +427,11 @@ export default async function HomePage() {
                     className="h-4 w-4 text-copper"
                     aria-hidden="true"
                   />
-                  <span>RBAC 4 Peran &amp; Audit Log</span>
+                  <span>RBAC 4 Peran &amp; Audit</span>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-                  Pisahkan wewenang Owner, Admin, Kasir, dan Staf Gudang. Void
-                  struk, retur, koreksi stok, transfer, hingga perubahan sandi
-                  tercatat lengkap beserta waktu WIB.
+                  Akses terpisah Owner, Admin, Kasir, dan Gudang, lengkap dengan
+                  PIN Supervisor dan Audit Log.
                 </p>
               </div>
             </div>
@@ -464,10 +451,9 @@ export default async function HomePage() {
               <h2 className="font-display mt-1.5 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
                 Ringan di HP Owner, cepat di layar kasir.
               </h2>
-              <p className="mt-3 text-sm leading-relaxed text-ink-muted">
-                Pemilik bisa memantau omzet, stok kritis, dan laporan langsung
-                dari HP tanpa geser layar samping, sementara kasir fokus pindai
-                barang di PC atau tablet.
+              <p className="mt-3 max-w-md text-sm leading-relaxed text-ink-muted">
+                Pantau omzet dan stok kritis dari HP, sementara kasir fokus scan
+                cepat di PC atau tablet.
               </p>
             </div>
 
@@ -475,18 +461,18 @@ export default async function HomePage() {
               {[
                 {
                   code: "01",
-                  title: "Siapkan katalog multi-satuan & profil struk",
-                  desc: "Atur kop struk 80mm, kebijakan stok ketat atau fleksibel, serta harga eceran hingga grosir bertingkat.",
+                  title: "Siapkan katalog & kop struk",
+                  desc: "Atur multi-satuan, harga grosir bertingkat, PPN, dan kebijakan stok.",
                 },
                 {
                   code: "02",
-                  title: "Ikat terminal per cabang & buka shift laci",
-                  desc: "Setiap cabang bebas memakai kode KASIR-01, KASIR-02, dst. dengan laci kas terpisah agar uang tidak tercampur.",
+                  title: "Ikat terminal & buka shift",
+                  desc: "Pisahkan laci kas per terminal (KASIR-01, KASIR-02) di setiap cabang.",
                 },
                 {
                   code: "03",
-                  title: "Layani antrean cepat & pantau dari mana saja",
-                  desc: "Split payment Tunai/QRIS/Transfer, cetak struk 80mm, tutup shift di akhir hari, dan ekspor laporan laba Excel.",
+                  title: "Layani kasir & pantau laporan",
+                  desc: "Terima Tunai/QRIS/Transfer, cetak struk 80mm, dan unduh laporan Excel.",
                 },
               ].map((step) => (
                 <div
@@ -530,14 +516,13 @@ export default async function HomePage() {
             />
 
             <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-              <div className="max-w-xl">
+              <div className="max-w-lg">
                 <h2 className="font-display text-2xl font-extrabold tracking-tight text-white">
                   Siap dipakai di meja kasir hari ini.
                 </h2>
-                <p className="mt-2 text-sm leading-relaxed text-[#d8ede4]">
-                  Daftarkan toko baru secara mandiri untuk langsung mengelola
-                  cabang pertama Anda, atau masuk menggunakan akun staf yang
-                  sudah terdaftar.
+                <p className="mt-2 text-sm text-[#d8ede4]">
+                  Daftarkan toko baru dalam 1 menit atau masuk dengan akun staf
+                  Anda.
                 </p>
               </div>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -545,14 +530,14 @@ export default async function HomePage() {
                   href="/register"
                   className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-copper px-6 text-sm font-extrabold text-white transition hover:bg-copper-hover focus-visible:outline-white"
                 >
-                  <span>Daftarkan Toko Baru</span>
+                  <span>Daftar Toko</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 <Link
                   href="/login"
                   className="inline-flex min-h-12 items-center justify-center rounded-xl border border-white/25 bg-white/10 px-6 text-sm font-bold text-white transition hover:bg-white/20 focus-visible:outline-white"
                 >
-                  Masuk ke Akun Toko
+                  Masuk Akun
                 </Link>
               </div>
             </div>

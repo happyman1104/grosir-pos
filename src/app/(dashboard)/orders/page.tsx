@@ -396,18 +396,14 @@ export default function OrdersPage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-5 px-3 py-4 sm:px-4 sm:py-6 print:hidden"
       >
-        {/* Header Editorial */}
-        <section className="ledger-divider flex flex-col justify-between gap-3.5 pb-4 sm:flex-row sm:items-end">
+        {/* Header Kompak */}
+        <section className="ledger-divider flex flex-col justify-between gap-3 pb-3 sm:flex-row sm:items-center">
           <div className="min-w-0">
-            <div className="font-mono text-xs font-bold text-copper-ink">
-              PESANAN ONLINE (O2O) · [{auth.store.code}] {auth.store.name}
-            </div>
-            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-              Pesanan Masuk Etalase
+            <h1 className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+              Pesanan Online
             </h1>
-            <p className="mt-1 text-xs text-ink-muted sm:text-sm">
-              Terima pesanan online untuk menahan stok otomatis, siapkan barang,
-              dan selesaikan langsung ke transaksi penjualan kasir.
+            <p className="mt-0.5 text-xs text-ink-muted">
+              Kelola pesanan masuk dari etalase hingga selesai.
             </p>
           </div>
 
@@ -870,6 +866,14 @@ export default function OrdersPage() {
                             <span>Selesaikan &amp; Catat Penjualan</span>
                           </button>
                         )}
+
+                      <Link
+                        href={`/chat?orderId=${encodeURIComponent(order.id)}`}
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-pine/30 bg-pine-tint px-3 text-xs font-extrabold text-pine transition hover:bg-emerald-100"
+                      >
+                        <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                        <span>Chat</span>
+                      </Link>
 
                       {order.status !== "COMPLETED" &&
                         order.status !== "CANCELLED" &&

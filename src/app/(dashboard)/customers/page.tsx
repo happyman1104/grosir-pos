@@ -314,18 +314,14 @@ export default function CustomersPage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
       >
-        {/* Header Halaman Editorial */}
-        <section className="ledger-divider flex flex-col gap-3.5 pb-4 sm:flex-row sm:items-end sm:justify-between">
+        {/* Header Kompak */}
+        <section className="ledger-divider flex flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <div className="font-mono text-xs font-bold text-copper-ink">
-              DIREKTORI MEMBER · {auth.tenant.name}
-            </div>
-            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-              Data Pelanggan &amp; Member
+            <h1 className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+              Pelanggan
             </h1>
-            <p className="mt-1 text-xs leading-relaxed text-ink-muted sm:text-sm">
-              Kelola pelanggan warung, agen, kontak WhatsApp, dan pantau
-              akumulasi belanja di kasir POS.
+            <p className="mt-0.5 text-xs text-ink-muted">
+              Daftar pelanggan, kontak, dan riwayat belanja.
             </p>
           </div>
 

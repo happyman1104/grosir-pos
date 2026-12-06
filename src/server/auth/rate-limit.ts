@@ -129,6 +129,7 @@ const globalForRateLimit = globalThis as unknown as {
   staffCreateLimiter?: RateLimiter;
   supervisorPinLimiter?: RateLimiter;
   catalogExcelLimiter?: RateLimiter;
+  chatMessageLimiter?: RateLimiter;
 };
 
 /** Maks 8 percobaan login gagal per kombinasi IP + Email dalam 15 menit */
@@ -275,6 +276,14 @@ export const catalogExcelLimiter =
     windowMs: 10 * 60 * 1000,
   });
 
+/** Maks 30 pesan chat per pengirim dalam 2 menit */
+export const chatMessageLimiter =
+  globalForRateLimit.chatMessageLimiter ??
+  createRateLimiter({
+    maxAttempts: 30,
+    windowMs: 2 * 60 * 1000,
+  });
+
 if (process.env.NODE_ENV !== "production") {
   globalForRateLimit.loginAccountLimiter = loginAccountLimiter;
   globalForRateLimit.loginEmailLimiter = loginEmailLimiter;
@@ -295,6 +304,7 @@ if (process.env.NODE_ENV !== "production") {
   globalForRateLimit.staffCreateLimiter = staffCreateLimiter;
   globalForRateLimit.supervisorPinLimiter = supervisorPinLimiter;
   globalForRateLimit.catalogExcelLimiter = catalogExcelLimiter;
+  globalForRateLimit.chatMessageLimiter = chatMessageLimiter;
 }
 
 function isPrivateOrLoopbackIp(ip: string): boolean {

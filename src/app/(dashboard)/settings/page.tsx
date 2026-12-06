@@ -902,30 +902,23 @@ export default function SettingsPage() {
         tabIndex={-1}
         className={`mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6 ${showQrModal ? "print:hidden" : ""}`}
       >
-        {/* Header Editorial & 4 Tab Utama Nusantara Ledger */}
+        {/* Header Kompak & 4 Tab Utama */}
         <section className="space-y-4">
-          <div className="ledger-divider flex flex-col justify-between gap-3 pb-4 sm:flex-row sm:items-end">
+          <div className="ledger-divider flex flex-col justify-between gap-3 pb-3 sm:flex-row sm:items-center">
             <div className="min-w-0">
-              <div className="font-mono text-xs font-bold text-copper-ink">
-                KONFIGURASI TOKO · {auth.tenant.name}
-              </div>
-              <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-                Pengaturan Toko, Struk, Cabang &amp; Staf
+              <h1 className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+                Pengaturan
               </h1>
-              <p className="mt-1 text-xs leading-relaxed text-ink-muted sm:text-sm">
-                Setiap perubahan langsung berlaku pada cetak struk kasir 80mm,
-                kebijakan stok POS, dan hak akses tim.
+              <p className="mt-0.5 text-xs text-ink-muted">
+                Profil usaha, format struk, cabang, staf, dan keamanan akun.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded-xl bg-pine px-3 py-2 font-bold text-white shadow-xs">
+              <span className="rounded-xl bg-pine px-3 py-1.5 font-bold text-white shadow-xs">
                 {stockPolicy === "STRICT_STOCK"
                   ? "Stok Ketat"
                   : "Stok Fleksibel"}
-              </span>
-              <span className="rounded-xl border border-canvas-border bg-white px-3 py-2 font-mono font-bold text-ink">
-                [{auth.store.code}] {auth.store.name}
               </span>
             </div>
           </div>
@@ -940,26 +933,26 @@ export default function SettingsPage() {
               [
                 {
                   id: "profile",
-                  label: "1. Profil & Struk 80mm",
-                  sub: "Identitas toko, kop/footer struk & kebijakan stok",
+                  label: "1. Profil & Struk",
+                  sub: "Kop struk, PPN & kebijakan stok",
                   icon: Printer,
                 },
                 {
                   id: "stores",
-                  label: `2. Cabang / Outlet (${stores.length})`,
-                  sub: "Kontak per cabang, cabang utama & pindah outlet",
+                  label: `2. Cabang (${stores.length})`,
+                  sub: "Outlet, etalase online & QR",
                   icon: Store,
                 },
                 {
                   id: "staff",
-                  label: `3. Staf & RBAC (${staff.length})`,
-                  sub: "Akun tim, reset sandi & matriks hak akses",
+                  label: `3. Staf & Peran (${staff.length})`,
+                  sub: "Akun tim, PIN & hak akses",
                   icon: Users,
                 },
                 {
                   id: "security",
-                  label: "4. Keamanan & Sistem",
-                  sub: "Ubah sandi akun Anda, terminal & ringkasan",
+                  label: "4. Keamanan",
+                  sub: "Sandi, PIN & kesiapan sistem",
                   icon: ShieldCheck,
                 },
               ] as const
@@ -1356,10 +1349,9 @@ export default function SettingsPage() {
               ) : (
                 /* MODE 2: FORM EDIT PROFIL USAHA LENGKAP */
                 <form onSubmit={handleSaveTenantProfile} className="space-y-5">
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-950">
-                    Mode Edit Aktif: ubah data di bawah ini, pratinjau struk
-                    80mm di sebelah kanan langsung berubah otomatis. Klik{" "}
-                    <strong>Simpan Perubahan</strong> jika sudah sesuai.
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-950">
+                    Mode edit aktif. Pratinjau struk 80mm di kanan berubah
+                    otomatis.
                   </div>
 
                   {/* Grup 1: Identitas & Legalitas */}
@@ -1669,12 +1661,11 @@ export default function SettingsPage() {
                           />
                           <div>
                             <div className="text-sm font-extrabold text-slate-900">
-                              Stok Fleksibel (Izinkan Minus + Flag)
+                              Stok Fleksibel
                             </div>
-                            <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                              Kasir tetap bisa transaksi saat barang fisik ada
-                              meski stok belum diinput. Sistem menandai
-                              transaksi selisih untuk dicek gudang.
+                            <p className="mt-0.5 text-xs text-slate-600">
+                              Izinkan transaksi saat stok minus dengan penandaan
+                              selisih.
                             </p>
                           </div>
                         </div>
@@ -1698,12 +1689,10 @@ export default function SettingsPage() {
                           />
                           <div>
                             <div className="text-sm font-extrabold text-slate-900">
-                              Stok Ketat (Tolak Jual Jika Habis)
+                              Stok Ketat
                             </div>
-                            <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                              Tombol bayar di layar Kasir (POS) otomatis dikunci
-                              bila jumlah melebihi saldo stok. Cocok untuk
-                              kontrol stok disiplin.
+                            <p className="mt-0.5 text-xs text-slate-600">
+                              Tolak penjualan otomatis jika stok tidak cukup.
                             </p>
                           </div>
                         </div>
@@ -2049,8 +2038,7 @@ export default function SettingsPage() {
                   Daftar Cabang / Outlet ({stores.length})
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-600">
-                  Setiap cabang memiliki saldo stok, terminal kasir, kop struk,
-                  dan laporan penjualan yang terisolasi rapi.
+                  Stok, terminal kasir, dan laporan terisolasi per cabang.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2548,9 +2536,7 @@ export default function SettingsPage() {
                   Matriks Hak Akses per Peran (RBAC)
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-600">
-                  Aturan izin ini ditegakkan otomatis di server API untuk
-                  mencegah kasir atau staf gudang mengakses data di luar
-                  wewenangnya.
+                  Izin ditegakkan otomatis di server API untuk setiap peran.
                 </p>
               </div>
 
@@ -2664,9 +2650,8 @@ export default function SettingsPage() {
                     Keamanan Akun Saya
                   </h2>
                   <p className="mt-0.5 text-xs text-slate-600">
-                    Ganti kata sandi akun Anda secara berkala. Perubahan sandi
-                    dilindungi pembatasan percobaan (*rate limit*) dan langsung
-                    tercatat di Audit Log.
+                    Ubah kata sandi akun berkala. Seluruh perubahan tercatat di
+                    Audit Log.
                   </p>
                 </div>
               </div>
@@ -2727,10 +2712,8 @@ export default function SettingsPage() {
                   <h3 className="text-xs font-extrabold text-slate-900">
                     PIN Supervisor Saya (6 Digit)
                   </h3>
-                  <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
-                    Digunakan di layar Kasir (POS) untuk menyetujui diskon di
-                    atas batas kasir, void struk, atau retur barang tanpa perlu
-                    logout dari akun kasir.
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    Otorisasi diskon, void, dan retur di kasir tanpa logout.
                   </p>
                 </div>
 

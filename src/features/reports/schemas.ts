@@ -51,3 +51,20 @@ export const salesReportQuerySchema = z
   );
 
 export type SalesReportQueryInput = z.infer<typeof salesReportQuerySchema>;
+
+export const inventoryReportQuerySchema = z.object({
+  scope: z
+    .enum(["CURRENT_STORE", "ALL_STORES"])
+    .optional()
+    .default("CURRENT_STORE"),
+  deadStockDays: z.coerce
+    .number()
+    .int()
+    .refine((val): val is 30 | 60 | 90 => val === 30 || val === 60 || val === 90, {
+      message: "Periode barang tidak terjual harus 30, 60, atau 90 hari.",
+    })
+    .optional()
+    .default(30),
+});
+
+export type InventoryReportQueryInput = z.infer<typeof inventoryReportQuerySchema>;

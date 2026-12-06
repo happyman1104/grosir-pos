@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { computeInventoryValuationReport } from "@/features/reports/inventory-analytics";
 import { prisma } from "@/infrastructure/database/prisma";
 import {
   formatJakartaDateTime,
@@ -6,10 +7,19 @@ import {
   getJakartaDayRange,
   nowUtc,
 } from "@/lib/date";
-import { PAYMENT_METHODS, type PaymentMethod, type SaleStatus } from "@/types/enums";
+import {
+  PAYMENT_METHODS,
+  SALE_CHANNELS,
+  type PaymentMethod,
+  type SaleChannel,
+  type SaleStatus,
+} from "@/types/enums";
 import type {
   CashierPerformanceDTO,
+  ChannelBreakdownDTO,
   DailySalesPointDTO,
+  DeadStockDaysOption,
+  InventoryReportDTO,
   PaymentMethodBreakdownDTO,
   ReportScope,
   ReportTransactionRowDTO,
@@ -103,7 +113,9 @@ export const reportRepository = {
           sale: {
             select: {
               id: true,
+              channel: true,
               grandTotal: true,
+              taxTotal: true,
               deliveryFee: true,
               cashierUser: { select: { id: true, fullName: true } },
             },
@@ -117,11 +129,25 @@ export const reportRepository = {
     let totalLineItems = 0;
     let grossSales = new Decimal(0);
     let totalDiscounts = new Decimal(0);
+    let taxTotal = new Decimal(0);
     let returnsTotal = new Decimal(0);
     let deliveryFeeTotal = new Decimal(0);
     let netRevenue = new Decimal(0);
     let estimatedCogs = new Decimal(0);
     let shortageSalesCount = 0;
+
+    // Channel breakdown accumulators (POS vs ONLINE)
+    const channelAcc = new Map<
+      SaleChannel,
+      { transactions: number; revenue: Decimal; cogs: Decimal }
+    >();
+    for (const ch of SALE_CHANNELS) {
+      channelAcc.set(ch, {
+        transactions: 0,
+        revenue: new Decimal(0),
+        cogs: new Decimal(0),
+      });
+    }
 
     // Payment breakdown accumulators
     const paymentAcc = new Map<
@@ -180,7 +206,7 @@ export const reportRepository = {
     const transactions: ReportTransactionRowDTO[] = [];
     const periodSaleMerchandiseMap = new Map<
       string,
-      { merchandiseNet: Decimal; dateKey: string }
+      { merchandiseNet: Decimal; dateKey: string; channel: SaleChannel }
     >();
 
     for (const sale of sales) {
@@ -212,10 +238,15 @@ export const reportRepository = {
         }
       }
 
+      const saleTaxTotal = new Decimal(sale.taxTotal.toString());
       const saleDeliveryFee = new Decimal(sale.deliveryFee.toString());
+      const saleChannel: SaleChannel =
+        sale.channel === "ONLINE" ? "ONLINE" : "POS";
       const rawMerchandiseTotal = Decimal.max(
         new Decimal(0),
-        new Decimal(sale.grandTotal.toString()).minus(saleDeliveryFee),
+        new Decimal(sale.grandTotal.toString())
+          .minus(saleDeliveryFee)
+          .minus(saleTaxTotal),
       ).toDecimalPlaces(2);
       const txMerchandiseNet = Decimal.max(
         new Decimal(0),
@@ -258,6 +289,7 @@ export const reportRepository = {
           storeName: sale.store.name,
           cashierName: sale.cashierUser.fullName,
           customerName: sale.customer?.name ?? null,
+          channel: saleChannel,
           status: sale.status as SaleStatus,
           paymentMethods,
           itemCount: sale.items.length,
@@ -287,9 +319,15 @@ export const reportRepository = {
       totalDiscounts = totalDiscounts
         .plus(saleOrderDiscount)
         .plus(saleItemDiscounts);
+      taxTotal = taxTotal.plus(saleTaxTotal);
       deliveryFeeTotal = deliveryFeeTotal.plus(saleDeliveryFee);
       netRevenue = netRevenue.plus(rawMerchandiseTotal);
       estimatedCogs = estimatedCogs.plus(saleCogs);
+
+      const channelBucket = channelAcc.get(saleChannel)!;
+      channelBucket.transactions++;
+      channelBucket.revenue = channelBucket.revenue.plus(rawMerchandiseTotal);
+      channelBucket.cogs = channelBucket.cogs.plus(saleCogs);
 
       const saleProfitGrossOfPeriodReturns = rawMerchandiseTotal
         .minus(saleCogs)
@@ -317,6 +355,7 @@ export const reportRepository = {
       periodSaleMerchandiseMap.set(sale.id, {
         merchandiseNet: rawMerchandiseTotal,
         dateKey,
+        channel: saleChannel,
       });
 
       // Payment breakdown (kurangi kembalian dari porsi CASH)
@@ -432,6 +471,16 @@ export const reportRepository = {
       netRevenue = netRevenue.minus(retAmount);
       estimatedCogs = estimatedCogs.minus(retCogs).toDecimalPlaces(2);
 
+      const retChannel: SaleChannel =
+        ret.sale.channel === "ONLINE" ? "ONLINE" : "POS";
+      const retChannelBucket = channelAcc.get(retChannel);
+      if (retChannelBucket) {
+        retChannelBucket.revenue = retChannelBucket.revenue.minus(retAmount);
+        retChannelBucket.cogs = retChannelBucket.cogs
+          .minus(retCogs)
+          .toDecimalPlaces(2);
+      }
+
       const retDateKey = getJakartaDateString(ret.returnedAt);
       const dayEntry = dailyAcc.get(retDateKey) ?? {
         transactions: 0,
@@ -474,6 +523,10 @@ export const reportRepository = {
         if (dayEntry) {
           dayEntry.transactions = Math.max(0, dayEntry.transactions - 1);
         }
+        const chBucket = channelAcc.get(meta.channel);
+        if (chBucket) {
+          chBucket.transactions = Math.max(0, chBucket.transactions - 1);
+        }
       }
     }
 
@@ -485,6 +538,39 @@ export const reportRepository = {
       completedTransactions > 0
         ? netRevenue.div(completedTransactions).toDecimalPlaces(2)
         : new Decimal(0);
+
+    let positiveChannelRevSum = new Decimal(0);
+    for (const bucket of channelAcc.values()) {
+      if (bucket.revenue.gt(0)) {
+        positiveChannelRevSum = positiveChannelRevSum.plus(bucket.revenue);
+      }
+    }
+
+    const channelBreakdown: ChannelBreakdownDTO[] = SALE_CHANNELS.map(
+      (channel) => {
+        const bucket = channelAcc.get(channel)!;
+        const profit = bucket.revenue.minus(bucket.cogs).toDecimalPlaces(2);
+        const marginPct = bucket.revenue.gt(0)
+          ? profit.div(bucket.revenue).mul(100).toDecimalPlaces(2)
+          : new Decimal(0);
+        const revenuePct =
+          bucket.revenue.gt(0) && positiveChannelRevSum.gt(0)
+            ? bucket.revenue
+                .div(positiveChannelRevSum)
+                .mul(100)
+                .toDecimalPlaces(1)
+            : new Decimal(0);
+        return {
+          channel,
+          transactionCount: bucket.transactions,
+          netRevenue: bucket.revenue.toFixed(2),
+          estimatedCogs: bucket.cogs.toFixed(2),
+          grossProfit: profit.toFixed(2),
+          marginPct: marginPct.toFixed(2),
+          revenuePct: revenuePct.toFixed(1),
+        };
+      },
+    );
 
     // Hitung proporsi hanya dari metode pembayaran yang bernilai positif agar persentase tidak negatif
     let positivePaymentsSum = new Decimal(0);
@@ -595,6 +681,7 @@ export const reportRepository = {
         totalLineItems,
         grossSales: grossSales.toFixed(2),
         totalDiscounts: totalDiscounts.toFixed(2),
+        taxTotal: taxTotal.toFixed(2),
         returnsTotal: returnsTotal.toFixed(2),
         deliveryFeeTotal: deliveryFeeTotal.toFixed(2),
         netRevenue: netRevenue.toFixed(2),
@@ -604,6 +691,7 @@ export const reportRepository = {
         averageOrderValue: averageOrderValue.toFixed(2),
         shortageSalesCount,
       },
+      channelBreakdown,
       paymentBreakdown,
       dailySeries,
       topProducts,
@@ -612,5 +700,138 @@ export const reportRepository = {
       transactionsTruncated,
       transactionsTotal,
     };
+  },
+
+  async getInventoryReport(params: {
+    tenantId: string;
+    tenantName: string;
+    storeId: string;
+    storeCode: string;
+    storeName: string;
+    scope: ReportScope;
+    deadStockDays: DeadStockDaysOption;
+  }): Promise<InventoryReportDTO> {
+    const storeScopeFilter =
+      params.scope === "CURRENT_STORE" ? { storeId: params.storeId } : {};
+
+    const [products, balances, lastSoldRows] = await Promise.all([
+      prisma.product.findMany({
+        where: {
+          tenantId: params.tenantId,
+          isActive: true,
+        },
+        select: {
+          id: true,
+          sku: true,
+          name: true,
+          category: true,
+          baseUnit: true,
+          costPrice: true,
+          baseSellPrice: true,
+          minStockAlert: true,
+        },
+        orderBy: [{ name: "asc" }],
+      }),
+      prisma.stockBalance.findMany({
+        where: {
+          tenantId: params.tenantId,
+          ...storeScopeFilter,
+        },
+        select: {
+          productId: true,
+          qtyOnHand: true,
+          reservedQty: true,
+        },
+      }),
+      params.scope === "CURRENT_STORE"
+        ? prisma.$queryRaw<
+            Array<{ productId: string; lastSoldAt: Date | string | null }>
+          >`
+            SELECT si.productId AS productId, MAX(s.soldAt) AS lastSoldAt
+            FROM sale_items si
+            INNER JOIN sales s ON s.id = si.saleId
+            WHERE si.tenantId = ${params.tenantId}
+              AND si.storeId = ${params.storeId}
+              AND s.tenantId = ${params.tenantId}
+              AND s.status <> 'VOIDED'
+            GROUP BY si.productId
+          `
+        : prisma.$queryRaw<
+            Array<{ productId: string; lastSoldAt: Date | string | null }>
+          >`
+            SELECT si.productId AS productId, MAX(s.soldAt) AS lastSoldAt
+            FROM sale_items si
+            INNER JOIN sales s ON s.id = si.saleId
+            WHERE si.tenantId = ${params.tenantId}
+              AND s.tenantId = ${params.tenantId}
+              AND s.status <> 'VOIDED'
+            GROUP BY si.productId
+          `,
+    ]);
+
+    const balanceMap = new Map<
+      string,
+      { qtyOnHand: Decimal; reservedQty: Decimal }
+    >();
+    for (const b of balances) {
+      const existing = balanceMap.get(b.productId) ?? {
+        qtyOnHand: new Decimal(0),
+        reservedQty: new Decimal(0),
+      };
+      existing.qtyOnHand = existing.qtyOnHand.plus(
+        new Decimal(b.qtyOnHand.toString()),
+      );
+      existing.reservedQty = existing.reservedQty.plus(
+        new Decimal(b.reservedQty.toString()),
+      );
+      balanceMap.set(b.productId, existing);
+    }
+
+    const lastSoldMap = new Map<string, Date>();
+    for (const row of lastSoldRows) {
+      if (!row.lastSoldAt) continue;
+      const parsedDate =
+        row.lastSoldAt instanceof Date
+          ? row.lastSoldAt
+          : new Date(row.lastSoldAt);
+      if (!Number.isNaN(parsedDate.getTime())) {
+        lastSoldMap.set(row.productId, parsedDate);
+      }
+    }
+
+    const now = nowUtc();
+
+    return computeInventoryValuationReport({
+      meta: {
+        tenantName: params.tenantName,
+        scope: params.scope,
+        storeCode: params.scope === "CURRENT_STORE" ? params.storeCode : null,
+        storeName:
+          params.scope === "CURRENT_STORE"
+            ? `[${params.storeCode}] ${params.storeName}`
+            : "Semua Cabang (Gabungan)",
+        deadStockDays: params.deadStockDays,
+        generatedAtJakarta: formatJakartaDateTime(now),
+      },
+      items: products.map((p) => {
+        const bal = balanceMap.get(p.id);
+        const lastSoldAt = lastSoldMap.get(p.id) ?? null;
+        return {
+          productId: p.id,
+          sku: p.sku,
+          name: p.name,
+          category: p.category,
+          baseUnit: p.baseUnit,
+          costPrice: p.costPrice.toString(),
+          baseSellPrice: p.baseSellPrice.toString(),
+          minStockAlert: p.minStockAlert.toString(),
+          qtyOnHand: bal ? bal.qtyOnHand.toFixed(3) : "0.000",
+          reservedQty: bal ? bal.reservedQty.toFixed(3) : "0.000",
+          lastSoldAt,
+          lastSoldAtJakarta: lastSoldAt ? formatJakartaDateTime(lastSoldAt) : null,
+        };
+      }),
+      now,
+    });
   },
 };

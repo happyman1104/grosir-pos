@@ -327,21 +327,14 @@ export default function DevicesPage() {
         tabIndex={-1}
         className="mx-auto max-w-6xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
       >
-        {/* Header Halaman Editorial */}
-        <section className="ledger-divider flex flex-col gap-3 pb-4 sm:flex-row sm:items-end sm:justify-between">
+        {/* Header Kompak */}
+        <section className="ledger-divider flex flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <div className="font-mono text-xs font-bold text-copper-ink">
-              TERMINAL KASIR · [{auth.store.code}] {auth.store.name}
-            </div>
-            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-              Perangkat Kasir Cabang
+            <h1 className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+              Perangkat Kasir
             </h1>
-            <p className="mt-1 text-xs leading-relaxed text-ink-muted sm:text-sm">
-              Hubungkan browser ke terminal cabang aktif agar penomoran struk
-              online &amp; offline tetap rapi. Kode seperti{" "}
-              <code className="font-mono font-bold text-ink">KASIR-01</code> dan{" "}
-              <code className="font-mono font-bold text-ink">KASIR-02</code>{" "}
-              berlaku unik per cabang.
+            <p className="mt-0.5 text-xs text-ink-muted">
+              Hubungkan browser ke perangkat kasir untuk nomor struk dan shift.
             </p>
           </div>
 

@@ -1,5 +1,6 @@
 export interface ConsumerSessionPayload {
   consumerId: string;
+  tokenVersion?: number;
 }
 
 export interface ConsumerAddressDTO {

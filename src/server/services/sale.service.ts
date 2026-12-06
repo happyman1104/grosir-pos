@@ -6,7 +6,7 @@ import type {
 import type { ClientItemPriceSnapshot } from "@/features/sync/price-drift";
 import { AppError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import {
-  verifySupervisorApprovalToken,
+  consumeSupervisorApprovalToken,
   type SupervisorApprovalPayload,
 } from "@/server/auth/supervisor-pin";
 import { saleRepository } from "@/server/repositories/sale.repository";
@@ -32,7 +32,7 @@ export const saleService = {
 
     let supervisorApproval: SupervisorApprovalPayload | null = null;
     if (input.supervisorApprovalToken) {
-      supervisorApproval = await verifySupervisorApprovalToken(
+      supervisorApproval = await consumeSupervisorApprovalToken(
         input.supervisorApprovalToken,
         {
           tenantId: auth.tenant.id,
@@ -42,7 +42,7 @@ export const saleService = {
       );
       if (!supervisorApproval) {
         throw new AppError(
-          "Token otorisasi PIN Supervisor tidak valid atau sudah kedaluwarsa. Masukkan PIN kembali.",
+          "Token otorisasi PIN Supervisor tidak valid, sudah digunakan, atau kedaluwarsa. Masukkan PIN kembali.",
           403,
           "SUPERVISOR_PIN_REQUIRED",
         );
@@ -129,7 +129,7 @@ export const saleService = {
           "SUPERVISOR_PIN_REQUIRED",
         );
       }
-      supervisorApproval = await verifySupervisorApprovalToken(
+      supervisorApproval = await consumeSupervisorApprovalToken(
         supervisorApprovalToken,
         {
           tenantId: auth.tenant.id,
@@ -139,7 +139,7 @@ export const saleService = {
       );
       if (!supervisorApproval) {
         throw new AppError(
-          "Token otorisasi PIN Supervisor tidak valid atau sudah kedaluwarsa.",
+          "Token otorisasi PIN Supervisor tidak valid, sudah digunakan, atau kedaluwarsa.",
           403,
           "SUPERVISOR_PIN_REQUIRED",
         );
@@ -178,7 +178,7 @@ export const saleService = {
           "SUPERVISOR_PIN_REQUIRED",
         );
       }
-      supervisorApproval = await verifySupervisorApprovalToken(
+      supervisorApproval = await consumeSupervisorApprovalToken(
         input.supervisorApprovalToken,
         {
           tenantId: auth.tenant.id,
@@ -188,7 +188,7 @@ export const saleService = {
       );
       if (!supervisorApproval) {
         throw new AppError(
-          "Token otorisasi PIN Supervisor tidak valid atau sudah kedaluwarsa.",
+          "Token otorisasi PIN Supervisor tidak valid, sudah digunakan, atau kedaluwarsa.",
           403,
           "SUPERVISOR_PIN_REQUIRED",
         );

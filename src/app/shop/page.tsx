@@ -115,12 +115,11 @@ export default function ShopDirectoryPage() {
                 BELANJA KEBUTUHAN HARIAN &amp; KULAKAN WARUNG
               </div>
               <h1 className="font-display mt-1.5 text-2xl font-extrabold leading-snug tracking-tight text-white sm:text-4xl">
-                Pilih agen sembako atau toko grosir langganan Anda.
+                Pilih toko grosir &amp; sembako terdekat.
               </h1>
-              <p className="mt-2.5 text-xs leading-relaxed text-[#d8ede4] sm:text-sm">
-                Harga grosir otomatis per Dus atau Renceng langsung dari sistem
-                kasir toko. Bisa diantar kurir toko atau ambil sendiri tanpa
-                antre.
+              <p className="mt-2 max-w-lg text-xs leading-relaxed text-[#d8ede4] sm:text-sm">
+                Harga grosir langsung dari kasir. Pesan antar atau ambil sendiri
+                tanpa antre.
               </p>
 
               {/* Pencarian Langsung */}
@@ -224,10 +223,10 @@ export default function ShopDirectoryPage() {
                   ? "Toko tidak ditemukan"
                   : "Belum ada toko yang mengaktifkan etalase online"}
               </h2>
-              <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-ink-muted sm:text-sm">
+              <p className="mx-auto mt-1.5 max-w-sm text-xs text-ink-muted sm:text-sm">
                 {directory && directory.shops.length > 0
-                  ? "Coba ubah kata kunci pencarian atau pilih filter Semua Kota."
-                  : "Jika Anda pemilik toko GrosirPOS, aktifkan etalase cabang di menu Pengaturan -> Tab Cabang agar pembeli bisa memesan langsung dari halaman ini."}
+                  ? "Ubah kata kunci pencarian atau pilih Semua Kota."
+                  : "Pemilik toko dapat mengaktifkan etalase di Pengaturan -> Cabang."}
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2.5">
                 {search || selectedCity !== "SEMUA" ? (
@@ -246,7 +245,7 @@ export default function ShopDirectoryPage() {
                     href="/settings?tab=stores"
                     className="inline-flex min-h-11 items-center rounded-xl bg-copper px-5 text-xs font-extrabold text-white hover:bg-copper-hover"
                   >
-                    Aktifkan Etalase Toko (Pemilik)
+                    Aktifkan Etalase Toko
                   </Link>
                 )}
               </div>

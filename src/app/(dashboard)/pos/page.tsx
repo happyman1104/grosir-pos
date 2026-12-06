@@ -1587,35 +1587,14 @@ export default function PosPage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-3.5 px-3 py-3.5 sm:space-y-4 sm:px-4 sm:py-5 print:hidden"
       >
-        {/* Baris Status Kasir & Ringkasan Harian */}
-        <section className="flex flex-col gap-3 rounded-2xl border border-canvas-border bg-white px-3.5 py-3 shadow-2xs sm:px-5 sm:py-3.5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pine text-white shadow-xs">
-              <ShoppingCart aria-hidden="true" className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="font-display truncate text-base font-extrabold tracking-tight text-ink sm:text-lg">
-                Kasir Penjualan (POS)
-              </h1>
-              <p className="truncate text-xs text-ink-muted">
-                Outlet{" "}
-                <strong className="font-mono text-ink">
-                  [{auth.store.code}] {auth.store.name}
-                </strong>{" "}
-                ·{" "}
-                <span className="font-semibold text-ink">
-                  {auth.tenant.stockPolicy === "STRICT_STOCK"
-                    ? "Stok Ketat"
-                    : "Stok Fleksibel"}
-                </span>
-              </p>
-            </div>
-          </div>
+        {/* Bilah Status Kasir & Aksi Cepat (1 Baris Kompak) */}
+        <section className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-canvas-border bg-white px-3 py-2.5 shadow-2xs sm:px-4">
+          <h1 className="sr-only">Kasir Penjualan</h1>
 
-          <div className="flex items-center gap-2 overflow-x-auto pb-0.5 lg:flex-wrap lg:overflow-visible lg:pb-0">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Status Online/Offline & Tombol Sinkron */}
             <div
-              className={`flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 text-xs font-bold ${
+              className={`flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold ${
                 isOnline
                   ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                   : "border-amber-300 bg-amber-50 text-amber-900"
@@ -1631,15 +1610,15 @@ export default function PosPage() {
               ) : (
                 <WifiOff aria-hidden="true" className="h-3.5 w-3.5 text-amber-800" />
               )}
-              <span>{isOnline ? "Online" : "Mode Offline"}</span>
+              <span>{isOnline ? "Online" : "Offline"}</span>
               {isOnline && (
                 <button
                   type="button"
                   disabled={syncing}
                   onClick={() => handleSyncNow(false)}
                   aria-label="Sinkronkan katalog dan antrean sekarang"
-                  title="Sinkronkan katalog & antrean sekarang"
-                  className="-mr-2 ml-1 flex h-11 w-11 items-center justify-center rounded-lg bg-white text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
+                  title="Sinkronkan sekarang"
+                  className="-mr-1.5 ml-0.5 flex h-8 w-8 items-center justify-center rounded-lg bg-white text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
                 >
                   <RefreshCw
                     aria-hidden="true"
@@ -1649,12 +1628,25 @@ export default function PosPage() {
               )}
             </div>
 
-            {/* Tombol Antrean Offline */}
+            {todaySummary && (
+              <div className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs">
+                <span className="font-semibold text-slate-700">
+                  {todaySummary.completedTransactions} transaksi
+                </span>
+                <span aria-hidden="true" className="text-slate-300">
+                  ·
+                </span>
+                <strong className="tabular-nums text-emerald-800">
+                  {formatRupiah(todaySummary.grossRevenue)}
+                </strong>
+              </div>
+            )}
+
             {outboxItems.length > 0 && (
               <button
                 type="button"
                 onClick={() => setShowOutboxModal(true)}
-                className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
+                className={`flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold transition ${
                   outboxItems.some((i) => i.status === "FAILED")
                     ? "border-red-300 bg-red-50 text-red-700 hover:bg-red-100"
                     : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
@@ -1664,40 +1656,22 @@ export default function PosPage() {
                 <span>Antrean ({outboxItems.length})</span>
               </button>
             )}
+          </div>
 
-            {todaySummary && (
-              <div className="flex min-h-11 shrink-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs">
-                <div>
-                  <span className="text-slate-600">Hari Ini: </span>
-                  <strong className="text-slate-900">
-                    {todaySummary.completedTransactions} struk
-                  </strong>
-                </div>
-                <span aria-hidden="true" className="text-slate-300">
-                  |
-                </span>
-                <div>
-                  <span className="text-slate-600">Omzet: </span>
-                  <strong className="text-emerald-700">
-                    {formatRupiah(todaySummary.grossRevenue)}
-                  </strong>
-                </div>
-              </div>
-            )}
-
+          <div className="flex flex-wrap items-center gap-2">
             {/* Status Shift Kasir */}
             <button
               type="button"
               disabled={!isOnline}
               onClick={() => setShowShiftModal(true)}
-              className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition disabled:opacity-50 ${
+              className={`flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold transition disabled:opacity-50 ${
                 activeShift
                   ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
                   : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
               }`}
               title={
                 activeShift
-                  ? `Shift ${activeShift.shiftNumber} aktif, klik untuk kas masuk/keluar atau tutup shift`
+                  ? `Shift ${activeShift.shiftNumber} aktif, klik untuk kelola kas atau tutup shift`
                   : "Buka shift kasir & catat modal awal laci"
               }
             >
@@ -1709,25 +1683,25 @@ export default function PosPage() {
               </span>
             </button>
 
-            {/* Tombol Keranjang Diparkir */}
+            {/* Tombol Transaksi Tertunda */}
             <button
               type="button"
               onClick={() => setShowHeldCartsModal(true)}
-              className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
+              className={`flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold transition ${
                 heldCarts.length > 0
                   ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
                   : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
               }`}
             >
               <PauseCircle aria-hidden="true" className="h-4 w-4" />
-              <span>Diparkir ({heldCarts.length})</span>
+              <span>Tertunda ({heldCarts.length})</span>
             </button>
 
             <button
               type="button"
               disabled={!isOnline}
               onClick={() => setShowHistoryModal(true)}
-              className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50"
+              className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50"
             >
               <History aria-hidden="true" className="h-4 w-4" />
               <span>Riwayat</span>
@@ -1748,8 +1722,7 @@ export default function PosPage() {
                   Terminal Kasir Belum Terhubung
                 </div>
                 <p className="mt-0.5 text-amber-800">
-                  Setiap transaksi POS wajib tercatat pada perangkat kasir aktif
-                  untuk penomoran struk dan jejak audit.
+                  Ikat perangkat dulu untuk mulai transaksi dan cetak struk.
                 </p>
               </div>
             </div>
@@ -1767,8 +1740,8 @@ export default function PosPage() {
           <div className="flex items-center gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-5 py-3 text-xs font-semibold text-red-800">
             <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />
             <span>
-              Akun Anda berperan sebagai <strong>{auth.role}</strong>. Hanya
-              OWNER, ADMIN, atau CASHIER yang dapat memproses pembayaran kasir.
+              Peran <strong>{auth.role}</strong> hanya mode baca. Pembayaran
+              khusus OWNER, ADMIN, atau CASHIER.
             </span>
           </div>
         )}
@@ -2463,9 +2436,8 @@ export default function PosPage() {
                       />
                       <span>
                         Diskon {totals.discountApproval.discountPct.toFixed(1)}%
-                        melampaui batas kasir (
-                        {Number(auth.tenant.cashierMaxDiscountPct ?? 0)}%).
-                        Perlu PIN Supervisor saat bayar.
+                        &gt; batas {Number(auth.tenant.cashierMaxDiscountPct ?? 0)}
+                        %. Perlu PIN Supervisor.
                       </span>
                     </div>
                   )}
@@ -2672,8 +2644,8 @@ export default function PosPage() {
                     <CheckCircle2 aria-hidden="true" className="h-5 w-5" />
                     <span>
                       {submitting
-                        ? "Menyimpan Transaksi..."
-                        : `Bayar & Selesaikan (${formatRupiah(totals.grandTotal)}) • F9`}
+                        ? "Menyimpan..."
+                        : `Bayar (${formatRupiah(totals.grandTotal)}) • F9`}
                     </span>
                   </button>
 
@@ -2751,7 +2723,7 @@ export default function PosPage() {
         <SupervisorPinModal
           scope="DISCOUNT"
           title="Otorisasi Diskon Kasir"
-          description={`Total diskon ${formatRupiah(totals.discountApproval?.totalDiscount ?? 0)} (${totals.discountApproval?.discountPct.toFixed(1) ?? "0"}%) melampaui batas kasir (${Number(auth.tenant.cashierMaxDiscountPct ?? 0)}%). Minta OWNER atau ADMIN memasukkan PIN 6 digit.`}
+          description={`Diskon ${formatRupiah(totals.discountApproval?.totalDiscount ?? 0)} (${totals.discountApproval?.discountPct.toFixed(1) ?? "0"}%) melebihi batas kasir ${Number(auth.tenant.cashierMaxDiscountPct ?? 0)}%. Masukkan PIN 6 digit OWNER/ADMIN.`}
           onClose={() => setShowDiscountPinModal(false)}
           onApproved={(approval) => {
             setShowDiscountPinModal(false);

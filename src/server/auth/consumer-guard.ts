@@ -25,6 +25,10 @@ export async function getVerifiedConsumerContext(): Promise<VerifiedConsumerCont
     return null;
   }
 
+  if ((session.tokenVersion ?? 1) !== consumer.tokenVersion) {
+    return null;
+  }
+
   const activeOrdersCount = await prisma.onlineOrder.count({
     where: {
       consumerAccountId: consumer.id,

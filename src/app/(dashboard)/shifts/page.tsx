@@ -192,15 +192,11 @@ export default function ShiftsPage() {
         {/* Header Halaman Editorial */}
         <section className="ledger-divider flex flex-col gap-3.5 pb-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <div className="font-mono text-xs font-bold text-copper-ink">
-              [{auth.store.code}] {auth.store.name}
-            </div>
-            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-              Shift Kasir &amp; Rekonsiliasi Laci
+            <h1 className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+              Shift Kasir
             </h1>
-            <p className="mt-1 text-xs leading-relaxed text-ink-muted sm:text-sm">
-              Pantau modal awal, kas masuk/keluar operasional, dan selisih uang
-              laci per terminal kasir.
+            <p className="mt-0.5 text-xs text-ink-muted">
+              Modal awal, arus kas laci, dan tutup kasir.
             </p>
           </div>
 
@@ -226,7 +222,7 @@ export default function ShiftsPage() {
                   className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-copper px-4 text-xs font-extrabold text-white shadow-xs hover:bg-copper-hover active:scale-[0.99] sm:flex-none"
                 >
                   <Wallet className="h-4 w-4" aria-hidden="true" />
-                  Kelola / Tutup Shift
+                  Tutup Shift
                 </button>
               ) : (
                 <button
@@ -347,8 +343,8 @@ export default function ShiftsPage() {
                 </div>
                 <p className="mt-0.5 text-amber-900">
                   {stats.openCount > 0
-                    ? `Saat ini ada ${stats.openCount} terminal lain yang sedang aktif di cabang ini. Setiap meja kasir membuka shift dan laci kas terpisah agar rekonsiliasi uang tidak tercampur.`
-                    : "Buka shift sebelum memulai transaksi harian agar uang modal awal, kas keluar, dan selisih laci tercatat rapi."}
+                    ? `${stats.openCount} terminal lain aktif. Buka shift terpisah untuk meja ini.`
+                    : "Buka shift dulu agar modal awal dan kas laci tercatat."}
                 </p>
               </div>
             </div>

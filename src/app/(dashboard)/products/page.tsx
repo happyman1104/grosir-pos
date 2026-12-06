@@ -761,18 +761,14 @@ export default function ProductsPage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-5 sm:px-4 sm:py-6"
       >
-        {/* Header Halaman Editorial */}
-        <div className="ledger-divider flex flex-col gap-3 pb-4 sm:flex-row sm:items-end sm:justify-between">
+        {/* Header Kompak */}
+        <div className="ledger-divider flex flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <div className="font-mono text-xs font-bold text-copper-ink">
-              [{auth.store.code}] {auth.store.name}
-            </div>
-            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-              Katalog Produk &amp; Stok
+            <h1 className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+              Produk &amp; Stok
             </h1>
-            <p className="mt-1 text-xs leading-relaxed text-ink-muted sm:text-sm">
-              Kelola multi-satuan (Pcs/Renceng/Dus/Kg), harga grosir bertingkat,
-              dan kartu stok cabang aktif.
+            <p className="mt-0.5 text-xs text-ink-muted">
+              Daftar barang, satuan harga, dan kartu stok.
             </p>
           </div>
 
@@ -781,12 +777,10 @@ export default function ProductsPage() {
               type="button"
               disabled={exportingCatalog}
               onClick={() => void handleExportCatalogExcel()}
-              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-canvas-border bg-white px-3.5 text-xs font-bold text-ink transition hover:bg-surface-muted disabled:opacity-50"
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-canvas-border bg-white px-3 text-xs font-bold text-ink transition hover:bg-surface-muted disabled:opacity-50"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              <span>
-                {exportingCatalog ? "Mengekspor..." : "Ekspor Excel"}
-              </span>
+              <span>{exportingCatalog ? "Mengekspor..." : "Ekspor"}</span>
             </button>
 
             {canManageCatalog && (
@@ -794,27 +788,27 @@ export default function ProductsPage() {
                 <button
                   type="button"
                   onClick={() => setShowImportModal(true)}
-                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-canvas-border bg-white px-3.5 text-xs font-bold text-ink transition hover:bg-surface-muted"
+                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-canvas-border bg-white px-3 text-xs font-bold text-ink transition hover:bg-surface-muted"
                 >
                   <Upload className="h-4 w-4" aria-hidden="true" />
-                  <span>Impor Excel</span>
+                  <span>Impor</span>
                 </button>
 
                 <Link
                   href="/inventory/opname"
-                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-pine bg-pine-tint px-3.5 text-xs font-extrabold text-pine transition hover:bg-emerald-100"
+                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-pine bg-pine-tint px-3 text-xs font-extrabold text-pine transition hover:bg-emerald-100"
                 >
                   <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
-                  <span>Stock Opname</span>
+                  <span>Stok Opname</span>
                 </Link>
 
                 <button
                   type="button"
                   onClick={openCreateModal}
-                  className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-copper px-5 text-sm font-bold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] sm:min-h-12 sm:w-auto"
+                  className="flex h-10 w-full shrink-0 items-center justify-center gap-1.5 rounded-xl bg-copper px-4 text-xs font-extrabold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] sm:w-auto"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>Tambah Produk Baru</span>
+                  <span>Tambah Produk</span>
                 </button>
               </>
             )}
@@ -1047,10 +1041,10 @@ export default function ProductsPage() {
                     ? "Belum Ada Produk Terdaftar"
                     : "Tidak Ada Produk yang Cocok dengan Filter"}
                 </h3>
-                <p className="mt-1 max-w-md text-sm text-slate-600">
+                <p className="mt-1 max-w-sm text-xs text-slate-600">
                   {products.length === 0
-                    ? "Mulai tambahkan barang dagangan pertama Anda lengkap dengan satuan eceran, renceng, atau dus beserta harga grosirnya."
-                    : "Coba ubah kata kunci pencarian atau pilih filter Semua."}
+                    ? "Tambahkan produk pertama lengkap dengan satuan dan harga grosirnya."
+                    : "Ubah kata kunci pencarian atau pilih filter Semua."}
                 </p>
                 {canManageCatalog && products.length === 0 && (
                   <button

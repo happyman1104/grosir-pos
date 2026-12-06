@@ -3,12 +3,14 @@
 import {
   BarChart3,
   Building2,
+  ChevronDown,
   ClipboardCheck,
   ClipboardList,
   KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   MonitorSmartphone,
   Package,
   PanelLeftClose,
@@ -78,6 +80,13 @@ const NAV_ITEMS: NavItem[] = [
     group: "ops",
   },
   {
+    href: "/chat",
+    label: "Chat Pelanggan",
+    icon: MessageSquare,
+    managerOnly: false,
+    group: "ops",
+  },
+  {
     href: "/shifts",
     label: "Shift Kasir",
     icon: Wallet,
@@ -94,7 +103,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/inventory/opname",
-    label: "Stock Opname",
+    label: "Stok Opname",
     icon: ClipboardCheck,
     managerOnly: false,
     hideForRoles: ["CASHIER"],
@@ -124,7 +133,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/audit-logs",
-    label: "Audit Log",
+    label: "Riwayat Aktivitas",
     icon: ClipboardList,
     managerOnly: true,
     group: "mgmt",
@@ -149,28 +158,73 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [newOnlineOrderCount, setNewOnlineOrderCount] = useState(0);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
 
-  // Polling ringan jumlah pesanan online baru (O2O) agar kasir & owner langsung tahu
+  const userInitials = useMemo(() => {
+    const parts = auth.user.fullName
+      .replace(/[^A-Za-z0-9\s]/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (parts.length === 0) return "U";
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }, [auth.user.fullName]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    function onPointerDown(e: MouseEvent) {
+      if (
+        accountMenuRef.current &&
+        !accountMenuRef.current.contains(e.target as Node)
+      ) {
+        setAccountMenuOpen(false);
+      }
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setAccountMenuOpen(false);
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [accountMenuOpen]);
+
+  // Polling ringan jumlah pesanan online baru & chat pelanggan belum dibaca
   useEffect(() => {
     let active = true;
-    async function pollNewOrders() {
+    async function pollStoreAlerts() {
       if (typeof document !== "undefined" && document.hidden) return;
       try {
-        const res = await fetch("/api/orders?summaryOnly=true");
-        if (!res.ok) return;
-        const json = await res.json();
-        if (active && json.success) {
-          setNewOnlineOrderCount(Number(json.data?.newCount ?? 0));
+        const [ordersRes, chatRes] = await Promise.all([
+          fetch("/api/orders?summaryOnly=true"),
+          fetch("/api/chat/threads?status=OPEN"),
+        ]);
+        if (ordersRes.ok) {
+          const json = await ordersRes.json();
+          if (active && json.success) {
+            setNewOnlineOrderCount(Number(json.data?.newCount ?? 0));
+          }
+        }
+        if (chatRes.ok) {
+          const chatJson = await chatRes.json();
+          if (active && chatJson.success) {
+            setUnreadChatCount(Number(chatJson.data?.totalUnread ?? 0));
+          }
         }
       } catch {
         // Abaikan saat sedang offline
       }
     }
-    pollNewOrders();
-    const timer = window.setInterval(pollNewOrders, 30000);
+    void pollStoreAlerts();
+    const timer = window.setInterval(pollStoreAlerts, 25000);
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -346,6 +400,11 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                 {newOnlineOrderCount}
               </span>
             )}
+            {item.href === "/chat" && unreadChatCount > 0 && (
+              <span className="shrink-0 rounded-md bg-copper px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white">
+                {unreadChatCount}
+              </span>
+            )}
           </span>
         )}
         {isCompact && item.href === "/orders" && newOnlineOrderCount > 0 && (
@@ -354,6 +413,14 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
             className="absolute top-1.5 right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-copper px-1 font-mono text-[9px] font-extrabold text-white"
           >
             {newOnlineOrderCount}
+          </span>
+        )}
+        {isCompact && item.href === "/chat" && unreadChatCount > 0 && (
+          <span
+            aria-label={`${unreadChatCount} chat belum dibaca`}
+            className="absolute top-1.5 right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-copper px-1 font-mono text-[9px] font-extrabold text-white"
+          >
+            {unreadChatCount}
           </span>
         )}
       </Link>
@@ -394,7 +461,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                   Grosir<span className="text-[#f3b699]">POS</span>
                 </div>
                 <div className="text-[11px] font-semibold text-[#d8ede4]">
-                  Nusantara Ledger
+                  Kasir &amp; Inventori
                 </div>
               </div>
             )}
@@ -486,7 +553,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b border-canvas-border bg-[#faf7f2] print:hidden">
           <div className="flex items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-4">
-            {/* Kiri: Tombol Toggle Sidebar (Desktop) + Judul Halaman + Lompat Cepat */}
+            {/* Kiri: Tombol Toggle Sidebar (Desktop) + Judul Halaman + Cari Cepat */}
             <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
               <button
                 type="button"
@@ -498,18 +565,18 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                 title={
                   collapsed ? "Perluas menu samping" : "Ringkas menu samping"
                 }
-                className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-canvas-border bg-white text-ink transition hover:border-pine hover:bg-surface-muted md:flex"
+                className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-canvas-border bg-white text-ink transition hover:border-pine hover:bg-surface-muted md:flex"
               >
                 {collapsed ? (
-                  <PanelLeftOpen className="h-5 w-5" aria-hidden="true" />
+                  <PanelLeftOpen className="h-4.5 w-4.5" aria-hidden="true" />
                 ) : (
-                  <PanelLeftClose className="h-5 w-5" aria-hidden="true" />
+                  <PanelLeftClose className="h-4.5 w-4.5" aria-hidden="true" />
                 )}
               </button>
 
               <Link
                 href="/dashboard"
-                className="flex min-h-11 min-w-0 items-center gap-2 rounded-xl md:hidden"
+                className="flex min-h-10 min-w-0 items-center gap-2 rounded-xl md:hidden"
               >
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-pine text-white">
                   <Store className="h-4 w-4" aria-hidden="true" />
@@ -524,44 +591,39 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                 </div>
               </Link>
 
-              <div className="hidden min-w-0 items-center gap-2 md:flex">
-                <span className="font-display truncate text-sm font-extrabold text-ink">
+              <div className="hidden shrink-0 items-center gap-2 md:flex">
+                <span className="font-display whitespace-nowrap text-sm font-extrabold text-ink">
                   {activeNavItem?.label ?? "Workspace"}
                 </span>
-                {isPosRoute && collapsed && (
-                  <span className="hidden rounded-lg bg-copper-tint px-2 py-0.5 text-[11px] font-bold text-copper-ink lg:inline">
-                    Mode Fokus Kasir
-                  </span>
-                )}
               </div>
 
-              {/* Tombol Command Palette Ctrl+K */}
+              {/* Tombol Command Palette Ctrl+K (selalu 1 baris, tidak pernah melipat) */}
               <button
                 type="button"
                 onClick={() => setShowCommandPalette(true)}
-                aria-label="Lompat cepat ke menu atau cabang (Ctrl+K)"
-                title="Lompat cepat ke menu atau cabang (Ctrl+K)"
-                className="hidden min-h-10 items-center gap-2 rounded-xl border border-canvas-border bg-white px-3 text-xs font-semibold text-ink-muted transition hover:border-pine hover:text-ink lg:flex"
+                aria-label="Cari menu atau cabang (Ctrl+K)"
+                title="Cari menu atau cabang (Ctrl+K)"
+                className="hidden h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-canvas-border bg-white px-2.5 text-xs font-semibold text-ink-muted transition hover:border-pine hover:text-ink lg:flex"
               >
-                <Search className="h-3.5 w-3.5 text-copper" aria-hidden="true" />
-                <span>Lompat cepat...</span>
-                <kbd className="rounded border border-canvas-border bg-surface-muted px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink">
+                <Search className="h-3.5 w-3.5 shrink-0 text-copper" aria-hidden="true" />
+                <span className="hidden xl:inline">Cari</span>
+                <kbd className="whitespace-nowrap rounded border border-canvas-border bg-surface-muted px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink">
                   Ctrl K
                 </kbd>
               </button>
             </div>
 
-            {/* Kanan: Search Mobile, Badge Pesanan Baru, Cabang, Terminal, Akun & Keluar */}
+            {/* Kanan: Pesanan Baru, Cabang, Status Terminal, & 1 Menu Akun */}
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {newOnlineOrderCount > 0 && (
                 <Link
                   href="/orders"
                   title={`${newOnlineOrderCount} pesanan online baru menunggu konfirmasi`}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-copper px-2.5 text-xs font-extrabold text-white transition hover:bg-copper-hover sm:px-3"
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-copper px-2.5 text-xs font-extrabold text-white transition hover:bg-copper-hover sm:px-3"
                 >
-                  <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+                  <ShoppingBag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span className="font-mono">{newOnlineOrderCount}</span>
-                  <span className="hidden xl:inline">Pesanan Baru</span>
+                  <span className="hidden xl:inline">Baru</span>
                 </Link>
               )}
 
@@ -569,38 +631,30 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                 type="button"
                 onClick={() => setShowCommandPalette(true)}
                 aria-label="Cari menu atau cabang"
-                className="flex h-11 w-11 items-center justify-center rounded-xl border border-canvas-border bg-white text-ink transition hover:border-pine lg:hidden"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-canvas-border bg-white text-ink transition hover:border-pine lg:hidden"
               >
                 <Search className="h-4 w-4 text-copper" aria-hidden="true" />
               </button>
 
-              <div className="flex items-center gap-1.5">
-                <label
-                  htmlFor="store-switcher"
-                  className="hidden text-xs font-bold text-ink-muted xl:inline"
-                >
-                  Cabang:
-                </label>
-                <select
-                  id="store-switcher"
-                  aria-label="Pilih cabang aktif"
-                  value={auth.store.id}
-                  disabled={!auth.canSwitchStore || switching}
-                  onChange={(e) => handleStoreChange(e.target.value)}
-                  title={
-                    auth.canSwitchStore
-                      ? "Pindah cabang aktif"
-                      : "Cabang terkunci sesuai penugasan peran Anda"
-                  }
-                  className="min-h-11 max-w-34 rounded-xl border border-canvas-border bg-white px-2 text-xs font-bold text-ink transition focus:border-pine disabled:bg-surface-muted disabled:text-ink-muted sm:max-w-none sm:px-2.5"
-                >
-                  {auth.availableStores.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      [{s.code}] {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <select
+                id="store-switcher"
+                aria-label="Pilih cabang aktif"
+                value={auth.store.id}
+                disabled={!auth.canSwitchStore || switching}
+                onChange={(e) => handleStoreChange(e.target.value)}
+                title={
+                  auth.canSwitchStore
+                    ? "Pindah cabang aktif"
+                    : "Cabang terkunci sesuai penugasan peran Anda"
+                }
+                className="h-10 max-w-36 rounded-xl border border-canvas-border bg-white px-2.5 text-xs font-bold text-ink transition focus:border-pine disabled:bg-surface-muted disabled:text-ink-muted sm:max-w-48 lg:max-w-56"
+              >
+                {auth.availableStores.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    [{s.code}] {s.name}
+                  </option>
+                ))}
+              </select>
 
               <Link
                 href="/devices"
@@ -609,7 +663,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                     ? `Terminal aktif: ${auth.device.deviceCode} (${auth.device.deviceName})`
                     : "Klik untuk mengikat perangkat kasir"
                 }
-                className={`hidden min-h-11 items-center gap-2 rounded-xl border px-3 text-xs font-bold transition sm:flex ${
+                className={`hidden h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition sm:flex ${
                   auth.device
                     ? "border-emerald-300 bg-pine-tint text-pine hover:bg-emerald-100"
                     : "border-amber-300 bg-amber-100 text-amber-950 hover:bg-amber-200"
@@ -617,7 +671,7 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
               >
                 <span
                   aria-hidden="true"
-                  className={`h-2 w-2 rounded-full ${
+                  className={`h-2 w-2 shrink-0 rounded-full ${
                     auth.device ? "bg-emerald-700" : "bg-amber-700"
                   }`}
                 />
@@ -626,40 +680,97 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
                 </span>
               </Link>
 
-              <div className="hidden sm:block">
-                <AmbientMotionToggle variant="light" compact />
+              {/* Menu Profil Akun Terpadu (Ubah Sandi, Animasi Latar, Keluar) */}
+              <div ref={accountMenuRef} className="relative hidden sm:block">
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={accountMenuOpen}
+                  aria-label={`Menu akun ${auth.user.fullName}`}
+                  onClick={() => setAccountMenuOpen((prev) => !prev)}
+                  className="flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-canvas-border bg-white pr-2.5 pl-1.5 text-xs font-bold text-ink transition hover:border-pine hover:bg-surface-muted"
+                >
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-pine font-mono text-[11px] font-extrabold text-white">
+                    {userInitials}
+                  </span>
+                  <span className="hidden max-w-28 truncate xl:inline">
+                    {auth.user.fullName}
+                  </span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform ${
+                      accountMenuOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {accountMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-64 overflow-hidden rounded-2xl border border-canvas-border bg-white shadow-xl"
+                  >
+                    <div className="border-b border-canvas-border bg-surface-muted/70 px-4 py-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-pine text-white">
+                          <User className="h-4 w-4" aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-extrabold text-ink">
+                            {auth.user.fullName}
+                          </div>
+                          <div className="truncate text-[11px] text-ink-muted">
+                            {auth.user.email}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="mt-2 inline-block rounded-md bg-pine px-2 py-0.5 font-mono text-[10px] font-extrabold text-white">
+                        {auth.role}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1 p-2">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          setShowChangePassword(true);
+                        }}
+                        className="flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-bold text-ink transition hover:bg-surface-muted"
+                      >
+                        <KeyRound
+                          className="h-4 w-4 text-copper"
+                          aria-hidden="true"
+                        />
+                        <span>Ubah Kata Sandi</span>
+                      </button>
+
+                      <div className="flex items-center justify-between gap-2 rounded-xl px-3 py-1.5">
+                        <span className="text-xs font-bold text-ink">
+                          Animasi Latar
+                        </span>
+                        <AmbientMotionToggle variant="light" compact />
+                      </div>
+
+                      <div className="my-1 border-t border-canvas-border" />
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={loggingOut}
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          void handleLogout();
+                        }}
+                        className="flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-bold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                      >
+                        <LogOut className="h-4 w-4" aria-hidden="true" />
+                        <span>{loggingOut ? "Keluar..." : "Keluar"}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-
-              <button
-                type="button"
-                onClick={() => setShowChangePassword(true)}
-                aria-label={`Ubah kata sandi akun ${auth.user.fullName}`}
-                title="Ubah kata sandi akun Anda"
-                className="hidden min-h-11 items-center gap-1.5 rounded-xl border border-canvas-border bg-white px-3 text-xs font-bold text-ink transition hover:border-pine hover:bg-surface-muted sm:flex"
-              >
-                <User
-                  className="h-3.5 w-3.5 text-ink-muted"
-                  aria-hidden="true"
-                />
-                <span className="hidden max-w-28 truncate xl:inline">
-                  {auth.user.fullName}
-                </span>
-                <KeyRound
-                  className="h-3.5 w-3.5 text-copper"
-                  aria-hidden="true"
-                />
-              </button>
-
-              <button
-                type="button"
-                onClick={handleLogout}
-                disabled={loggingOut}
-                title="Keluar dari akun"
-                className="hidden min-h-11 items-center gap-1.5 rounded-xl border border-canvas-border bg-white px-3 text-xs font-bold text-ink transition hover:border-red-300 hover:bg-red-50 hover:text-red-700 disabled:opacity-50 sm:flex"
-              >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{loggingOut ? "Keluar..." : "Keluar"}</span>
-              </button>
             </div>
           </div>
         </header>

@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { AmbientMotionToggle } from "@/components/layout/AmbientMotionToggle";
+import { OrderChatBox } from "@/components/shop/OrderChatBox";
 import {
   getOnlineOrderStatusLabel,
   getPaymentMethodLabel,
@@ -413,6 +414,15 @@ function TrackOrderContent() {
               Masuk Akun
             </Link>
           </section>
+        )}
+
+        {!isSensitiveMasked && (
+          <OrderChatBox
+            orderNumber={order.orderNumber}
+            token={token}
+            storeName={`${order.tenantName} (${order.storeName})`}
+            orderStatus={order.status}
+          />
         )}
 
         {/* Pembatalan Mandiri oleh Pemilik Akun (hanya status NEW) */}

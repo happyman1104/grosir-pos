@@ -148,11 +148,16 @@ export const consumerRepository = {
   async updatePasswordHash(
     consumerId: string,
     passwordHash: string,
-  ): Promise<void> {
-    await prisma.consumerAccount.update({
+  ): Promise<{ tokenVersion: number }> {
+    const updated = await prisma.consumerAccount.update({
       where: { id: consumerId },
-      data: { passwordHash },
+      data: {
+        passwordHash,
+        tokenVersion: { increment: 1 },
+      },
+      select: { tokenVersion: true },
     });
+    return { tokenVersion: updated.tokenVersion };
   },
 
   async updateProfile(input: {

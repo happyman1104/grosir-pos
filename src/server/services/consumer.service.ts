@@ -55,7 +55,10 @@ export const consumerService = {
         : {}),
     });
 
-    await setConsumerSessionCookie({ consumerId: created.id });
+    await setConsumerSessionCookie({
+      consumerId: created.id,
+      tokenVersion: 1,
+    });
     return created;
   },
 
@@ -80,7 +83,10 @@ export const consumerService = {
     }
 
     await consumerRepository.touchLastLogin(account.id);
-    await setConsumerSessionCookie({ consumerId: account.id });
+    await setConsumerSessionCookie({
+      consumerId: account.id,
+      tokenVersion: account.tokenVersion,
+    });
 
     return consumerRepository.findProfileById(account.id);
   },
@@ -117,7 +123,15 @@ export const consumerService = {
     }
 
     const nextHash = await bcrypt.hash(input.newPassword, BCRYPT_SALT_ROUNDS);
-    await consumerRepository.updatePasswordHash(consumer.id, nextHash);
+    const { tokenVersion } = await consumerRepository.updatePasswordHash(
+      consumer.id,
+      nextHash,
+    );
+    // Perbarui cookie di perangkat saat ini agar tetap login sementara semua sesi perangkat lain langsung dicabut
+    await setConsumerSessionCookie({
+      consumerId: consumer.id,
+      tokenVersion,
+    });
   },
 
   async listAddresses(consumer: VerifiedConsumerContext) {

@@ -59,6 +59,8 @@ model Tenant {
   auditLogs             AuditLog[]
   onlineOrders          OnlineOrder[]
   onlineOrderItems      OnlineOrderItem[]
+  chatThreads           ChatThread[]
+  chatMessages          ChatMessage[]
 
   @@map("tenants")
 }
@@ -102,6 +104,7 @@ model Store {
   auditLogs             AuditLog[]
   onlineOrders          OnlineOrder[]
   onlineOrderItems      OnlineOrderItem[]
+  chatThreads           ChatThread[]
 
   @@unique([tenantId, code])
   @@index([tenantId])
@@ -130,6 +133,7 @@ model AppUser {
   handledOnlineOrders      OnlineOrder[]       @relation("OnlineOrderHandler")
   createdStockOpnames      StockOpname[]       @relation("StockOpnameCreator")
   completedStockOpnames    StockOpname[]       @relation("StockOpnameCompleter")
+  sentChatMessages         ChatMessage[]       @relation("ChatMessageSender")
 
   @@map("app_users")
 }
@@ -793,6 +797,7 @@ model OnlineOrder {
   handledByUser   AppUser?         @relation("OnlineOrderHandler", fields: [handledByUserId], references: [id], onDelete: SetNull)
   items           OnlineOrderItem[]
   sale            Sale?            @relation("OnlineOrderSale")
+  chatThread      ChatThread?
 
   @@index([tenantId, storeId, status, createdAt])
   @@index([tenantId, createdAt])
@@ -843,13 +848,15 @@ model ConsumerAccount {
   fullName     String    @db.VarChar(150)
   email        String?   @db.VarChar(150)
   passwordHash String    @db.VarChar(255)
+  tokenVersion Int       @default(1)
   isActive     Boolean   @default(true)
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  addresses ConsumerAddress[]
-  orders    OnlineOrder[]
+  addresses   ConsumerAddress[]
+  orders      OnlineOrder[]
+  chatThreads ChatThread[]
 
   @@map("consumer_accounts")
 }
@@ -870,4 +877,69 @@ model ConsumerAddress {
 
   @@index([consumerId, isDefault])
   @@map("consumer_addresses")
+}
+
+model UsedSupervisorToken {
+  jti            String   @id @db.VarChar(64)
+  tenantId       String   @db.VarChar(36)
+  scope          String   @db.VarChar(20)
+  approverUserId String   @db.VarChar(36)
+  expiresAt      DateTime
+  usedAt         DateTime @default(now())
+
+  @@index([expiresAt])
+  @@index([tenantId, usedAt])
+  @@map("used_supervisor_tokens")
+}
+
+// ==============================================================================
+// I. INTERNAL STORE <-> CUSTOMER CHAT
+// ==============================================================================
+
+model ChatThread {
+  id                String   @id @default(uuid()) @db.VarChar(36)
+  tenantId          String   @db.VarChar(36)
+  storeId           String   @db.VarChar(36)
+  onlineOrderId     String?  @unique @db.VarChar(36)
+  consumerAccountId String?  @db.VarChar(36)
+  customerName      String   @db.VarChar(150)
+  customerPhone     String   @db.VarChar(30)
+  status            String   @default("OPEN") @db.VarChar(20) // OPEN | RESOLVED
+  lastMessageText   String?  @db.VarChar(300)
+  lastMessageAt     DateTime @default(now())
+  lastSenderType    String?  @db.VarChar(20) // CUSTOMER | STORE
+  unreadByStore     Int      @default(0)
+  unreadByCustomer  Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store           Store            @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  onlineOrder     OnlineOrder?     @relation(fields: [onlineOrderId], references: [id], onDelete: SetNull)
+  consumerAccount ConsumerAccount? @relation(fields: [consumerAccountId], references: [id], onDelete: SetNull)
+  messages        ChatMessage[]
+
+  @@index([tenantId, storeId, lastMessageAt])
+  @@index([tenantId, storeId, unreadByStore])
+  @@index([consumerAccountId, lastMessageAt])
+  @@map("chat_threads")
+}
+
+model ChatMessage {
+  id           String   @id @default(uuid()) @db.VarChar(36)
+  tenantId     String   @db.VarChar(36)
+  threadId     String   @db.VarChar(36)
+  senderType   String   @db.VarChar(20) // CUSTOMER | STORE
+  senderUserId String?  @db.VarChar(36)
+  senderName   String   @db.VarChar(150)
+  body         String   @db.Text
+  createdAt    DateTime @default(now())
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  thread     ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  senderUser AppUser?   @relation("ChatMessageSender", fields: [senderUserId], references: [id], onDelete: SetNull)
+
+  @@index([threadId, createdAt])
+  @@index([tenantId, createdAt])
+  @@map("chat_messages")
 }

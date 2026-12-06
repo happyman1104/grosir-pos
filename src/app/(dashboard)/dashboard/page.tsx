@@ -104,39 +104,39 @@ export default async function DashboardPage() {
 
   const policyLabel =
     auth.tenant.stockPolicy === "ALLOW_NEGATIVE_WITH_FLAG"
-      ? "Izinkan Stok Minus (Dengan Peringatan)"
-      : "Ketat (Tolak Jual Jika Stok Habis)";
+      ? "Stok Fleksibel"
+      : "Stok Ketat";
 
   // Daftar persiapan toko baru (otomatis hilang saat seluruh prasyarat operasional selesai)
   const setupSteps = [
     {
       done: Boolean(auth.device),
-      title: "Ikat Perangkat Kasir di Browser Ini",
+      title: "Ikat Perangkat Kasir",
       desc: auth.device
-        ? `Terhubung ke ${auth.device.deviceCode} (${auth.device.deviceName})`
-        : "Wajib dilakukan agar transaksi POS mencetak nomor struk resmi.",
+        ? `Terhubung: ${auth.device.deviceCode} (${auth.device.deviceName})`
+        : "Diperlukan untuk penomoran struk kasir.",
       href: "/devices",
-      cta: auth.device ? "Atur Perangkat" : "Ikat Perangkat",
+      cta: auth.device ? "Atur" : "Ikat",
     },
     {
       done: totalProducts > 0,
-      title: "Tambahkan Produk & Harga Satuan",
+      title: "Tambah Produk & Harga",
       desc:
         totalProducts > 0
-          ? `${totalProducts} produk aktif siap dijual di kasir.`
-          : "Masukkan barang eceran atau grosir beserta stok awalnya.",
+          ? `${totalProducts} produk aktif tersedia.`
+          : "Isi barang dagangan dan stok awal.",
       href: "/products",
-      cta: totalProducts > 0 ? "Kelola Produk" : "Tambah Produk",
+      cta: totalProducts > 0 ? "Kelola" : "Tambah",
     },
     {
       done: totalStoreSales > 0,
-      title: "Catat Transaksi Pertama di Kasir",
+      title: "Transaksi Pertama di Kasir",
       desc:
         totalStoreSales > 0
-          ? `${totalStoreSales} transaksi tercatat di cabang ini.`
-          : "Uji penjualan, cetak struk thermal, atau simpan transaksi offline.",
+          ? `${totalStoreSales} transaksi tercatat.`
+          : "Uji kasir dan cetak struk.",
       href: "/pos",
-      cta: "Buka Kasir (POS)",
+      cta: "Buka Kasir",
     },
   ];
   const completedSteps = setupSteps.filter((s) => s.done).length;
@@ -150,20 +150,19 @@ export default async function DashboardPage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
       >
-        {/* Bagian 1: Editorial Header Langsung di Atas Warm Paper (Tanpa Kotak Seragam) */}
-        <section className="ledger-divider flex flex-col justify-between gap-4 pb-4 sm:flex-row sm:items-end sm:pb-5">
+        {/* Header Ringkas */}
+        <section className="ledger-divider flex flex-col justify-between gap-3 pb-3 sm:flex-row sm:items-center">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold text-copper-ink">
-              <span>[{auth.store.code}] {auth.store.name}</span>
-              <span aria-hidden="true">·</span>
-              <span>{auth.tenant.businessType}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+                Halo, {auth.user.fullName}
+              </h1>
+              <span className="rounded-lg border border-canvas-border bg-white px-2.5 py-0.5 text-[11px] font-bold text-ink">
+                {policyLabel}
+              </span>
             </div>
-            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-              Halo, {auth.user.fullName}
-            </h1>
-            <p className="mt-1 text-xs text-ink-muted sm:text-sm">
-              Ringkasan operasional harian &amp; kebijakan{" "}
-              <strong className="text-ink">{policyLabel}</strong>.
+            <p className="mt-0.5 text-xs text-ink-muted">
+              Ringkasan penjualan dan persediaan hari ini.
             </p>
           </div>
 
@@ -489,12 +488,10 @@ export default async function DashboardPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-emerald-50/50 px-5 py-4">
               <div>
                 <h2 className="text-sm font-extrabold text-slate-900">
-                  Persiapan Awal Kasir ({completedSteps} dari {setupSteps.length}{" "}
-                  selesai)
+                  Persiapan Kasir ({completedSteps}/{setupSteps.length})
                 </h2>
                 <p className="text-xs text-slate-600">
-                  Selesaikan prasyarat di bawah agar terminal siap melayani
-                  transaksi harian.
+                  Lengkapi langkah berikut sebelum mulai bertransaksi.
                 </p>
               </div>
               <div
@@ -557,11 +554,10 @@ export default async function DashboardPage() {
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5">
               <div className="min-w-0 flex-1">
                 <h2 className="text-sm font-extrabold text-slate-900">
-                  Laporan Omzet, Laba &amp; Audit
+                  Laporan &amp; Audit
                 </h2>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Pantau estimasi laba kotor, unduh laporan Excel (.xlsx), dan
-                  tinjau aktivitas tim.
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Omzet, laba kotor, Excel, dan log aktivitas.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -585,11 +581,10 @@ export default async function DashboardPage() {
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5">
               <div className="min-w-0 flex-1">
                 <h2 className="text-sm font-extrabold text-slate-900">
-                  Cabang &amp; Akses Tim ({auth.role})
+                  Cabang &amp; Tim ({auth.role})
                 </h2>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Tambah outlet cabang baru, atur kebijakan stok, dan kelola
-                  akun kasir atau gudang.
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Kelola outlet, kebijakan stok, dan akun staf.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -620,10 +615,9 @@ export default async function DashboardPage() {
               <h2 className="text-sm font-extrabold text-slate-900">
                 Hak Akses Akun ({auth.role})
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                Akun Anda bertugas pada cabang [{auth.store.code}]{" "}
-                {auth.store.name}. Hubungi OWNER atau ADMIN apabila memerlukan
-                perubahan cabang atau pengaturan toko.
+              <p className="mt-0.5 text-xs text-slate-600">
+                Cabang tugas: [{auth.store.code}] {auth.store.name}. Hubungi
+                OWNER/ADMIN untuk ubah akses.
               </p>
             </div>
           </section>

@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ClipboardList,
   Code2,
+  FileSpreadsheet,
   Lock,
   MonitorSmartphone,
   RefreshCw,
@@ -93,6 +94,7 @@ export default function AuditLogsPage() {
 
   // Detail Modal
   const [selectedLog, setSelectedLog] = useState<AuditLogItemDTO | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -274,6 +276,53 @@ export default function AuditLogsPage() {
     });
   }
 
+  async function handleExportExcel() {
+    setError(null);
+    setExporting(true);
+    try {
+      const qs = new URLSearchParams();
+      if (startDate) qs.set("startDate", startDate);
+      if (endDate) qs.set("endDate", endDate);
+      qs.set("scope", scope);
+      if (actionFilter) qs.set("action", actionFilter);
+      if (entityFilter) qs.set("entityType", entityFilter);
+      if (search.trim()) qs.set("search", search.trim());
+
+      const res = await fetch(`/api/audit-logs/export?${qs.toString()}`);
+      if (res.status === 401) {
+        router.push("/login?reason=expired");
+        return;
+      }
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        setError(
+          errJson?.issues?.[0]?.message ??
+            errJson?.message ??
+            "Gagal mengunduh file Excel Riwayat Aktivitas.",
+        );
+        return;
+      }
+
+      const blob = await res.blob();
+      const disposition = res.headers.get("Content-Disposition") ?? "";
+      const match = disposition.match(/filename="([^"]+)"/);
+      const filename = match?.[1] ?? "Riwayat-Aktivitas.xlsx";
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError("Gagal terhubung ke server saat mengunduh Excel.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   if (loading && !auth) {
     return <PageSkeleton label="Memuat jejak aktivitas audit log..." />;
   }
@@ -339,18 +388,14 @@ export default function AuditLogsPage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-5 sm:px-4 sm:py-6"
       >
-        {/* Header Editorial */}
-        <section className="ledger-divider flex flex-col gap-3.5 pb-4 sm:flex-row sm:items-end sm:justify-between">
+        {/* Header Kompak */}
+        <section className="ledger-divider flex flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <div className="font-mono text-xs font-bold text-copper-ink">
-              JEJAK KEAMANAN · {auth.tenant.name}
-            </div>
-            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-              Audit Log &amp; Jejak Aktivitas
+            <h1 className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+              Riwayat Aktivitas
             </h1>
-            <p className="mt-1 text-xs leading-relaxed text-ink-muted sm:text-sm">
-              Pantau transaksi, pembatalan (void), mutasi stok, perubahan
-              staf/cabang, login, dan ekspor laporan.
+            <p className="mt-0.5 text-xs text-ink-muted">
+              Catatan transaksi, pembatalan, stok, staf, dan keamanan akun.
             </p>
           </div>
 
@@ -364,6 +409,15 @@ export default function AuditLogsPage() {
                 <span>{data.totalCount.toLocaleString("id-ID")} catatan</span>
               </div>
             )}
+            <button
+              type="button"
+              disabled={exporting || loading}
+              onClick={handleExportExcel}
+              className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-copper px-4 text-xs font-bold text-white shadow-xs transition hover:bg-copper-hover disabled:opacity-50 sm:flex-none"
+            >
+              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+              <span>{exporting ? "Menyiapkan..." : "Unduh Excel"}</span>
+            </button>
             <button
               type="button"
               disabled={loading}

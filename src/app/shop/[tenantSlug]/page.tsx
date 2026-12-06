@@ -35,6 +35,7 @@ import {
 } from "react";
 import { AmbientMotionToggle } from "@/components/layout/AmbientMotionToggle";
 import { InstallShopAppButton } from "@/components/o2o/InstallShopAppButton";
+import { StoreChatDrawer } from "@/components/shop/StoreChatDrawer";
 import { resolveEffectiveUnitPrice } from "@/features/inventory/pricing";
 import {
   computeOnlineDeliveryFee,
@@ -235,6 +236,7 @@ function PublicStorefrontContent() {
   // Keranjang lokal per toko + cabang
   const [cart, setCart] = useState<CartLine[]>([]);
   const [showCheckout, setShowCheckout] = useState(false);
+  const [showStoreChat, setShowStoreChat] = useState(false);
   const [showTrackLookup, setShowTrackLookup] = useState(false);
   const [trackCodeInput, setTrackCodeInput] = useState("");
 
@@ -951,13 +953,12 @@ function PublicStorefrontContent() {
         <div className="relative z-10 mx-auto flex max-w-6xl flex-col justify-between gap-4 px-4 py-6 sm:px-6 sm:py-8 lg:flex-row lg:items-end">
           <div className="max-w-2xl">
             <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold text-[#f3b699]">
-              <span>BELANJA ONLINE LANGSUNG DARI TOKO</span>
+              <span>ETALASE RESMI</span>
               <span aria-hidden="true">·</span>
-              <span>STOK ASLI KASIR</span>
+              <span>STOK LANGSUNG KASIR</span>
             </div>
             <h1 className="font-display mt-1.5 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
-              {storefront.tenant.tagline ||
-                `Pesan kebutuhan harian & grosir dari ${storefront.tenant.name}`}
+              {storefront.tenant.tagline || storefront.tenant.name}
             </h1>
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-semibold text-[#d8ede4]">
               {(activeStore.address || storefront.tenant.address) && (
@@ -1019,15 +1020,24 @@ function PublicStorefrontContent() {
               </div>
             )}
 
+            <button
+              type="button"
+              onClick={() => setShowStoreChat(true)}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-white px-3.5 text-xs font-extrabold text-pine transition hover:bg-canvas focus-visible:outline-white"
+            >
+              <MessageCircle className="h-4 w-4 text-copper" aria-hidden="true" />
+              <span>Chat Toko</span>
+            </button>
+
             {storeWaNormalized && (
               <a
                 href={`https://wa.me/${storeWaNormalized}?text=${encodeURIComponent(`Halo ${storefront.tenant.name} (${activeStore.name}), saya ingin bertanya tentang produk di etalase online.`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-white px-3.5 text-xs font-extrabold text-pine transition hover:bg-canvas focus-visible:outline-white"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white"
               >
                 <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                <span>Chat WA</span>
+                <span>WA</span>
               </a>
             )}
           </div>
@@ -2223,6 +2233,22 @@ function PublicStorefrontContent() {
             </form>
           </div>
         </div>
+      )}
+
+      {showStoreChat && (
+        <StoreChatDrawer
+          storeId={activeStore.id}
+          tenantName={storefront.tenant.name}
+          storeName={activeStore.name}
+          consumer={consumer}
+          loginRedirectUrl={loginRedirectTarget}
+          whatsappHref={
+            storeWaNormalized
+              ? `https://wa.me/${storeWaNormalized}?text=${encodeURIComponent(`Halo ${storefront.tenant.name} (${activeStore.name}), saya ingin bertanya tentang produk di etalase online.`)}`
+              : null
+          }
+          onClose={() => setShowStoreChat(false)}
+        />
       )}
     </div>
   );

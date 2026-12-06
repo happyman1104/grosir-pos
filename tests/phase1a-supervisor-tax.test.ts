@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Prisma } from "@prisma/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   calculateExclusiveTax,
   checkCashierDiscountNeedsApproval,
@@ -7,7 +8,9 @@ import {
   updateStaffSchema,
   updateTenantSettingsSchema,
 } from "@/features/settings/schemas";
+import { prisma } from "@/infrastructure/database/prisma";
 import {
+  consumeSupervisorApprovalToken,
   signSupervisorApprovalToken,
   verifySupervisorApprovalToken,
 } from "@/server/auth/supervisor-pin";
@@ -170,6 +173,66 @@ describe("Phase 1A: Supervisor Approval Token (JWT)", () => {
     expect(verified?.approverUserId).toBe("user-owner-1");
     expect(verified?.approverRole).toBe("OWNER");
     expect(verified?.scope).toBe("VOID");
+    expect(verified?.jti).toBeTruthy();
+    expect(verified?.expiresAt).toBeInstanceOf(Date);
+  });
+
+  it("enforces single-use jti consumption and rejects replayed token", async () => {
+    const token = await signSupervisorApprovalToken({
+      tenantId: "tenant-1",
+      storeId: "store-1",
+      approverUserId: "user-owner-1",
+      approverName: "Budi Owner",
+      approverRole: "OWNER",
+      scope: "VOID",
+    });
+
+    const seenJtis = new Set<string>();
+    const createSpy = vi
+      .spyOn(prisma.usedSupervisorToken, "create")
+      .mockImplementation((args) => {
+        const jti = args.data.jti;
+        if (seenJtis.has(jti)) {
+          return Promise.reject(
+            new Prisma.PrismaClientKnownRequestError("Unique constraint", {
+              code: "P2002",
+              clientVersion: "6.6.0",
+            }),
+          ) as unknown as ReturnType<typeof prisma.usedSupervisorToken.create>;
+        }
+        seenJtis.add(jti);
+        return Promise.resolve({
+          jti,
+          tenantId: args.data.tenantId,
+          scope: args.data.scope,
+          approverUserId: args.data.approverUserId,
+          expiresAt: new Date(args.data.expiresAt),
+          usedAt: new Date(),
+        }) as unknown as ReturnType<typeof prisma.usedSupervisorToken.create>;
+      });
+    const deleteSpy = vi
+      .spyOn(prisma.usedSupervisorToken, "deleteMany")
+      .mockResolvedValue({ count: 0 });
+
+    try {
+      const firstUse = await consumeSupervisorApprovalToken(token, {
+        tenantId: "tenant-1",
+        storeId: "store-1",
+        scope: "VOID",
+      });
+      expect(firstUse).not.toBeNull();
+      expect(firstUse?.jti).toBeTruthy();
+
+      const replayUse = await consumeSupervisorApprovalToken(token, {
+        tenantId: "tenant-1",
+        storeId: "store-1",
+        scope: "VOID",
+      });
+      expect(replayUse).toBeNull();
+    } finally {
+      createSpy.mockRestore();
+      deleteSpy.mockRestore();
+    }
   });
 
   it("rejects token when scope, storeId, or tenantId mismatches", async () => {

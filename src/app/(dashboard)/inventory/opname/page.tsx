@@ -552,23 +552,14 @@ export default function StockOpnamePage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-5 px-3 py-4 sm:px-4 sm:py-6"
       >
-        {/* Header */}
-        <div className="ledger-divider flex flex-col justify-between gap-3 pb-4 sm:flex-row sm:items-end">
+        {/* Header Kompak */}
+        <div className="ledger-divider flex flex-col justify-between gap-3 pb-3 sm:flex-row sm:items-center">
           <div>
-            <div className="flex items-center gap-2 font-mono text-xs font-bold text-copper-ink">
-              <span>STOCK OPNAME FISIK</span>
-              <span>·</span>
-              <span>
-                [{auth.store.code}] {auth.store.name}
-              </span>
-            </div>
-            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-              Rekonsiliasi &amp; Stock Opname Cabang
+            <h1 className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+              Stok Opname
             </h1>
-            <p className="mt-1 text-xs text-ink-muted sm:text-sm">
-              Hitung stok fisik di gudang/rak, periksa selisih kuantitas dan
-              nilai HPP, lalu finalisasi untuk memperbarui saldo &amp; kartu
-              stok secara atomik.
+            <p className="mt-0.5 text-xs text-ink-muted">
+              Pencocokan stok fisik dengan catatan sistem.
             </p>
           </div>
 
@@ -601,7 +592,7 @@ export default function StockOpnamePage() {
                   className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-copper px-5 text-xs font-extrabold text-white shadow-xs transition hover:bg-copper-hover"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>Mulai Sesi Opname Baru</span>
+                  <span>Opname Baru</span>
                 </button>
               </>
             )}
@@ -691,9 +682,9 @@ export default function StockOpnamePage() {
                 <h2 className="mt-4 text-base font-extrabold text-slate-900">
                   Belum Ada Sesi Stock Opname
                 </h2>
-                <p className="mx-auto mt-1 max-w-md text-xs text-slate-600">
-                  Buat sesi baru untuk menghitung stok fisik rak/gudang dan
-                  mencatat selisih stok secara teraudit.
+                <p className="mx-auto mt-1 max-w-sm text-xs text-slate-600">
+                  Buat sesi baru untuk menghitung stok fisik dan mencatat
+                  selisihnya.
                 </p>
                 <button
                   type="button"
@@ -701,7 +692,7 @@ export default function StockOpnamePage() {
                   className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-copper px-5 text-xs font-extrabold text-white hover:bg-copper-hover"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>Mulai Sesi Opname Pertama</span>
+                  <span>Opname Baru</span>
                 </button>
               </div>
             ) : (
@@ -780,8 +771,8 @@ export default function StockOpnamePage() {
                           className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-4 text-xs font-extrabold text-slate-900 transition hover:bg-slate-100"
                         >
                           {opn.status === "DRAFT"
-                            ? "Lanjutkan Hitung / Finalisasi"
-                            : "Lihat Rincian Opname"}
+                            ? "Lanjutkan Draft"
+                            : "Lihat Rincian"}
                         </button>
                       </div>
                     </article>
@@ -1068,15 +1059,12 @@ export default function StockOpnamePage() {
                   Konfirmasi Finalisasi Stock Opname
                 </div>
                 <p className="mt-1 leading-relaxed">
-                  Finalisasi akan membaca saldo stok sistem terkini secara
-                  atomik, menyesuaikan stok untuk{" "}
                   <strong>{computedDraft.summary.changedItemCount} SKU</strong>{" "}
-                  yang memiliki selisih (estimasi nilai selisih bersih{" "}
+                  akan disesuaikan (estimasi selisih{" "}
                   <strong>
                     {formatRupiah(computedDraft.summary.totalVarianceValue)}
                   </strong>
-                  ), serta menulis catatan permanen pada Kartu Stok dan Audit
-                  Log. Aksi ini tidak dapat dibatalkan.
+                  ) dan dicatat permanen di Kartu Stok &amp; Audit Log.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
@@ -1087,7 +1075,7 @@ export default function StockOpnamePage() {
                   >
                     {finalizing || saving
                       ? "Memfinalisasi..."
-                      : "Ya, Finalisasi & Sesuaikan Stok"}
+                      : "Ya, Finalisasi"}
                   </button>
                   <button
                     type="button"

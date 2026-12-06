@@ -3,13 +3,16 @@
 import {
   AlertTriangle,
   Banknote,
+  Boxes,
   Calendar,
   CreditCard,
   FileSpreadsheet,
+  Globe,
   Lock,
   Package,
   QrCode,
   Receipt,
+  Store,
   TrendingUp,
   Users,
   Wallet,
@@ -20,10 +23,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
 import { ReceiptModal } from "@/components/pos/ReceiptModal";
+import { InventoryValuationPanel } from "@/components/reports/InventoryValuationPanel";
 import type { VerifiedAuthContext } from "@/types/auth";
 import type { SaleDTO } from "@/types/pos";
-import type { ReportScope, SalesReportDTO } from "@/types/report";
+import type {
+  DeadStockDaysOption,
+  InventoryReportDTO,
+  ReportScope,
+  SalesReportDTO,
+} from "@/types/report";
 
+type ReportMode = "sales" | "inventory";
 type DetailTab = "products" | "cashiers" | "transactions";
 
 function formatRupiah(value: string | number): string {
@@ -85,14 +95,20 @@ export default function ReportsPage() {
     "TODAY" | "7D" | "30D" | "MONTH" | "CUSTOM"
   >("7D");
   const [scope, setScope] = useState<ReportScope>("CURRENT_STORE");
+  const [reportMode, setReportMode] = useState<ReportMode>("sales");
+  const [deadStockDays, setDeadStockDays] = useState<DeadStockDaysOption>(30);
 
   const [report, setReport] = useState<SalesReportDTO | null>(null);
+  const [inventoryReport, setInventoryReport] =
+    useState<InventoryReportDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  const [inventoryLoading, setInventoryLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<DetailTab>("products");
   const reportAbortRef = useRef<AbortController | null>(null);
+  const inventoryAbortRef = useRef<AbortController | null>(null);
 
   // Modal Struk Detail
   const [activeReceipt, setActiveReceipt] = useState<SaleDTO | null>(null);
@@ -146,6 +162,53 @@ export default function ReportsPage() {
     [router],
   );
 
+  const fetchInventoryReport = useCallback(
+    async (nextScope: ReportScope, nextDays: DeadStockDaysOption) => {
+      inventoryAbortRef.current?.abort();
+      const controller = new AbortController();
+      inventoryAbortRef.current = controller;
+
+      setInventoryLoading(true);
+      setError(null);
+      try {
+        const qs = new URLSearchParams({
+          scope: nextScope,
+          deadStockDays: String(nextDays),
+        });
+        const res = await fetch(`/api/reports/inventory?${qs.toString()}`, {
+          signal: controller.signal,
+        });
+
+        if (res.status === 401) {
+          router.push("/login");
+          return;
+        }
+
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json?.success) {
+          setError(
+            json?.issues?.[0]?.message ??
+              json?.message ??
+              "Gagal memuat laporan valuasi persediaan.",
+          );
+          return;
+        }
+
+        setInventoryReport(json.data);
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") {
+          return;
+        }
+        setError("Gagal terhubung ke server.");
+      } finally {
+        if (inventoryAbortRef.current === controller) {
+          setInventoryLoading(false);
+        }
+      }
+    },
+    [router],
+  );
+
   const loadInitial = useCallback(async () => {
     setLoading(true);
     setAuthError(null);
@@ -187,8 +250,17 @@ export default function ReportsPage() {
     loadInitial();
     return () => {
       reportAbortRef.current?.abort();
+      inventoryAbortRef.current?.abort();
     };
   }, [loadInitial]);
+
+  function handleSwitchMode(nextMode: ReportMode) {
+    setReportMode(nextMode);
+    setError(null);
+    if (nextMode === "inventory" && !inventoryReport && !inventoryLoading) {
+      fetchInventoryReport(scope, deadStockDays);
+    }
+  }
 
   function applyPreset(preset: "TODAY" | "7D" | "30D" | "MONTH") {
     const today = getJakartaDateOffset(0);
@@ -207,12 +279,18 @@ export default function ReportsPage() {
     setError(null);
     setExporting(true);
     try {
-      const qs = new URLSearchParams({
-        startDate,
-        endDate,
-        scope,
-      });
-      const res = await fetch(`/api/reports/sales/export?${qs.toString()}`);
+      const endpoint =
+        reportMode === "inventory"
+          ? `/api/reports/inventory/export?${new URLSearchParams({
+              scope,
+              deadStockDays: String(deadStockDays),
+            }).toString()}`
+          : `/api/reports/sales/export?${new URLSearchParams({
+              startDate,
+              endDate,
+              scope,
+            }).toString()}`;
+      const res = await fetch(endpoint);
       if (!res.ok) {
         const errJson = await res.json().catch(() => null);
         setError(errJson?.message ?? "Gagal mengunduh file Excel (.xlsx).");
@@ -223,7 +301,10 @@ export default function ReportsPage() {
       const disposition = res.headers.get("Content-Disposition") ?? "";
       const match = disposition.match(/filename="([^"]+)"/);
       const filename =
-        match?.[1] ?? `Laporan-Penjualan-${startDate}-sd-${endDate}.xlsx`;
+        match?.[1] ??
+        (reportMode === "inventory"
+          ? "Laporan-Persediaan.xlsx"
+          : `Laporan-Penjualan-${startDate}-sd-${endDate}.xlsx`);
 
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -344,34 +425,94 @@ export default function ReportsPage() {
         tabIndex={-1}
         className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6"
       >
-        {/* Header Editorial & Tombol Ekspor Excel Murni (.xlsx) */}
-        <section className="ledger-divider flex flex-col gap-3.5 pb-4 sm:flex-row sm:items-end sm:justify-between">
+        {/* Header Kompak */}
+        <section className="ledger-divider flex flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <div className="font-mono text-xs font-bold text-copper-ink">
-              ANALITIK &amp; PEMBUKUAN · [{auth.store.code}] {auth.store.name}
-            </div>
-            <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-              Laporan Penjualan &amp; Estimasi Laba
+            <h1 className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
+              Laporan
             </h1>
-            <p className="mt-1 text-xs leading-relaxed text-ink-muted sm:text-sm">
-              Analitik omzet, HPP, margin kotor, produk terlaris, dan performa
-              kasir dengan ekspor Excel murni (<code>.xlsx</code>).
+            <p className="mt-0.5 text-xs text-ink-muted">
+              Omzet, estimasi laba kotor, valuasi persediaan, dan ekspor Excel.
             </p>
           </div>
 
-          <button
-            type="button"
-            disabled={exporting || loading}
-            onClick={handleExportExcel}
-            className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-copper px-5 text-sm font-bold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] disabled:opacity-50 sm:w-auto"
-          >
-            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-            <span>
-              {exporting ? "Menyiapkan Excel..." : "Unduh Excel (.xlsx)"}
-            </span>
-          </button>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-canvas-border bg-white p-1 shadow-2xs">
+              <button
+                type="button"
+                onClick={() => handleSwitchMode("sales")}
+                aria-pressed={reportMode === "sales"}
+                className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition ${
+                  reportMode === "sales"
+                    ? "bg-pine text-white shadow-2xs"
+                    : "text-slate-700 hover:bg-surface-muted hover:text-ink"
+                }`}
+              >
+                <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Penjualan</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchMode("inventory")}
+                aria-pressed={reportMode === "inventory"}
+                className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition ${
+                  reportMode === "inventory"
+                    ? "bg-pine text-white shadow-2xs"
+                    : "text-slate-700 hover:bg-surface-muted hover:text-ink"
+                }`}
+              >
+                <Boxes className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Persediaan</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={
+                exporting ||
+                (reportMode === "sales" ? loading : inventoryLoading)
+              }
+              onClick={handleExportExcel}
+              className="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-copper px-5 text-sm font-bold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] disabled:opacity-50 sm:w-auto"
+            >
+              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {exporting ? "Menyiapkan Excel..." : "Unduh Excel"}
+              </span>
+            </button>
+          </div>
         </section>
 
+        {/* Banner Error */}
+        {error && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {reportMode === "inventory" ? (
+          <InventoryValuationPanel
+            storeCode={auth.store.code}
+            scope={scope}
+            deadStockDays={deadStockDays}
+            report={inventoryReport}
+            loading={inventoryLoading}
+            onChangeScope={(nextScope) => {
+              setScope(nextScope);
+              fetchInventoryReport(nextScope, deadStockDays);
+            }}
+            onChangeDeadStockDays={(nextDays) => {
+              setDeadStockDays(nextDays);
+              fetchInventoryReport(scope, nextDays);
+            }}
+            onRefresh={() => fetchInventoryReport(scope, deadStockDays)}
+          />
+        ) : (
+          <>
         {/* Filter Periode & Cakupan Cabang */}
         <section className="rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs">
           <div className="flex flex-col gap-3.5 xl:flex-row xl:items-end xl:justify-between">
@@ -486,17 +627,6 @@ export default function ReportsPage() {
           </div>
         </section>
 
-        {/* Banner Error */}
-        {error && (
-          <div
-            role="alert"
-            className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-800"
-          >
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
         {report && (
           <>
             {/* 4 KPI Cards (Kartu Omzet Bersih sebagai Panel Fokus Gelap Deep Pine) */}
@@ -517,6 +647,8 @@ export default function ReportsPage() {
                   Diskon: {formatRupiah(report.summary.totalDiscounts)}
                   {Number(report.summary.returnsTotal ?? 0) > 0 &&
                     ` | Retur: -${formatRupiah(report.summary.returnsTotal ?? "0")}`}
+                  {Number(report.summary.taxTotal ?? 0) > 0 &&
+                    ` | PPN: ${formatRupiah(report.summary.taxTotal ?? "0")}`}
                   {Number(report.summary.deliveryFeeTotal ?? 0) > 0 &&
                     ` | Ongkir: ${formatRupiah(report.summary.deliveryFeeTotal ?? "0")}`}
                 </p>
@@ -713,6 +845,53 @@ export default function ReportsPage() {
                 </div>
               </div>
             </section>
+
+            {/* Perbandingan Kanal: Kasir (POS) vs Pesanan Online */}
+            {report.channelBreakdown && report.channelBreakdown.length > 0 && (
+              <section className="grid gap-3 sm:grid-cols-2">
+                {report.channelBreakdown.map((ch) => {
+                  const isOnline = ch.channel === "ONLINE";
+                  const Icon = isOnline ? Globe : Store;
+                  return (
+                    <div
+                      key={ch.channel}
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div
+                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                            isOnline
+                              ? "bg-copper-tint text-copper-ink"
+                              : "bg-pine-tint text-pine"
+                          }`}
+                        >
+                          <Icon className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <h2 className="text-xs font-extrabold text-ink">
+                              {isOnline ? "Pesanan Online" : "Kasir (POS)"}
+                            </h2>
+                            <span className="rounded-md bg-surface-muted px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink-muted">
+                              {ch.revenuePct}%
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-ink-muted">
+                            {ch.transactionCount} transaksi · Laba{" "}
+                            {formatRupiah(ch.grossProfit)} ({ch.marginPct}%)
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-display text-base font-extrabold tabular-nums text-ink sm:text-lg">
+                          {formatRupiah(ch.netRevenue)}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </section>
+            )}
 
             {/* Tab Analitik Detail */}
             <section className="rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:p-5">
@@ -1271,6 +1450,8 @@ export default function ReportsPage() {
                 </>
               )}
             </section>
+          </>
+        )}
           </>
         )}
       </main>

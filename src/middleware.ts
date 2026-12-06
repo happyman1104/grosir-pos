@@ -1,27 +1,50 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE_NAME } from "@/server/auth/cookies";
+import {
+  PROTECTED_DASHBOARD_PREFIXES,
+  validateMutationOrigin,
+} from "@/server/auth/csrf";
 import { verifySessionToken } from "@/server/auth/jwt";
 
-const PROTECTED_PREFIXES = [
-  "/dashboard",
-  "/products",
-  "/customers",
-  "/devices",
-  "/pos",
-  "/orders",
-  "/shifts",
-  "/reports",
-  "/audit-logs",
-  "/settings",
-];
 const AUTH_PAGES = ["/login", "/register"];
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Pertahanan berlapis anti-CSRF: validasi Origin / Referer / Sec-Fetch-Site pada mutasi API
+  if (pathname.startsWith("/api/")) {
+    const csrfCheck = validateMutationOrigin({
+      method: request.method,
+      requestHost: request.headers.get("host") ?? request.nextUrl.host,
+      requestProtocol: request.nextUrl.protocol,
+      originHeader: request.headers.get("origin"),
+      refererHeader: request.headers.get("referer"),
+      secFetchSiteHeader: request.headers.get("sec-fetch-site"),
+      forwardedHostHeader: request.headers.get("x-forwarded-host"),
+      forwardedProtoHeader: request.headers.get("x-forwarded-proto"),
+      trustProxy: process.env.TRUST_PROXY === "true",
+      isProduction: process.env.NODE_ENV === "production",
+    });
+
+    if (!csrfCheck.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "CSRF_ORIGIN_MISMATCH",
+          message:
+            "Permintaan ditolak karena asal (Origin) tidak sesuai dengan domain aplikasi.",
+        },
+        { status: 403 },
+      );
+    }
+
+    return NextResponse.next();
+  }
+
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const session = token ? await verifySessionToken(token) : null;
 
-  const isProtectedRoute = PROTECTED_PREFIXES.some(
+  const isProtectedRoute = PROTECTED_DASHBOARD_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
 
@@ -48,14 +71,17 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/api/:path*",
     "/login",
     "/register",
     "/dashboard/:path*",
     "/products/:path*",
+    "/inventory/:path*",
     "/customers/:path*",
     "/devices/:path*",
     "/pos/:path*",
     "/orders/:path*",
+    "/chat/:path*",
     "/shifts/:path*",
     "/reports/:path*",
     "/audit-logs/:path*",

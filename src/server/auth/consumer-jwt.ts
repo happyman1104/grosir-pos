@@ -20,6 +20,7 @@ export async function signConsumerSessionToken(
   return new SignJWT({
     kind: "CONSUMER",
     consumerId: payload.consumerId,
+    tv: payload.tokenVersion ?? 1,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -43,7 +44,13 @@ export async function verifyConsumerSessionToken(
     if (!consumerId) {
       return null;
     }
-    return { consumerId };
+    const tokenVersion =
+      typeof payload.tv === "number" &&
+      Number.isInteger(payload.tv) &&
+      payload.tv >= 1
+        ? payload.tv
+        : 1;
+    return { consumerId, tokenVersion };
   } catch {
     return null;
   }

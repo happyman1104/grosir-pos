@@ -155,7 +155,20 @@ describe("Consumer Auth, Phone Variants & Schemas", () => {
       consumerId: "consumer-uuid-123",
     });
     const verifiedConsumer = await verifyConsumerSessionToken(consumerToken);
-    expect(verifiedConsumer).toEqual({ consumerId: "consumer-uuid-123" });
+    expect(verifiedConsumer).toEqual({
+      consumerId: "consumer-uuid-123",
+      tokenVersion: 1,
+    });
+
+    const consumerV3Token = await signConsumerSessionToken({
+      consumerId: "consumer-uuid-123",
+      tokenVersion: 3,
+    });
+    const verifiedV3 = await verifyConsumerSessionToken(consumerV3Token);
+    expect(verifiedV3).toEqual({
+      consumerId: "consumer-uuid-123",
+      tokenVersion: 3,
+    });
 
     const staffToken = await signSessionToken({
       userId: "staff-1",
