@@ -66,6 +66,13 @@ export const publicCheckoutSchema = z
       .max(400, "Catatan pesanan maksimal 400 karakter.")
       .optional()
       .or(z.literal("")),
+    voucherCode: z
+      .string()
+      .trim()
+      .max(40, "Kode voucher maksimal 40 karakter.")
+      .optional()
+      .or(z.literal("")),
+    redeemPoints: z.coerce.number().int().min(0).max(1000000).optional().default(0),
     items: z
       .array(publicCheckoutItemSchema)
       .min(1, "Keranjang belanja masih kosong.")

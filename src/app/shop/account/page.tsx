@@ -21,6 +21,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { ConsumerLoyaltyAndFavoritesSection } from "@/components/shop/ConsumerLoyaltyAndFavoritesSection";
 import { CustomerAppShell } from "@/components/shop/CustomerAppShell";
 import type {
   ConsumerAddressDTO,
@@ -454,6 +455,8 @@ export default function ConsumerAccountPage() {
             </div>
           </div>
         </section>
+
+        <ConsumerLoyaltyAndFavoritesSection />
 
         {feedback && (
           <div

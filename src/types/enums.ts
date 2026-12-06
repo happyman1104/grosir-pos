@@ -53,6 +53,21 @@ export const PURCHASE_ORDER_STATUSES = [
 ] as const;
 export type PurchaseOrderStatus = (typeof PURCHASE_ORDER_STATUSES)[number];
 
+export const PROMO_DISCOUNT_TYPES = [
+  "PERCENT",
+  "FIXED",
+  "FREE_DELIVERY",
+] as const;
+export type PromoDiscountType = (typeof PROMO_DISCOUNT_TYPES)[number];
+
+export const LOYALTY_ENTRY_TYPES = [
+  "EARN",
+  "REDEEM",
+  "REVERSAL",
+  "ADJUSTMENT",
+] as const;
+export type LoyaltyEntryType = (typeof LOYALTY_ENTRY_TYPES)[number];
+
 export const SALE_STATUSES = ["COMPLETED", "VOIDED", "PARTIAL_RETURN"] as const;
 export type SaleStatus = (typeof SALE_STATUSES)[number];
 

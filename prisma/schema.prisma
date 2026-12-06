@@ -30,6 +30,9 @@ model Tenant {
   taxEnabled                Boolean  @default(false)
   taxRatePct                Decimal  @default(11.00) @db.Decimal(5, 2)
   cashierMaxDiscountPct     Decimal  @default(0.00) @db.Decimal(5, 2)
+  loyaltyEnabled            Boolean  @default(true)
+  loyaltyEarnRateAmount     Decimal  @default(10000.00) @db.Decimal(15, 2)
+  loyaltyPointValue         Decimal  @default(100.00) @db.Decimal(15, 2)
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -66,6 +69,9 @@ model Tenant {
   suppliers             Supplier[]
   purchaseOrders        PurchaseOrder[]
   purchaseOrderItems    PurchaseOrderItem[]
+  promoVouchers         PromoVoucher[]
+  loyaltyPointLedgers   LoyaltyPointLedger[]
+  consumerFavorites     ConsumerFavorite[]
 
   @@map("tenants")
 }
@@ -233,6 +239,7 @@ model Product {
   onlineOrderItems OnlineOrderItem[]
   transferItems    StockTransferItem[]
   purchaseItems    PurchaseOrderItem[]
+  consumerFavorites ConsumerFavorite[]
 
   @@unique([tenantId, sku])
   @@unique([tenantId, barcode])
@@ -426,6 +433,7 @@ model Sale {
   grandTotal       Decimal   @db.Decimal(15, 2)
   paidTotal        Decimal   @default(0) @db.Decimal(15, 2)
   changeTotal      Decimal   @default(0) @db.Decimal(15, 2)
+  loyaltyPointsEarned Int    @default(0)
   hasStockShortage Boolean   @default(false)
   notes            String?   @db.Text
   soldAt           DateTime
@@ -645,14 +653,16 @@ model Customer {
   name          String   @db.VarChar(150)
   phoneWhatsapp String?  @db.VarChar(30)
   address       String?  @db.Text
+  loyaltyPoints Int      @default(0)
   isActive      Boolean  @default(true)
   version       Int      @default(1)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  sales        Sale[]
-  onlineOrders OnlineOrder[]
+  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sales               Sale[]
+  onlineOrders        OnlineOrder[]
+  loyaltyPointLedgers LoyaltyPointLedger[]
 
   @@unique([tenantId, code])
   @@index([tenantId, name])
@@ -792,10 +802,16 @@ model OnlineOrder {
   customerPhone    String    @db.VarChar(30)
   deliveryAddress  String?   @db.Text
   deliveryNotes    String?   @db.Text
-  subtotal         Decimal   @db.Decimal(15, 2)
-  wholesaleSavings Decimal   @default(0) @db.Decimal(15, 2)
-  deliveryFee      Decimal   @default(0) @db.Decimal(15, 2)
-  grandTotal       Decimal   @db.Decimal(15, 2)
+  subtotal              Decimal   @db.Decimal(15, 2)
+  wholesaleSavings      Decimal   @default(0) @db.Decimal(15, 2)
+  promoVoucherId        String?   @db.VarChar(36)
+  voucherCode           String?   @db.VarChar(40)
+  voucherDiscount       Decimal   @default(0) @db.Decimal(15, 2)
+  loyaltyPointsRedeemed Int       @default(0)
+  loyaltyDiscount       Decimal   @default(0) @db.Decimal(15, 2)
+  loyaltyPointsEarned   Int       @default(0)
+  deliveryFee           Decimal   @default(0) @db.Decimal(15, 2)
+  grandTotal            Decimal   @db.Decimal(15, 2)
   stockReserved    Boolean   @default(false)
   cancelReason     String?   @db.VarChar(300)
   confirmedAt      DateTime?
@@ -811,6 +827,7 @@ model OnlineOrder {
   customer        Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
   consumerAccount ConsumerAccount? @relation(fields: [consumerAccountId], references: [id], onDelete: SetNull)
   handledByUser   AppUser?         @relation("OnlineOrderHandler", fields: [handledByUserId], references: [id], onDelete: SetNull)
+  promoVoucher    PromoVoucher?    @relation(fields: [promoVoucherId], references: [id], onDelete: SetNull)
   items           OnlineOrderItem[]
   sale            Sale?            @relation("OnlineOrderSale")
   chatThread      ChatThread?
@@ -873,6 +890,7 @@ model ConsumerAccount {
   addresses   ConsumerAddress[]
   orders      OnlineOrder[]
   chatThreads ChatThread[]
+  favorites   ConsumerFavorite[]
 
   @@map("consumer_accounts")
 }
@@ -1108,4 +1126,71 @@ model PurchaseOrderItem {
   @@index([poId])
   @@index([tenantId, productId])
   @@map("purchase_order_items")
+}
+
+// ==============================================================================
+// K. PHASE 2A: PROMO VOUCHERS, OMNICHANNEL LOYALTY POINTS & CONSUMER FAVORITES
+// ==============================================================================
+
+model PromoVoucher {
+  id                String    @id @default(uuid()) @db.VarChar(36)
+  tenantId          String    @db.VarChar(36)
+  code              String    @db.VarChar(40)
+  title             String    @db.VarChar(150)
+  description       String?   @db.VarChar(300)
+  discountType      String    @db.VarChar(24) // PERCENT | FIXED | FREE_DELIVERY
+  discountValue     Decimal   @db.Decimal(15, 2)
+  maxDiscountAmount Decimal?  @db.Decimal(15, 2)
+  minOrderAmount    Decimal   @default(0) @db.Decimal(15, 2)
+  usageLimit        Int?
+  usedCount         Int       @default(0)
+  startsAt          DateTime?
+  endsAt            DateTime?
+  isPublic          Boolean   @default(true)
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  onlineOrders OnlineOrder[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, isActive, isPublic])
+  @@map("promo_vouchers")
+}
+
+model LoyaltyPointLedger {
+  id            String   @id @default(uuid()) @db.VarChar(36)
+  tenantId      String   @db.VarChar(36)
+  customerId    String   @db.VarChar(36)
+  entryType     String   @db.VarChar(24) // EARN | REDEEM | REVERSAL | ADJUSTMENT
+  pointsDelta   Int
+  balanceAfter  Int
+  referenceType String   @db.VarChar(32) // SALE | ONLINE_ORDER | MANUAL
+  referenceId   String?  @db.VarChar(36)
+  notes         String?  @db.VarChar(300)
+  createdAt     DateTime @default(now())
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, customerId, createdAt])
+  @@index([referenceType, referenceId])
+  @@map("loyalty_point_ledgers")
+}
+
+model ConsumerFavorite {
+  id                String   @id @default(uuid()) @db.VarChar(36)
+  consumerAccountId String   @db.VarChar(36)
+  tenantId          String   @db.VarChar(36)
+  productId         String   @db.VarChar(36)
+  createdAt         DateTime @default(now())
+
+  consumer ConsumerAccount @relation(fields: [consumerAccountId], references: [id], onDelete: Cascade)
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product  Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([consumerAccountId, tenantId, productId])
+  @@index([consumerAccountId, tenantId])
+  @@map("consumer_favorites")
 }

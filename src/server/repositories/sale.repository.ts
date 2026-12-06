@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import Decimal from "decimal.js";
+import { calculateEarnedLoyaltyPoints } from "@/features/loyalty/calculations";
 import { calculateCartLine, calculateCartTotals } from "@/features/pos/calculations";
 import { calculatePartialReturn } from "@/features/pos/returns";
 import {
@@ -24,6 +25,7 @@ import {
 import { AppError, ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { OptimisticLockError, runWithTransactionRetry } from "@/lib/retry";
 import type { SupervisorApprovalPayload } from "@/server/auth/supervisor-pin";
+import { loyaltyRepository } from "@/server/repositories/loyalty.repository";
 import { shiftRepository } from "@/server/repositories/shift.repository";
 import type {
   PaymentMethod,
@@ -816,6 +818,21 @@ export const saleRepository = {
         });
       }
 
+      let loyaltyPointsEarned = 0;
+      if (customerRecord) {
+        const tenantLoyalty = await tx.tenant.findUnique({
+          where: { id: input.tenantId },
+          select: { loyaltyEnabled: true, loyaltyEarnRateAmount: true },
+        });
+        if (tenantLoyalty) {
+          loyaltyPointsEarned = calculateEarnedLoyaltyPoints({
+            loyaltyEnabled: tenantLoyalty.loyaltyEnabled,
+            eligibleAmount: effectiveGrandTotal,
+            earnRateAmount: tenantLoyalty.loyaltyEarnRateAmount.toString(),
+          });
+        }
+      }
+
       const createdSale = await tx.sale.create({
         data: {
           tenantId: input.tenantId,
@@ -834,6 +851,7 @@ export const saleRepository = {
           grandTotal: effectiveGrandTotal.toFixed(2),
           paidTotal: paidTotal.toFixed(2),
           changeTotal: changeTotal.toFixed(2),
+          loyaltyPointsEarned,
           hasStockShortage,
           notes: effectiveNotes,
           soldAt: effectiveSoldAt,
@@ -869,6 +887,18 @@ export const saleRepository = {
         },
         include: SALE_INCLUDE,
       });
+
+      if (customerRecord && loyaltyPointsEarned > 0) {
+        await loyaltyRepository.recordLoyaltyPointDeltaInTx(tx, {
+          tenantId: input.tenantId,
+          customerId: customerRecord.id,
+          entryType: "EARN",
+          pointsDelta: loyaltyPointsEarned,
+          referenceType: "SALE",
+          referenceId: createdSale.id,
+          notes: `Poin belanja kasir ${receiptNumber}`,
+        });
+      }
 
       // 10. Persist StockBalance dengan Optimistic Locking (version) & SyncChange per produk
       for (const [productId, state] of balanceMap.entries()) {
@@ -1212,6 +1242,18 @@ export const saleRepository = {
         },
         include: SALE_INCLUDE,
       });
+
+      if (existing.customerId && existing.loyaltyPointsEarned > 0) {
+        await loyaltyRepository.recordLoyaltyPointDeltaInTx(tx, {
+          tenantId: input.tenantId,
+          customerId: existing.customerId,
+          entryType: "REVERSAL",
+          pointsDelta: -existing.loyaltyPointsEarned,
+          referenceType: "SALE",
+          referenceId: existing.id,
+          notes: `Pengembalian poin karena pembatalan struk ${existing.receiptNumber}`,
+        });
+      }
 
       if (existing.onlineOrderId) {
         const linkedCancelReason = `Transaksi POS dibatalkan (VOID): ${input.reason.trim()}`;

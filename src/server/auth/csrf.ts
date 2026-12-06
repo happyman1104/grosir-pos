@@ -12,6 +12,7 @@ export const PROTECTED_DASHBOARD_PREFIXES = [
   "/chat",
   "/shifts",
   "/reports",
+  "/promos",
   "/audit-logs",
   "/settings",
 ] as const;

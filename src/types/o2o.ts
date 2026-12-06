@@ -5,6 +5,7 @@ import type {
   OnlinePaymentStatus,
   PaymentMethod,
 } from "@/types/enums";
+import type { LoyaltyConfigDTO, PublicPromoVoucherDTO } from "@/types/loyalty";
 
 export interface PublicStoreOptionDTO {
   id: string;
@@ -74,6 +75,8 @@ export interface PublicStorefrontResponseDTO {
   activeStore: PublicStoreOptionDTO;
   categories: string[];
   products: PublicProductDTO[];
+  publicVouchers?: PublicPromoVoucherDTO[];
+  loyaltyConfig?: LoyaltyConfigDTO;
 }
 
 export interface OnlineOrderItemDTO {
@@ -116,6 +119,11 @@ export interface OnlineOrderDTO {
   deliveryNotes: string | null;
   subtotal: string;
   wholesaleSavings: string;
+  voucherCode?: string | null;
+  voucherDiscount?: string;
+  loyaltyPointsRedeemed?: number;
+  loyaltyDiscount?: string;
+  loyaltyPointsEarned?: number;
   deliveryFee: string;
   grandTotal: string;
   stockReserved: boolean;

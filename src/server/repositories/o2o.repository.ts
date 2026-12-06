@@ -7,6 +7,11 @@ import {
   resolveEffectiveUnitPrice,
 } from "@/features/inventory/pricing";
 import {
+  calculateEarnedLoyaltyPoints,
+  calculateLoyaltyRedemption,
+  evaluateVoucherDiscount,
+} from "@/features/loyalty/calculations";
+import {
   computeAvailableOnlineQty,
   computeOnlineDeliveryFee,
   formatStockQtyDisplay,
@@ -25,6 +30,7 @@ import {
 } from "@/lib/date";
 import { AppError, ConflictError, NotFoundError } from "@/lib/errors";
 import { OptimisticLockError, runWithTransactionRetry } from "@/lib/retry";
+import { loyaltyRepository } from "@/server/repositories/loyalty.repository";
 import { shiftRepository } from "@/server/repositories/shift.repository";
 import type {
   BusinessType,
@@ -32,6 +38,7 @@ import type {
   OnlineOrderStatus,
   OnlinePaymentStatus,
   PaymentMethod,
+  PromoDiscountType,
 } from "@/types/enums";
 import type {
   OnlineOrderDTO,
@@ -49,6 +56,14 @@ export const ONLINE_ORDER_INCLUDE = {
       name: true,
       slug: true,
       phone: true,
+      loyaltyEnabled: true,
+      loyaltyEarnRateAmount: true,
+    },
+  },
+  promoVoucher: {
+    select: {
+      id: true,
+      discountType: true,
     },
   },
   store: {
@@ -187,6 +202,11 @@ export function serializeOnlineOrder(
     deliveryNotes: options?.maskSensitive ? null : order.deliveryNotes,
     subtotal: order.subtotal.toFixed(2),
     wholesaleSavings: order.wholesaleSavings.toFixed(2),
+    voucherCode: order.voucherCode,
+    voucherDiscount: order.voucherDiscount.toFixed(2),
+    loyaltyPointsRedeemed: order.loyaltyPointsRedeemed,
+    loyaltyDiscount: order.loyaltyDiscount.toFixed(2),
+    loyaltyPointsEarned: order.loyaltyPointsEarned,
     deliveryFee: order.deliveryFee.toFixed(2),
     grandTotal: order.grandTotal.toFixed(2),
     stockReserved: order.stockReserved,
@@ -466,6 +486,10 @@ export const o2oRepository = {
       });
     }
 
+    const publicVouchers = await loyaltyRepository.listPublicActiveVouchers(
+      tenant.id,
+    );
+
     return {
       tenant: {
         id: tenant.id,
@@ -482,6 +506,12 @@ export const o2oRepository = {
       activeStore: serializeStoreOption(activeStore),
       categories: Array.from(categorySet).sort((a, b) => a.localeCompare(b)),
       products,
+      publicVouchers,
+      loyaltyConfig: {
+        loyaltyEnabled: tenant.loyaltyEnabled,
+        loyaltyEarnRateAmount: tenant.loyaltyEarnRateAmount.toFixed(2),
+        loyaltyPointValue: tenant.loyaltyPointValue.toFixed(2),
+      },
     };
   },
 
@@ -495,6 +525,8 @@ export const o2oRepository = {
     customerPhone: string;
     deliveryAddress: string | null;
     deliveryNotes: string | null;
+    voucherCode?: string | null;
+    redeemPoints?: number;
     items: Array<{
       productId: string;
       productUnitId: string;
@@ -736,11 +768,140 @@ export const o2oRepository = {
             store.freeDeliveryMinAmount?.toFixed(2) ?? null,
         });
 
-        const grandTotalDec = subtotalDec
-          .plus(deliveryCalc.deliveryFee)
-          .toDecimalPlaces(2);
-
         const now = nowUtc();
+        let appliedVoucherId: string | null = null;
+        let appliedVoucherCode: string | null = null;
+        let voucherDiscountDec = new Decimal(0);
+
+        const cleanVoucherCode = input.voucherCode?.trim().toUpperCase();
+        if (cleanVoucherCode) {
+          const voucher = await tx.promoVoucher.findUnique({
+            where: {
+              tenantId_code: {
+                tenantId: tenant.id,
+                code: cleanVoucherCode,
+              },
+            },
+          });
+          if (!voucher) {
+            throw new AppError(
+              `Kode voucher "${cleanVoucherCode}" tidak ditemukan.`,
+              400,
+            );
+          }
+
+          const evalRes = evaluateVoucherDiscount({
+            voucher: {
+              code: voucher.code,
+              discountType: voucher.discountType as PromoDiscountType,
+              discountValue: voucher.discountValue.toString(),
+              maxDiscountAmount: voucher.maxDiscountAmount
+                ? voucher.maxDiscountAmount.toString()
+                : null,
+              minOrderAmount: voucher.minOrderAmount.toString(),
+              usageLimit: voucher.usageLimit,
+              usedCount: voucher.usedCount,
+              startsAt: voucher.startsAt,
+              endsAt: voucher.endsAt,
+              isActive: voucher.isActive,
+            },
+            subtotal: subtotalDec,
+            deliveryFee: deliveryCalc.deliveryFee,
+            fulfillmentType: input.fulfillmentType,
+            now,
+          });
+
+          if (!evalRes.valid) {
+            throw new AppError(
+              evalRes.reason ?? "Kode voucher tidak dapat digunakan.",
+              400,
+            );
+          }
+
+          // Naikkan usedCount secara atomik dengan penjagaan kuota
+          const quotaGuard =
+            voucher.usageLimit !== null
+              ? await tx.promoVoucher.updateMany({
+                  where: {
+                    id: voucher.id,
+                    isActive: true,
+                    usedCount: { lt: voucher.usageLimit },
+                  },
+                  data: { usedCount: { increment: 1 } },
+                })
+              : await tx.promoVoucher.updateMany({
+                  where: { id: voucher.id, isActive: true },
+                  data: { usedCount: { increment: 1 } },
+                });
+
+          if (quotaGuard.count === 0) {
+            throw new ConflictError(
+              `Kuota voucher "${voucher.code}" baru saja habis.`,
+            );
+          }
+
+          appliedVoucherId = voucher.id;
+          appliedVoucherCode = voucher.code;
+          voucherDiscountDec = evalRes.discountAmount;
+        }
+
+        // Tukar poin member (hanya jika pembeli login akun konsumen & fitur poin aktif)
+        let linkedCustomerId: string | null = null;
+        let loyaltyPointsRedeemed = 0;
+        let loyaltyDiscountDec = new Decimal(0);
+        const requestedPoints = Math.max(0, Math.floor(input.redeemPoints ?? 0));
+
+        if (
+          requestedPoints > 0 &&
+          input.consumerAccountId &&
+          tenant.loyaltyEnabled
+        ) {
+          const consumerAcc = await tx.consumerAccount.findUnique({
+            where: { id: input.consumerAccountId },
+            select: { phone: true },
+          });
+          if (consumerAcc) {
+            const variants = buildIndonesianPhoneVariants(consumerAcc.phone);
+            const customer = await tx.customer.findFirst({
+              where: {
+                tenantId: tenant.id,
+                phoneWhatsapp: { in: variants },
+              },
+              select: { id: true, loyaltyPoints: true },
+            });
+
+            if (customer && customer.loyaltyPoints > 0) {
+              const afterVoucher = Decimal.max(
+                new Decimal(0),
+                subtotalDec
+                  .plus(deliveryCalc.deliveryFee)
+                  .minus(voucherDiscountDec),
+              );
+              const redemption = calculateLoyaltyRedemption({
+                loyaltyEnabled: tenant.loyaltyEnabled,
+                requestedPoints,
+                availablePoints: customer.loyaltyPoints,
+                pointValueRupiah: tenant.loyaltyPointValue.toString(),
+                maxRedeemableAmount: afterVoucher,
+              });
+
+              if (redemption.pointsUsed > 0) {
+                linkedCustomerId = customer.id;
+                loyaltyPointsRedeemed = redemption.pointsUsed;
+                loyaltyDiscountDec = redemption.discountAmount;
+              }
+            }
+          }
+        }
+
+        const grandTotalDec = Decimal.max(
+          new Decimal(0),
+          subtotalDec
+            .plus(deliveryCalc.deliveryFee)
+            .minus(voucherDiscountDec)
+            .minus(loyaltyDiscountDec),
+        ).toDecimalPlaces(2);
+
         const dateSegment = getJakartaDateSegment(now).slice(2); // YYMMDD
         const orderNumber = `ORD-${store.code}-${dateSegment}-${generateRandomOrderTag(4)}`;
         const publicToken = generatePublicToken();
@@ -749,6 +910,7 @@ export const o2oRepository = {
           data: {
             tenantId: tenant.id,
             storeId: store.id,
+            customerId: linkedCustomerId,
             consumerAccountId: input.consumerAccountId ?? null,
             orderNumber,
             publicToken,
@@ -765,6 +927,11 @@ export const o2oRepository = {
             deliveryNotes: input.deliveryNotes?.trim() || null,
             subtotal: subtotalDec.toFixed(2),
             wholesaleSavings: savingsDec.toFixed(2),
+            promoVoucherId: appliedVoucherId,
+            voucherCode: appliedVoucherCode,
+            voucherDiscount: voucherDiscountDec.toFixed(2),
+            loyaltyPointsRedeemed,
+            loyaltyDiscount: loyaltyDiscountDec.toFixed(2),
             deliveryFee: deliveryCalc.deliveryFee.toFixed(2),
             grandTotal: grandTotalDec.toFixed(2),
             stockReserved: false,
@@ -790,6 +957,18 @@ export const o2oRepository = {
           },
           include: ORDER_INCLUDE,
         });
+
+        if (linkedCustomerId && loyaltyPointsRedeemed > 0) {
+          await loyaltyRepository.recordLoyaltyPointDeltaInTx(tx, {
+            tenantId: tenant.id,
+            customerId: linkedCustomerId,
+            entryType: "REDEEM",
+            pointsDelta: -loyaltyPointsRedeemed,
+            referenceType: "ONLINE_ORDER",
+            referenceId: order.id,
+            notes: `Tukar poin pada pesanan ${order.orderNumber}`,
+          });
+        }
 
         await tx.auditLog.create({
           data: {
@@ -1214,6 +1393,26 @@ export const o2oRepository = {
             "Status pesanan berubah bersamaan saat pembatalan.",
           );
         }
+
+        if (order.promoVoucherId) {
+          await tx.promoVoucher.updateMany({
+            where: { id: order.promoVoucherId, usedCount: { gt: 0 } },
+            data: { usedCount: { decrement: 1 } },
+          });
+        }
+
+        if (order.customerId && order.loyaltyPointsRedeemed > 0) {
+          await loyaltyRepository.recordLoyaltyPointDeltaInTx(tx, {
+            tenantId: input.tenantId,
+            customerId: order.customerId,
+            entryType: "REVERSAL",
+            pointsDelta: order.loyaltyPointsRedeemed,
+            referenceType: "ONLINE_ORDER",
+            referenceId: order.id,
+            notes: `Pengembalian poin karena pembatalan pesanan ${order.orderNumber}`,
+          });
+        }
+
         const updatedOrder = await tx.onlineOrder.findUniqueOrThrow({
           where: { id: order.id },
           include: ORDER_INCLUDE,
@@ -1293,6 +1492,25 @@ export const o2oRepository = {
           throw new OptimisticLockError(
             "Status pesanan baru saja diperbarui oleh toko. Muat ulang status pesanan Anda.",
           );
+        }
+
+        if (order.promoVoucherId) {
+          await tx.promoVoucher.updateMany({
+            where: { id: order.promoVoucherId, usedCount: { gt: 0 } },
+            data: { usedCount: { decrement: 1 } },
+          });
+        }
+
+        if (order.customerId && order.loyaltyPointsRedeemed > 0) {
+          await loyaltyRepository.recordLoyaltyPointDeltaInTx(tx, {
+            tenantId: order.tenantId,
+            customerId: order.customerId,
+            entryType: "REVERSAL",
+            pointsDelta: order.loyaltyPointsRedeemed,
+            referenceType: "ONLINE_ORDER",
+            referenceId: order.id,
+            notes: `Pengembalian poin karena pembatalan pesanan ${order.orderNumber}`,
+          });
         }
 
         const updatedOrder = await tx.onlineOrder.findUniqueOrThrow({
@@ -1630,6 +1848,28 @@ export const o2oRepository = {
         }
 
         // 6. Buat record Sale (channel = "ONLINE") + SaleItem + SalePayment
+        const orderSubtotalDec = new Decimal(order.subtotal.toString());
+        const orderDeliveryDec = new Decimal(order.deliveryFee.toString());
+        const orderVoucherDec = new Decimal(order.voucherDiscount.toString());
+        const orderGrandDec = new Decimal(order.grandTotal.toString());
+        const effectiveDeliveryFee =
+          order.promoVoucher?.discountType === "FREE_DELIVERY"
+            ? Decimal.max(
+                new Decimal(0),
+                orderDeliveryDec.minus(orderVoucherDec),
+              ).toDecimalPlaces(2)
+            : orderDeliveryDec;
+        const effectiveMerchandiseDiscount = Decimal.max(
+          new Decimal(0),
+          orderSubtotalDec.minus(orderGrandDec.minus(effectiveDeliveryFee)),
+        ).toDecimalPlaces(2);
+
+        const onlinePointsEarned = calculateEarnedLoyaltyPoints({
+          loyaltyEnabled: order.tenant.loyaltyEnabled,
+          eligibleAmount: orderGrandDec,
+          earnRateAmount: order.tenant.loyaltyEarnRateAmount.toString(),
+        });
+
         const sale = await tx.sale.create({
           data: {
             tenantId: input.tenantId,
@@ -1643,13 +1883,14 @@ export const o2oRepository = {
             onlineOrderId: order.id,
             status: "COMPLETED",
             paymentStatus: "PAID",
-            subtotal: order.subtotal.toFixed(2),
-            discountTotal: "0.00",
+            subtotal: orderSubtotalDec.toFixed(2),
+            discountTotal: effectiveMerchandiseDiscount.toFixed(2),
             taxTotal: "0.00",
-            deliveryFee: order.deliveryFee.toFixed(2),
-            grandTotal: order.grandTotal.toFixed(2),
-            paidTotal: order.grandTotal.toFixed(2),
+            deliveryFee: effectiveDeliveryFee.toFixed(2),
+            grandTotal: orderGrandDec.toFixed(2),
+            paidTotal: orderGrandDec.toFixed(2),
             changeTotal: "0.00",
+            loyaltyPointsEarned: onlinePointsEarned,
             hasStockShortage,
             notes: saleNotes,
             soldAt: now,
@@ -1735,6 +1976,7 @@ export const o2oRepository = {
             paymentStatus: "PAID",
             paymentReference: finalPaymentRef,
             customerId,
+            loyaltyPointsEarned: onlinePointsEarned,
             stockReserved: false,
             handledByUserId: input.actorUserId,
             completedAt: now,
@@ -1745,6 +1987,19 @@ export const o2oRepository = {
             "Status pesanan berubah bersamaan saat penyelesaian transaksi.",
           );
         }
+
+        if (customerId && onlinePointsEarned > 0) {
+          await loyaltyRepository.recordLoyaltyPointDeltaInTx(tx, {
+            tenantId: input.tenantId,
+            customerId,
+            entryType: "EARN",
+            pointsDelta: onlinePointsEarned,
+            referenceType: "ONLINE_ORDER",
+            referenceId: order.id,
+            notes: `Poin pesanan online ${order.orderNumber}`,
+          });
+        }
+
         const updatedOrder = await tx.onlineOrder.findUniqueOrThrow({
           where: { id: order.id },
           include: ORDER_INCLUDE,

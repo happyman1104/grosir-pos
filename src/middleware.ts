@@ -87,6 +87,7 @@ export const config = {
     "/chat/:path*",
     "/shifts/:path*",
     "/reports/:path*",
+    "/promos/:path*",
     "/audit-logs/:path*",
     "/settings/:path*",
   ],

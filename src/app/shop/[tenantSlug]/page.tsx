@@ -4,9 +4,11 @@ import Decimal from "decimal.js";
 import {
   AlertCircle,
   ArrowLeft,
+  Award,
   Check,
   ClipboardList,
   Clock,
+  Heart,
   MapPin,
   MessageCircle,
   Minus,
@@ -36,7 +38,9 @@ import {
 import { AmbientMotionToggle } from "@/components/layout/AmbientMotionToggle";
 import { InstallShopAppButton } from "@/components/o2o/InstallShopAppButton";
 import { StoreChatDrawer } from "@/components/shop/StoreChatDrawer";
+import { StorefrontPromoStrip } from "@/components/shop/StorefrontPromoStrip";
 import { resolveEffectiveUnitPrice } from "@/features/inventory/pricing";
+import { calculateLoyaltyRedemption } from "@/features/loyalty/calculations";
 import {
   computeOnlineDeliveryFee,
   resolveStoreWhatsapp,
@@ -47,6 +51,10 @@ import type {
   VerifiedConsumerContext,
 } from "@/types/consumer";
 import type { FulfillmentType, PaymentMethod } from "@/types/enums";
+import type {
+  ConsumerTenantLoyaltyDTO,
+  VoucherValidationResultDTO,
+} from "@/types/loyalty";
 import type {
   PublicProductDTO,
   PublicStorefrontResponseDTO,
@@ -251,6 +259,18 @@ function PublicStorefrontContent() {
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
+  // Promo Voucher, Poin Member, & Produk Favorit (Sub-Fase 2A)
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() => new Set());
+  const [tenantLoyalty, setTenantLoyalty] =
+    useState<ConsumerTenantLoyaltyDTO | null>(null);
+  const [voucherInput, setVoucherInput] = useState("");
+  const [appliedVoucher, setAppliedVoucher] =
+    useState<VoucherValidationResultDTO | null>(null);
+  const [voucherLoading, setVoucherLoading] = useState(false);
+  const [voucherFeedback, setVoucherFeedback] = useState<string | null>(null);
+  const [useLoyaltyPoints, setUseLoyaltyPoints] = useState(false);
+
   const applySavedAddress = useCallback((addr: ConsumerAddressDTO) => {
     setSelectedAddressId(addr.id);
     setCustomerName(addr.recipientName);
@@ -289,6 +309,43 @@ function PublicStorefrontContent() {
       cancelled = true;
     };
   }, [applySavedAddress]);
+
+  // Muat produk favorit & saldo poin konsumen di toko ini bila sudah login
+  useEffect(() => {
+    if (!consumer || !tenantSlug) {
+      setFavoriteIds(new Set());
+      setTenantLoyalty(null);
+      return;
+    }
+    let cancelled = false;
+    async function loadConsumerPerks() {
+      try {
+        const [favRes, loyRes] = await Promise.all([
+          fetch(`/api/consumer/favorites?tenantSlug=${encodeURIComponent(tenantSlug)}`),
+          fetch(`/api/consumer/loyalty?tenantSlug=${encodeURIComponent(tenantSlug)}`),
+        ]);
+        const favJson = await favRes.json().catch(() => null);
+        const loyJson = await loyRes.json().catch(() => null);
+        if (cancelled) return;
+        if (favRes.ok && favJson?.success && Array.isArray(favJson.data)) {
+          setFavoriteIds(
+            new Set(
+              favJson.data.map((f: { productId: string }) => f.productId),
+            ),
+          );
+        }
+        if (loyRes.ok && loyJson?.success && Array.isArray(loyJson.data)) {
+          setTenantLoyalty(loyJson.data[0] ?? null);
+        }
+      } catch {
+        // Abaikan jika gagal memuat data tambahan
+      }
+    }
+    void loadConsumerPerks();
+    return () => {
+      cancelled = true;
+    };
+  }, [consumer, tenantSlug]);
 
   const loadStorefront = useCallback(
     async (storeId?: string, allowReorderCheck = false) => {
@@ -656,6 +713,9 @@ function PublicStorefrontContent() {
       if (onlyWholesale && p.priceTiers.length === 0) {
         return false;
       }
+      if (onlyFavorites && !favoriteIds.has(p.id)) {
+        return false;
+      }
       if (onlyInStock && !p.inStock) {
         return false;
       }
@@ -683,7 +743,122 @@ function PublicStorefrontContent() {
       );
     }
     return list;
-  }, [storefront, search, selectedCategory, onlyWholesale, onlyInStock, sortBy]);
+  }, [
+    storefront,
+    search,
+    selectedCategory,
+    onlyWholesale,
+    onlyFavorites,
+    favoriteIds,
+    onlyInStock,
+    sortBy,
+  ]);
+
+  const voucherDiscountDec = useMemo(() => {
+    if (!appliedVoucher?.valid) return new Decimal(0);
+    return safeDecimal(appliedVoucher.discountAmount);
+  }, [appliedVoucher]);
+
+  const loyaltyPreview = useMemo(() => {
+    if (!useLoyaltyPoints || !tenantLoyalty || !tenantLoyalty.loyaltyEnabled) {
+      return { pointsUsed: 0, discountAmount: new Decimal(0) };
+    }
+    const maxRedeemable = Decimal.max(
+      new Decimal(0),
+      computedCart.grandTotal.minus(voucherDiscountDec),
+    );
+    return calculateLoyaltyRedemption({
+      loyaltyEnabled: tenantLoyalty.loyaltyEnabled,
+      requestedPoints: tenantLoyalty.pointsBalance,
+      availablePoints: tenantLoyalty.pointsBalance,
+      pointValueRupiah: tenantLoyalty.loyaltyPointValue,
+      maxRedeemableAmount: maxRedeemable,
+    });
+  }, [
+    useLoyaltyPoints,
+    tenantLoyalty,
+    computedCart.grandTotal,
+    voucherDiscountDec,
+  ]);
+
+  const finalPayableTotal = useMemo(() => {
+    return Decimal.max(
+      new Decimal(0),
+      computedCart.grandTotal
+        .minus(voucherDiscountDec)
+        .minus(loyaltyPreview.discountAmount),
+    ).toDecimalPlaces(2);
+  }, [computedCart.grandTotal, voucherDiscountDec, loyaltyPreview.discountAmount]);
+
+  async function handleValidateVoucher(codeToCheck: string) {
+    if (!storefront) return;
+    const clean = codeToCheck.trim().toUpperCase();
+    setVoucherInput(clean);
+    setVoucherFeedback(null);
+    if (!clean) {
+      setAppliedVoucher(null);
+      return;
+    }
+    setVoucherLoading(true);
+    try {
+      const res = await fetch(
+        `/api/public/shops/${encodeURIComponent(storefront.tenant.slug)}/vouchers/validate`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code: clean,
+            subtotal: computedCart.subtotal.toFixed(2),
+            deliveryFee: computedCart.deliveryFee.toFixed(2),
+            fulfillmentType,
+          }),
+        },
+      );
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setAppliedVoucher(null);
+        setVoucherFeedback(json?.message ?? "Gagal memvalidasi voucher.");
+        return;
+      }
+      const data = json.data as VoucherValidationResultDTO;
+      setAppliedVoucher(data.valid ? data : null);
+      setVoucherFeedback(data.message);
+    } catch {
+      setVoucherFeedback("Gagal terhubung ke server untuk cek voucher.");
+    } finally {
+      setVoucherLoading(false);
+    }
+  }
+
+  async function handleToggleFavorite(productId: string) {
+    if (!consumer) {
+      setCartNotice("Masuk akun pembeli untuk menyimpan produk favorit.");
+      return;
+    }
+    if (!storefront) return;
+    try {
+      const res = await fetch("/api/consumer/favorites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tenantSlug: storefront.tenant.slug,
+          productId,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) {
+        const isFav = Boolean(json.data?.isFavorited);
+        setFavoriteIds((prev) => {
+          const next = new Set(prev);
+          if (isFav) next.add(productId);
+          else next.delete(productId);
+          return next;
+        });
+      }
+    } catch {
+      // Abaikan gangguan jaringan sementara
+    }
+  }
 
   async function handleCheckoutSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -708,6 +883,8 @@ function PublicStorefrontContent() {
             deliveryAddress:
               fulfillmentType === "DELIVERY" ? deliveryAddress : "",
             deliveryNotes,
+            voucherCode: appliedVoucher?.valid ? appliedVoucher.voucher?.code ?? "" : "",
+            redeemPoints: loyaltyPreview.pointsUsed,
             items: computedCart.lines.map((line) => ({
               productId: line.product.id,
               productUnitId: line.unit.id,
@@ -1082,6 +1259,24 @@ function PublicStorefrontContent() {
             </button>
           </div>
         )}
+
+        <StorefrontPromoStrip
+          vouchers={storefront.publicVouchers ?? []}
+          appliedVoucherCode={
+            appliedVoucher?.valid ? (appliedVoucher.voucher?.code ?? null) : null
+          }
+          onSelectVoucher={(code) => {
+            setVoucherInput(code);
+            if (computedCart.lines.length > 0) {
+              void handleValidateVoucher(code);
+              setShowCheckout(true);
+            } else {
+              setCartNotice(
+                `Voucher "${code}" dipilih. Tambahkan produk ke keranjang lalu buka keranjang untuk memakai promo.`,
+              );
+            }
+          }}
+        />
         <div className="space-y-3 rounded-2xl border border-canvas-border bg-white p-3.5 shadow-2xs sm:p-4">
           <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
             <div className="relative flex-1">
@@ -1113,6 +1308,25 @@ function PublicStorefrontContent() {
                 <Tag className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Harga Grosir</span>
               </button>
+
+              {consumer && (
+                <button
+                  type="button"
+                  aria-pressed={onlyFavorites}
+                  onClick={() => setOnlyFavorites((prev) => !prev)}
+                  className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-extrabold transition ${
+                    onlyFavorites
+                      ? "border-red-600 bg-red-600 text-white"
+                      : "border-canvas-border bg-white text-ink hover:border-red-400"
+                  }`}
+                >
+                  <Heart
+                    className={`h-3.5 w-3.5 ${onlyFavorites ? "fill-white" : ""}`}
+                    aria-hidden="true"
+                  />
+                  <span>Favorit ({favoriteIds.size})</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1268,6 +1482,25 @@ function PublicStorefrontContent() {
                   <div>
                     {/* Area Foto Produk */}
                     <div className="relative aspect-4/3 w-full overflow-hidden border-b border-canvas-border bg-[#faf7f2]">
+                      <button
+                        type="button"
+                        aria-label={
+                          favoriteIds.has(product.id)
+                            ? `Hapus ${product.name} dari favorit`
+                            : `Simpan ${product.name} ke favorit`
+                        }
+                        onClick={() => void handleToggleFavorite(product.id)}
+                        className="absolute top-2 right-2 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-white/70 bg-white/90 text-slate-600 shadow-xs backdrop-blur-xs transition hover:scale-105 hover:text-red-600"
+                      >
+                        <Heart
+                          className={`h-4 w-4 ${
+                            favoriteIds.has(product.id)
+                              ? "fill-red-600 text-red-600"
+                              : ""
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </button>
                       {product.imageUrl ? (
                         <Image
                           src={product.imageUrl}
@@ -2127,6 +2360,79 @@ function PublicStorefrontContent() {
                 )}
               </div>
 
+              {/* Voucher Promo & Poin Member */}
+              <div className="space-y-2.5 rounded-2xl border border-canvas-border bg-[#faf7f2] p-3.5">
+                <div className="text-xs font-extrabold text-ink">
+                  4. Voucher Promo &amp; Poin Member
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    aria-label="Kode voucher promo"
+                    value={voucherInput}
+                    onChange={(e) =>
+                      setVoucherInput(e.target.value.toUpperCase())
+                    }
+                    placeholder="Masukkan kode voucher"
+                    className="min-h-10 flex-1 rounded-xl border border-canvas-border bg-white px-3 font-mono text-xs font-bold uppercase text-ink"
+                  />
+                  <button
+                    type="button"
+                    disabled={voucherLoading || !voucherInput.trim()}
+                    onClick={() => void handleValidateVoucher(voucherInput)}
+                    className="min-h-10 rounded-xl bg-pine px-4 text-xs font-bold text-white hover:bg-pine-deep disabled:opacity-50"
+                  >
+                    {voucherLoading ? "Cek..." : "Pakai"}
+                  </button>
+                </div>
+                {voucherFeedback && (
+                  <p
+                    className={`text-[11px] font-bold ${
+                      appliedVoucher?.valid
+                        ? "text-emerald-800"
+                        : "text-red-700"
+                    }`}
+                  >
+                    {voucherFeedback}
+                  </p>
+                )}
+
+                {consumer &&
+                  tenantLoyalty &&
+                  tenantLoyalty.loyaltyEnabled &&
+                  tenantLoyalty.pointsBalance > 0 && (
+                    <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white p-2.5 text-xs">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={useLoyaltyPoints}
+                          onChange={(e) =>
+                            setUseLoyaltyPoints(e.target.checked)
+                          }
+                          className="h-4 w-4 rounded accent-emerald-700"
+                        />
+                        <div>
+                          <div className="flex items-center gap-1 font-extrabold text-pine">
+                            <Award className="h-3.5 w-3.5" />
+                            <span>
+                              Tukar {tenantLoyalty.pointsBalance.toLocaleString("id-ID")} Poin Member
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-600">
+                            Hemat hingga{" "}
+                            {formatRupiah(tenantLoyalty.estimatedValueRupiah)}
+                          </div>
+                        </div>
+                      </div>
+                      {loyaltyPreview.discountAmount.gt(0) && (
+                        <span className="font-mono text-xs font-extrabold text-emerald-800">
+                          -{formatRupiah(loyaltyPreview.discountAmount.toFixed(0))}
+                        </span>
+                      )}
+                    </label>
+                  )}
+              </div>
+
               {/* Ringkasan Total Deep Pine */}
               <div className="rounded-2xl bg-pine p-4 text-white">
                 <div className="space-y-1.5 text-xs text-[#d8ede4]">
@@ -2152,13 +2458,33 @@ function PublicStorefrontContent() {
                         : formatRupiah(computedCart.deliveryFee.toFixed(0))}
                     </strong>
                   </div>
+                  {voucherDiscountDec.gt(0) && (
+                    <div className="flex justify-between">
+                      <span>
+                        Voucher ({appliedVoucher?.voucher?.code ?? ""})
+                      </span>
+                      <strong className="tabular-nums text-[#f3b699]">
+                        -{formatRupiah(voucherDiscountDec.toFixed(0))}
+                      </strong>
+                    </div>
+                  )}
+                  {loyaltyPreview.discountAmount.gt(0) && (
+                    <div className="flex justify-between">
+                      <span>
+                        Tukar {loyaltyPreview.pointsUsed.toLocaleString("id-ID")} Poin
+                      </span>
+                      <strong className="tabular-nums text-[#f3b699]">
+                        -{formatRupiah(loyaltyPreview.discountAmount.toFixed(0))}
+                      </strong>
+                    </div>
+                  )}
                 </div>
                 <div className="mt-3 flex items-baseline justify-between border-t border-dashed border-white/20 pt-3">
                   <span className="text-xs font-bold text-[#d8ede4]">
                     Total Pembayaran
                   </span>
                   <span className="font-display text-2xl font-extrabold tabular-nums text-white">
-                    {formatRupiah(computedCart.grandTotal.toFixed(0))}
+                    {formatRupiah(finalPayableTotal.toFixed(0))}
                   </span>
                 </div>
               </div>
