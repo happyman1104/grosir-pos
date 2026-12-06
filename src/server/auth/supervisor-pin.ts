@@ -21,6 +21,25 @@ export interface SupervisorApprovalPayload {
 
 const APPROVAL_TOKEN_KIND = "SUPERVISOR_APPROVAL";
 export const SUPERVISOR_APPROVAL_TTL_SECONDS = 120;
+export const SUPERVISOR_CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
+
+let lastSupervisorCleanupAt = 0;
+
+/**
+ * Mengatur throttle pembersihan token kadaluarsa agar tidak memicu lock contention
+ * pada tabel used_supervisor_tokens saat banyak kasir aktif bersamaan.
+ */
+export function shouldRunSupervisorTokenCleanup(nowMs = Date.now()): boolean {
+  if (nowMs - lastSupervisorCleanupAt < SUPERVISOR_CLEANUP_INTERVAL_MS) {
+    return false;
+  }
+  lastSupervisorCleanupAt = nowMs;
+  return true;
+}
+
+export function resetSupervisorCleanupThrottleForTests(): void {
+  lastSupervisorCleanupAt = 0;
+}
 
 function getSecretKey(): Uint8Array {
   const secret = process.env.AUTH_SECRET;
@@ -161,12 +180,14 @@ export async function consumeSupervisorApprovalToken(
     throw error;
   }
 
-  // Pembersihan ringan non-blocking untuk token yang sudah kedaluwarsa
-  void prisma.usedSupervisorToken
-    .deleteMany({
-      where: { expiresAt: { lt: new Date() } },
-    })
-    .catch(() => {});
+  // Pembersihan ringan terjadwal (maks 1x per 5 menit) untuk token yang sudah kedaluwarsa
+  if (shouldRunSupervisorTokenCleanup()) {
+    void prisma.usedSupervisorToken
+      .deleteMany({
+        where: { expiresAt: { lt: new Date() } },
+      })
+      .catch(() => {});
+  }
 
   return verified;
 }

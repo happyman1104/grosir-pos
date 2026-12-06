@@ -81,6 +81,21 @@ export function isOrderPublicTokenValid(
 }
 
 export const chatRepository = {
+  async getStoreUnreadSummary(params: {
+    tenantId: string;
+    storeId: string;
+  }): Promise<number> {
+    const unreadAgg = await prisma.chatThread.aggregate({
+      where: {
+        tenantId: params.tenantId,
+        storeId: params.storeId,
+        unreadByStore: { gt: 0 },
+      },
+      _sum: { unreadByStore: true },
+    });
+    return unreadAgg._sum.unreadByStore ?? 0;
+  },
+
   async listStoreThreads(params: {
     tenantId: string;
     storeId: string;

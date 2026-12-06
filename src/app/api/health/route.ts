@@ -1,28 +1,46 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/infrastructure/database/prisma";
-import { formatJakartaDateTime, nowUtc } from "@/lib/timezone";
 
+export const dynamic = "force-dynamic";
+
+/**
+ * Endpoint pemantauan kesehatan layanan (load balancer, Docker, atau Uptime monitor).
+ * Menguji konektivitas database secara ringan tanpa membocorkan informasi sensitif.
+ */
 export async function GET() {
+  const startedAt = Date.now();
   try {
     await prisma.$queryRaw`SELECT 1`;
+    const dbLatencyMs = Date.now() - startedAt;
 
-    const utcNow = nowUtc();
-
-    return NextResponse.json({
-      status: "ok",
-      database: "connected",
-      timestampUtc: utcNow.toISOString(),
-      timestampJakarta: formatJakartaDateTime(utcNow),
-    });
-  } catch (error) {
-    console.error("[HEALTH_CHECK_ERROR]", error);
     return NextResponse.json(
       {
-        status: "error",
-        database: "disconnected",
-        message: "Koneksi database tidak tersedia.",
+        status: "ok",
+        db: "up",
+        dbLatencyMs,
+        uptimeSeconds: Math.floor(process.uptime()),
+        timestamp: new Date().toISOString(),
       },
-      { status: 500 },
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  } catch {
+    return NextResponse.json(
+      {
+        status: "degraded",
+        db: "down",
+        timestamp: new Date().toISOString(),
+      },
+      {
+        status: 503,
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      },
     );
   }
 }

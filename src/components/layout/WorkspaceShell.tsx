@@ -197,37 +197,37 @@ export function WorkspaceShell({ auth, children }: WorkspaceShellProps) {
     };
   }, [accountMenuOpen]);
 
-  // Polling ringan jumlah pesanan online baru & chat pelanggan belum dibaca
+  // Polling gabungan ringan (1 request) untuk pesanan online baru & chat belum dibaca
   useEffect(() => {
     let active = true;
     async function pollStoreAlerts() {
       if (typeof document !== "undefined" && document.hidden) return;
       try {
-        const [ordersRes, chatRes] = await Promise.all([
-          fetch("/api/orders?summaryOnly=true"),
-          fetch("/api/chat/threads?status=OPEN"),
-        ]);
-        if (ordersRes.ok) {
-          const json = await ordersRes.json();
-          if (active && json.success) {
-            setNewOnlineOrderCount(Number(json.data?.newCount ?? 0));
-          }
-        }
-        if (chatRes.ok) {
-          const chatJson = await chatRes.json();
-          if (active && chatJson.success) {
-            setUnreadChatCount(Number(chatJson.data?.totalUnread ?? 0));
-          }
+        const res = await fetch("/api/store/alerts-summary");
+        if (!res.ok) return;
+        const json = await res.json();
+        if (active && json.success) {
+          setNewOnlineOrderCount(Number(json.data?.newOnlineOrderCount ?? 0));
+          setUnreadChatCount(Number(json.data?.unreadChatCount ?? 0));
         }
       } catch {
         // Abaikan saat sedang offline
       }
     }
+
+    function handleVisibilityChange() {
+      if (typeof document !== "undefined" && !document.hidden) {
+        void pollStoreAlerts();
+      }
+    }
+
     void pollStoreAlerts();
-    const timer = window.setInterval(pollStoreAlerts, 25000);
+    const timer = window.setInterval(pollStoreAlerts, 30000);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       active = false;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [auth.store.id]);
 

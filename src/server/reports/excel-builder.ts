@@ -145,6 +145,14 @@ export async function buildSalesReportExcel(
       sanitizeExcelString(`${report.meta.startDate} s/d ${report.meta.endDate}`),
     ],
     ["Dibuat Pada", sanitizeExcelString(report.meta.generatedAtJakarta)],
+    ...(report.transactionsTruncated && report.transactionsTotal
+      ? [
+          [
+            "Catatan Detail Transaksi",
+            `Sheet Detail Transaksi dibatasi ${report.transactions.length.toLocaleString("id-ID")} dari ${report.transactionsTotal.toLocaleString("id-ID")} transaksi terbaru (KPI ringkasan tetap dihitung penuh).`,
+          ] as [string, string],
+        ]
+      : []),
   ];
 
   metaRows.forEach(([label, val], i) => {
@@ -158,7 +166,7 @@ export async function buildSalesReportExcel(
   });
 
   // Bagian A: Ringkasan Keuangan
-  let rowCursor = 6;
+  let rowCursor = 3 + metaRows.length;
   wsSummary.mergeCells(rowCursor, 1, rowCursor, 2);
   const secA = wsSummary.getCell(rowCursor, 1);
   secA.value = "A. RINGKASAN KEUANGAN & TRANSAKSI";

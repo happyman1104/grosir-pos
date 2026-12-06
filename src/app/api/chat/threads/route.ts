@@ -9,6 +9,18 @@ export async function GET(request: NextRequest) {
   try {
     const auth = await requireAuthContext();
     const { searchParams } = new URL(request.url);
+    const summaryOnly = searchParams.get("summaryOnly") === "true";
+    if (summaryOnly) {
+      const totalUnread = await chatRepository.getStoreUnreadSummary({
+        tenantId: auth.tenant.id,
+        storeId: auth.store.id,
+      });
+      return NextResponse.json({
+        success: true,
+        data: { totalUnread },
+      });
+    }
+
     const statusRaw = searchParams.get("status")?.trim().toUpperCase();
     const search = searchParams.get("search") ?? undefined;
 

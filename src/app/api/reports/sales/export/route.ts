@@ -9,6 +9,8 @@ import {
 import { buildSalesReportExcel } from "@/server/reports/excel-builder";
 import { reportService } from "@/server/services/report.service";
 
+const EXCEL_REPORT_MAX_TRANSACTIONS = 15000;
+
 export async function GET(request: NextRequest) {
   try {
     const auth = await requireAuthContext({
@@ -30,7 +32,9 @@ export async function GET(request: NextRequest) {
       scope: searchParams.get("scope") ?? undefined,
     });
 
-    const report = await reportService.getSalesReport(auth, parsed);
+    const report = await reportService.getSalesReport(auth, parsed, {
+      maxTransactions: EXCEL_REPORT_MAX_TRANSACTIONS,
+    });
     const excelBytes = await buildSalesReportExcel(report);
 
     const ipAddress = extractClientIpOrNull(request.headers);
