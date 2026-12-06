@@ -61,6 +61,11 @@ model Tenant {
   onlineOrderItems      OnlineOrderItem[]
   chatThreads           ChatThread[]
   chatMessages          ChatMessage[]
+  stockTransfers        StockTransfer[]
+  stockTransferItems    StockTransferItem[]
+  suppliers             Supplier[]
+  purchaseOrders        PurchaseOrder[]
+  purchaseOrderItems    PurchaseOrderItem[]
 
   @@map("tenants")
 }
@@ -105,6 +110,9 @@ model Store {
   onlineOrders          OnlineOrder[]
   onlineOrderItems      OnlineOrderItem[]
   chatThreads           ChatThread[]
+  outgoingTransfers     StockTransfer[]       @relation("TransferSourceStore")
+  incomingTransfers     StockTransfer[]       @relation("TransferTargetStore")
+  purchaseOrders        PurchaseOrder[]
 
   @@unique([tenantId, code])
   @@index([tenantId])
@@ -134,6 +142,10 @@ model AppUser {
   createdStockOpnames      StockOpname[]       @relation("StockOpnameCreator")
   completedStockOpnames    StockOpname[]       @relation("StockOpnameCompleter")
   sentChatMessages         ChatMessage[]       @relation("ChatMessageSender")
+  dispatchedTransfers      StockTransfer[]     @relation("TransferDispatcher")
+  receivedTransfers        StockTransfer[]     @relation("TransferReceiver")
+  createdPurchaseOrders    PurchaseOrder[]     @relation("PurchaseOrderCreator")
+  receivedPurchaseOrders   PurchaseOrder[]     @relation("PurchaseOrderReceiver")
 
   @@map("app_users")
 }
@@ -219,6 +231,8 @@ model Product {
   saleItems        SaleItem[]
   saleReturnItems  SaleReturnItem[]
   onlineOrderItems OnlineOrderItem[]
+  transferItems    StockTransferItem[]
+  purchaseItems    PurchaseOrderItem[]
 
   @@unique([tenantId, sku])
   @@unique([tenantId, barcode])
@@ -248,6 +262,8 @@ model ProductUnit {
   priceTiers       ProductPriceTier[]
   saleItems        SaleItem[]
   onlineOrderItems OnlineOrderItem[]
+  transferItems    StockTransferItem[]
+  purchaseItems    PurchaseOrderItem[]
 
   @@unique([productId, unitName])
   @@unique([tenantId, barcode])
@@ -942,4 +958,154 @@ model ChatMessage {
   @@index([threadId, createdAt])
   @@index([tenantId, createdAt])
   @@map("chat_messages")
+}
+
+// ==============================================================================
+// J. TWO-STAGE STOCK TRANSFER (IN_TRANSIT) & PROCUREMENT (SUPPLIER / PO)
+// ==============================================================================
+
+model StockTransfer {
+  id                 String    @id @default(uuid()) @db.VarChar(36)
+  tenantId           String    @db.VarChar(36)
+  transferNumber     String    @db.VarChar(64)
+  sourceStoreId      String    @db.VarChar(36)
+  targetStoreId      String    @db.VarChar(36)
+  status             String    @default("IN_TRANSIT") @db.VarChar(24) // IN_TRANSIT | RECEIVED | PARTIAL_RECEIVED | CANCELLED
+  notes              String?   @db.Text
+  cancelReason       String?   @db.VarChar(300)
+  dispatchedByUserId String    @db.VarChar(36)
+  dispatchedAt       DateTime  @default(now())
+  receivedByUserId   String?   @db.VarChar(36)
+  receivedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  tenant           Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sourceStore      Store               @relation("TransferSourceStore", fields: [sourceStoreId], references: [id], onDelete: Restrict)
+  targetStore      Store               @relation("TransferTargetStore", fields: [targetStoreId], references: [id], onDelete: Restrict)
+  dispatchedByUser AppUser             @relation("TransferDispatcher", fields: [dispatchedByUserId], references: [id], onDelete: Restrict)
+  receivedByUser   AppUser?            @relation("TransferReceiver", fields: [receivedByUserId], references: [id], onDelete: SetNull)
+  items            StockTransferItem[]
+
+  @@unique([tenantId, transferNumber])
+  @@index([tenantId, sourceStoreId, status, dispatchedAt])
+  @@index([tenantId, targetStoreId, status, dispatchedAt])
+  @@index([dispatchedByUserId])
+  @@index([receivedByUserId])
+  @@map("stock_transfers")
+}
+
+model StockTransferItem {
+  id                   String   @id @default(uuid()) @db.VarChar(36)
+  tenantId             String   @db.VarChar(36)
+  transferId           String   @db.VarChar(36)
+  productId            String   @db.VarChar(36)
+  productUnitId        String?  @db.VarChar(36)
+  productNameSnapshot  String   @db.VarChar(200)
+  skuSnapshot          String   @db.VarChar(64)
+  baseUnitSnapshot     String   @db.VarChar(32)
+  unitNameSnapshot     String   @db.VarChar(50)
+  factorToBaseSnapshot Decimal  @db.Decimal(15, 3)
+  sentQty              Decimal  @db.Decimal(15, 3)
+  sentQtyBase          Decimal  @db.Decimal(15, 3)
+  receivedQty          Decimal  @default(0) @db.Decimal(15, 3)
+  receivedQtyBase      Decimal  @default(0) @db.Decimal(15, 3)
+  unitCostSnapshot     Decimal  @default(0) @db.Decimal(15, 2)
+  discrepancyNotes     String?  @db.VarChar(300)
+  createdAt            DateTime @default(now())
+
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  transfer    StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  product     Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productUnit ProductUnit?  @relation(fields: [productUnitId], references: [id], onDelete: SetNull)
+
+  @@index([transferId])
+  @@index([tenantId, productId])
+  @@map("stock_transfer_items")
+}
+
+model Supplier {
+  id            String   @id @default(uuid()) @db.VarChar(36)
+  tenantId      String   @db.VarChar(36)
+  code          String   @db.VarChar(40)
+  name          String   @db.VarChar(150)
+  contactName   String?  @db.VarChar(150)
+  phoneWhatsapp String?  @db.VarChar(30)
+  email         String?  @db.VarChar(150)
+  address       String?  @db.Text
+  notes         String?  @db.Text
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, isActive, name])
+  @@map("suppliers")
+}
+
+model PurchaseOrder {
+  id               String    @id @default(uuid()) @db.VarChar(36)
+  tenantId         String    @db.VarChar(36)
+  storeId          String    @db.VarChar(36)
+  supplierId       String    @db.VarChar(36)
+  poNumber         String    @db.VarChar(64)
+  status           String    @default("DRAFT") @db.VarChar(24) // DRAFT | ORDERED | PARTIAL_RECEIVED | RECEIVED | CANCELLED
+  subtotal         Decimal   @default(0) @db.Decimal(15, 2)
+  discountTotal    Decimal   @default(0) @db.Decimal(15, 2)
+  taxTotal         Decimal   @default(0) @db.Decimal(15, 2)
+  grandTotal       Decimal   @default(0) @db.Decimal(15, 2)
+  notes            String?   @db.Text
+  cancelReason     String?   @db.VarChar(300)
+  orderedAt        DateTime?
+  receivedAt       DateTime?
+  createdByUserId  String    @db.VarChar(36)
+  receivedByUserId String?   @db.VarChar(36)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store          Store               @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  supplier       Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  createdByUser  AppUser             @relation("PurchaseOrderCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  receivedByUser AppUser?            @relation("PurchaseOrderReceiver", fields: [receivedByUserId], references: [id], onDelete: SetNull)
+  items          PurchaseOrderItem[]
+
+  @@unique([tenantId, poNumber])
+  @@index([tenantId, storeId, status, createdAt])
+  @@index([tenantId, supplierId, createdAt])
+  @@index([createdByUserId])
+  @@index([receivedByUserId])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id                   String   @id @default(uuid()) @db.VarChar(36)
+  tenantId             String   @db.VarChar(36)
+  poId                 String   @db.VarChar(36)
+  productId            String   @db.VarChar(36)
+  productUnitId        String?  @db.VarChar(36)
+  productNameSnapshot  String   @db.VarChar(200)
+  skuSnapshot          String   @db.VarChar(64)
+  baseUnitSnapshot     String   @db.VarChar(32)
+  unitNameSnapshot     String   @db.VarChar(50)
+  factorToBaseSnapshot Decimal  @db.Decimal(15, 3)
+  orderedQty           Decimal  @db.Decimal(15, 3)
+  orderedQtyBase       Decimal  @db.Decimal(15, 3)
+  receivedQty          Decimal  @default(0) @db.Decimal(15, 3)
+  receivedQtyBase      Decimal  @default(0) @db.Decimal(15, 3)
+  unitCost             Decimal  @db.Decimal(15, 2)
+  lineTotal            Decimal  @db.Decimal(15, 2)
+  createdAt            DateTime @default(now())
+
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  po          PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  product     Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productUnit ProductUnit?  @relation(fields: [productUnitId], references: [id], onDelete: SetNull)
+
+  @@index([poId])
+  @@index([tenantId, productId])
+  @@map("purchase_order_items")
 }

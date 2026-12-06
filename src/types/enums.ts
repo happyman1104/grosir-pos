@@ -36,6 +36,23 @@ export const STOCK_OPNAME_STATUSES = [
 ] as const;
 export type StockOpnameStatus = (typeof STOCK_OPNAME_STATUSES)[number];
 
+export const STOCK_TRANSFER_STATUSES = [
+  "IN_TRANSIT",
+  "RECEIVED",
+  "PARTIAL_RECEIVED",
+  "CANCELLED",
+] as const;
+export type StockTransferStatus = (typeof STOCK_TRANSFER_STATUSES)[number];
+
+export const PURCHASE_ORDER_STATUSES = [
+  "DRAFT",
+  "ORDERED",
+  "PARTIAL_RECEIVED",
+  "RECEIVED",
+  "CANCELLED",
+] as const;
+export type PurchaseOrderStatus = (typeof PURCHASE_ORDER_STATUSES)[number];
+
 export const SALE_STATUSES = ["COMPLETED", "VOIDED", "PARTIAL_RETURN"] as const;
 export type SaleStatus = (typeof SALE_STATUSES)[number];
 
