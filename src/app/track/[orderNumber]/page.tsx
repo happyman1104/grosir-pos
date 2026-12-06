@@ -3,8 +3,12 @@
 import {
   AlertCircle,
   ArrowLeft,
+  Bell,
+  BellRing,
+  Camera,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Info,
   MessageCircle,
@@ -15,16 +19,24 @@ import {
   Truck,
   XCircle,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AmbientMotionToggle } from "@/components/layout/AmbientMotionToggle";
 import { OrderChatBox } from "@/components/shop/OrderChatBox";
+import { OrderReviewCard } from "@/components/shop/OrderReviewCard";
 import {
   getOnlineOrderStatusLabel,
   getPaymentMethodLabel,
   normalizeWhatsappNumber,
 } from "@/features/o2o/calculations";
+import {
+  getBrowserNotificationPermission,
+  requestOrderNotificationPermission,
+  showPwaOrderNotification,
+  type NotificationPermissionState,
+} from "@/features/o2o/pwa-notifications";
 import type { OnlineOrderStatus } from "@/types/enums";
 import type { OnlineOrderDTO } from "@/types/o2o";
 
@@ -68,6 +80,13 @@ function TrackOrderContent() {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [notifPerm, setNotifPerm] =
+    useState<NotificationPermissionState>("default");
+  const lastStatusRef = useRef<OnlineOrderStatus | null>(null);
+
+  useEffect(() => {
+    setNotifPerm(getBrowserNotificationPermission());
+  }, []);
 
   const loadOrder = useCallback(
     async (silent = false) => {
@@ -89,7 +108,20 @@ function TrackOrderContent() {
           setErrorMsg(json.message ?? "Pesanan tidak ditemukan.");
           return;
         }
-        setOrder(json.data as OnlineOrderDTO);
+        const nextOrder = json.data as OnlineOrderDTO;
+        if (
+          lastStatusRef.current &&
+          lastStatusRef.current !== nextOrder.status
+        ) {
+          void showPwaOrderNotification({
+            title: `Update Pesanan ${nextOrder.orderNumber}`,
+            body: `Status terbaru: ${getOnlineOrderStatusLabel(nextOrder.status)} (${nextOrder.tenantName})`,
+            tag: `order-${nextOrder.orderNumber}`,
+            url: `/track/${nextOrder.orderNumber}${token ? `?t=${token}` : ""}`,
+          });
+        }
+        lastStatusRef.current = nextOrder.status;
+        setOrder(nextOrder);
       } catch {
         setErrorMsg("Tidak dapat terhubung ke server.");
       } finally {
@@ -326,6 +358,33 @@ function TrackOrderContent() {
                     {copiedKind === "link" ? "Link Disalin!" : "Salin Link"}
                   </span>
                 </button>
+                {notifPerm !== "unsupported" &&
+                  order.status !== "COMPLETED" &&
+                  order.status !== "CANCELLED" && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const perm = await requestOrderNotificationPermission({
+                          orderNumber: order.orderNumber,
+                        });
+                        setNotifPerm(perm);
+                      }}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-white"
+                    >
+                      {notifPerm === "granted" ? (
+                        <BellRing className="h-3.5 w-3.5 text-[#f7d277]" aria-hidden="true" />
+                      ) : (
+                        <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {notifPerm === "granted"
+                          ? "Notifikasi Aktif"
+                          : notifPerm === "denied"
+                            ? "Notifikasi Diblokir"
+                            : "Aktifkan Notifikasi"}
+                      </span>
+                    </button>
+                  )}
               </div>
             </div>
 
@@ -535,6 +594,12 @@ function TrackOrderContent() {
                   ? order.deliveryAddress || "-"
                   : order.storeAddress || `${order.tenantName} (${order.storeName})`}
               </div>
+              {order.deliverySlotLabel && (
+                <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-pine-tint px-2 py-0.5 text-[11px] font-bold text-pine">
+                  <Clock className="h-3 w-3" aria-hidden="true" />
+                  <span>Slot: {order.deliverySlotLabel}</span>
+                </div>
+              )}
               {order.deliveryNotes && (
                 <div className="mt-1 text-[11px] text-ink-muted">
                   Catatan: {order.deliveryNotes}
@@ -590,6 +655,22 @@ function TrackOrderContent() {
                   </strong>
                 </div>
               )}
+              {Number(order.voucherDiscount ?? 0) > 0 && (
+                <div className="flex justify-between text-emerald-800">
+                  <span>Voucher ({order.voucherCode ?? "Promo"})</span>
+                  <strong className="tabular-nums">
+                    -{formatRupiah(order.voucherDiscount ?? "0")}
+                  </strong>
+                </div>
+              )}
+              {Number(order.loyaltyDiscount ?? 0) > 0 && (
+                <div className="flex justify-between text-emerald-800">
+                  <span>Tukar {order.loyaltyPointsRedeemed ?? 0} Poin</span>
+                  <strong className="tabular-nums">
+                    -{formatRupiah(order.loyaltyDiscount ?? "0")}
+                  </strong>
+                </div>
+              )}
               <div className="flex justify-between text-ink-muted">
                 <span>Ongkos Kirim</span>
                 <strong className="tabular-nums text-ink">
@@ -615,6 +696,45 @@ function TrackOrderContent() {
             </div>
           </div>
         </section>
+
+        {/* Foto Bukti Serah Terima Kurir */}
+        {order.deliveryProofUrl && (
+          <section className="rounded-2xl border border-canvas-border bg-white p-4 shadow-2xs sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-ink">
+                <Camera className="h-4 w-4 text-pine" aria-hidden="true" />
+                <span>Foto Bukti Serah Terima</span>
+              </div>
+              {order.deliveryProofAtJakarta && (
+                <span className="font-mono text-[10px] text-ink-muted">
+                  {order.deliveryProofAtJakarta}
+                </span>
+              )}
+            </div>
+            <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+              <Image
+                src={order.deliveryProofUrl}
+                alt={`Bukti serah terima pesanan ${order.orderNumber}`}
+                width={720}
+                height={480}
+                unoptimized
+                className="max-h-80 w-full object-contain"
+              />
+            </div>
+          </section>
+        )}
+
+        {/* Rating & Ulasan Setelah Pesanan Selesai */}
+        {order.status === "COMPLETED" && (
+          <OrderReviewCard
+            orderNumber={order.orderNumber}
+            token={token}
+            existingReview={order.review ?? null}
+            onReviewSubmitted={(review) =>
+              setOrder((prev) => (prev ? { ...prev, review } : prev))
+            }
+          />
+        )}
 
         <div className="flex flex-wrap justify-center gap-2.5 pt-2">
           <Link

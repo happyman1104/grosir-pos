@@ -1,4 +1,4 @@
-const CACHE_NAME = "grosir-pos-shell-v2";
+const CACHE_NAME = "grosir-pos-shell-v3";
 const SHELL_ASSETS = ["/manifest.json", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -92,4 +92,58 @@ self.addEventListener("fetch", (event) => {
         }),
     );
   }
+});
+
+// Dukungan Web Push Notification PWA untuk pembaruan status pesanan & chat
+self.addEventListener("push", (event) => {
+  if (!event.data) return;
+  let payload = {
+    title: "GrosirPOS",
+    body: "Ada pembaruan pada pesanan Anda.",
+    url: "/shop/orders",
+    tag: "grosirpos-update",
+  };
+  try {
+    const parsed = event.data.json();
+    payload = {
+      title: parsed.title || payload.title,
+      body: parsed.body || payload.body,
+      url: parsed.url || payload.url,
+      tag: parsed.tag || payload.tag,
+    };
+  } catch {
+    payload.body = event.data.text() || payload.body;
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: "/icon.svg",
+      badge: "/icon.svg",
+      tag: payload.tag,
+      data: { url: payload.url },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl =
+    (event.notification.data && event.notification.data.url) || "/shop/orders";
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((clientList) => {
+        for (const client of clientList) {
+          if (client.url.includes(targetUrl) && "focus" in client) {
+            return client.focus();
+          }
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(targetUrl);
+        }
+        return undefined;
+      }),
+  );
 });

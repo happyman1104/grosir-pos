@@ -59,6 +59,20 @@ export interface PublicProductDTO {
   priceTiers: PublicProductPriceTierDTO[];
 }
 
+export interface OrderReviewDTO {
+  id: string;
+  rating: number;
+  comment: string | null;
+  reviewerName: string;
+  createdAt: string;
+  createdAtJakarta: string;
+}
+
+export interface StoreRatingSummaryDTO {
+  averageRating: number;
+  reviewCount: number;
+}
+
 export interface PublicStorefrontResponseDTO {
   tenant: {
     id: string;
@@ -77,6 +91,7 @@ export interface PublicStorefrontResponseDTO {
   products: PublicProductDTO[];
   publicVouchers?: PublicPromoVoucherDTO[];
   loyaltyConfig?: LoyaltyConfigDTO;
+  ratingSummary?: StoreRatingSummaryDTO;
 }
 
 export interface OnlineOrderItemDTO {
@@ -117,6 +132,10 @@ export interface OnlineOrderDTO {
   customerPhone: string;
   deliveryAddress: string | null;
   deliveryNotes: string | null;
+  deliverySlotLabel?: string | null;
+  deliveryProofUrl?: string | null;
+  deliveryProofAtJakarta?: string | null;
+  review?: OrderReviewDTO | null;
   subtotal: string;
   wholesaleSavings: string;
   voucherCode?: string | null;

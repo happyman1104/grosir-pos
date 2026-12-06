@@ -66,6 +66,12 @@ export const publicCheckoutSchema = z
       .max(400, "Catatan pesanan maksimal 400 karakter.")
       .optional()
       .or(z.literal("")),
+    deliverySlotLabel: z
+      .string()
+      .trim()
+      .max(80, "Slot waktu pengiriman maksimal 80 karakter.")
+      .optional()
+      .or(z.literal("")),
     voucherCode: z
       .string()
       .trim()
@@ -171,8 +177,36 @@ export const storeOnlineConfigSchema = z
     }
   });
 
+export const submitOrderReviewSchema = z.object({
+  rating: z.coerce
+    .number()
+    .int("Rating harus berupa bilangan bulat 1 sampai 5.")
+    .min(1, "Rating minimal 1 bintang.")
+    .max(5, "Rating maksimal 5 bintang."),
+  comment: z
+    .string()
+    .trim()
+    .max(500, "Ulasan maksimal 500 karakter.")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
+});
+
+export const savePushSubscriptionSchema = z.object({
+  endpoint: z
+    .string()
+    .trim()
+    .url("Endpoint push notification tidak valid.")
+    .max(500),
+  p256dh: z.string().trim().min(10, "Kunci p256dh tidak valid.").max(255),
+  authKey: z.string().trim().min(10, "Kunci auth tidak valid.").max(255),
+  orderNumber: z.string().trim().max(64).optional().nullable(),
+});
+
 export type PublicCheckoutInput = z.infer<typeof publicCheckoutSchema>;
 export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
 export type CompleteOnlineOrderInput = z.infer<typeof completeOnlineOrderSchema>;
 export type CancelOnlineOrderInput = z.infer<typeof cancelOnlineOrderSchema>;
 export type StoreOnlineConfigInput = z.infer<typeof storeOnlineConfigSchema>;
+export type SubmitOrderReviewInput = z.infer<typeof submitOrderReviewSchema>;
+export type SavePushSubscriptionInput = z.infer<typeof savePushSubscriptionSchema>;

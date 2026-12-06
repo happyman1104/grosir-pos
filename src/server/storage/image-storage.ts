@@ -204,3 +204,87 @@ export const productImageStorage = {
     }
   },
 };
+
+function getDeliveryProofRoot(): string {
+  const configured = process.env.DELIVERY_PROOF_UPLOAD_DIR?.trim();
+  if (configured) {
+    return path.resolve(configured);
+  }
+  return path.join(process.cwd(), "storage", "uploads", "delivery-proofs");
+}
+
+export const deliveryProofStorage = {
+  async saveDeliveryProof(params: {
+    tenantId: string;
+    buffer: Buffer;
+  }): Promise<{ url: string; contentType: string; sizeBytes: number }> {
+    if (!SAFE_SEGMENT_RX.test(params.tenantId)) {
+      throw new AppError("Tenant ID tidak valid.", 400);
+    }
+
+    if (params.buffer.length === 0) {
+      throw new AppError("File foto bukti antar kosong.", 400);
+    }
+
+    if (params.buffer.length > MAX_IMAGE_BYTES) {
+      throw new AppError("Ukuran foto bukti antar maksimal 2 MB.", 400);
+    }
+
+    const detected = detectImageFormat(params.buffer);
+    if (!detected) {
+      throw new AppError(
+        "Format gambar tidak didukung. Gunakan file JPG, PNG, atau WEBP yang valid.",
+        400,
+      );
+    }
+
+    const rootDir = getDeliveryProofRoot();
+    const filename = `${randomUUID()}.${detected.ext}`;
+    const tenantDir = resolveSafePath(rootDir, params.tenantId);
+    const targetFile = resolveSafePath(rootDir, params.tenantId, filename);
+    if (!tenantDir || !targetFile) {
+      throw new AppError("Lokasi penyimpanan foto tidak valid.", 400);
+    }
+
+    await mkdir(tenantDir, { recursive: true });
+    await writeFile(targetFile, params.buffer);
+
+    return {
+      url: `/api/uploads/delivery-proofs/${params.tenantId}/${filename}`,
+      contentType: detected.contentType,
+      sizeBytes: params.buffer.length,
+    };
+  },
+
+  async readDeliveryProof(params: {
+    tenantId: string;
+    filename: string;
+  }): Promise<{ buffer: Buffer; contentType: string } | null> {
+    if (
+      !SAFE_SEGMENT_RX.test(params.tenantId) ||
+      !SAFE_FILENAME_RX.test(params.filename)
+    ) {
+      return null;
+    }
+
+    const rootDir = getDeliveryProofRoot();
+    const filePath = resolveSafePath(rootDir, params.tenantId, params.filename);
+    if (!filePath) {
+      return null;
+    }
+
+    const buffer = await readIfExists(filePath);
+    if (!buffer) {
+      return null;
+    }
+
+    const ext = path.extname(params.filename).toLowerCase();
+    const contentType =
+      ext === ".png"
+        ? "image/png"
+        : ext === ".webp"
+          ? "image/webp"
+          : "image/jpeg";
+    return { buffer, contentType };
+  },
+};

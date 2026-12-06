@@ -17,6 +17,7 @@ import {
   Search,
   ShoppingBag,
   ShoppingCart,
+  Star,
   Store,
   Tag,
   Truck,
@@ -41,6 +42,7 @@ import { StoreChatDrawer } from "@/components/shop/StoreChatDrawer";
 import { StorefrontPromoStrip } from "@/components/shop/StorefrontPromoStrip";
 import { resolveEffectiveUnitPrice } from "@/features/inventory/pricing";
 import { calculateLoyaltyRedemption } from "@/features/loyalty/calculations";
+import { DELIVERY_SLOT_OPTIONS } from "@/features/o2o/delivery-slots";
 import {
   computeOnlineDeliveryFee,
   resolveStoreWhatsapp,
@@ -256,6 +258,9 @@ function PublicStorefrontContent() {
   const [customerPhone, setCustomerPhone] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [deliveryNotes, setDeliveryNotes] = useState("");
+  const [deliverySlotLabel, setDeliverySlotLabel] = useState(
+    DELIVERY_SLOT_OPTIONS[0].label,
+  );
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
@@ -883,6 +888,7 @@ function PublicStorefrontContent() {
             deliveryAddress:
               fulfillmentType === "DELIVERY" ? deliveryAddress : "",
             deliveryNotes,
+            deliverySlotLabel,
             voucherCode: appliedVoucher?.valid ? appliedVoucher.voucher?.code ?? "" : "",
             redeemPoints: loyaltyPreview.pointsUsed,
             items: computedCart.lines.map((line) => ({
@@ -1022,8 +1028,17 @@ function PublicStorefrontContent() {
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             </Link>
             <div className="min-w-0">
-              <div className="font-display truncate text-sm font-extrabold leading-tight text-white sm:text-base">
-                {storefront.tenant.name}
+              <div className="flex items-center gap-1.5">
+                <span className="font-display truncate text-sm font-extrabold leading-tight text-white sm:text-base">
+                  {storefront.tenant.name}
+                </span>
+                {(storefront.ratingSummary?.reviewCount ?? 0) > 0 && (
+                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#f7d277]">
+                    <Star className="h-3 w-3 fill-[#f7d277] text-[#f7d277]" aria-hidden="true" />
+                    {storefront.ratingSummary?.averageRating.toFixed(1)} (
+                    {storefront.ratingSummary?.reviewCount})
+                  </span>
+                )}
               </div>
               <div className="truncate text-[11px] font-semibold text-[#d8ede4]">
                 [{activeStore.code}] {activeStore.name}
@@ -2106,6 +2121,36 @@ function PublicStorefrontContent() {
                     {formatRupiah(minOrderDec.toFixed(0))}.
                   </div>
                 )}
+
+                {/* Slot Waktu Pengiriman / Pengambilan */}
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-[11px] font-bold text-ink-muted">
+                    Pilih Slot Waktu{" "}
+                    {fulfillmentType === "DELIVERY"
+                      ? "Pengiriman"
+                      : "Pengambilan"}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {DELIVERY_SLOT_OPTIONS.map((slot) => {
+                      const active = deliverySlotLabel === slot.label;
+                      return (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          onClick={() => setDeliverySlotLabel(slot.label)}
+                          aria-pressed={active}
+                          className={`rounded-xl border px-3 py-2 text-left text-[11px] transition ${
+                            active
+                              ? "border-pine bg-pine-tint font-extrabold text-pine"
+                              : "border-canvas-border bg-white font-semibold text-ink hover:border-pine/50"
+                          }`}
+                        >
+                          <div>{slot.label}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               {/* Data Pemesan */}

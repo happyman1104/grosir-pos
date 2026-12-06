@@ -2,7 +2,9 @@
 
 import {
   AlertTriangle,
+  Camera,
   CheckCircle2,
+  Clock,
   Copy,
   ExternalLink,
   MessageCircle,
@@ -11,6 +13,7 @@ import {
   RefreshCw,
   Search,
   ShoppingBag,
+  Star,
   Truck,
   X,
   XCircle,
@@ -96,6 +99,48 @@ export default function OrdersPage() {
   const [printingOrder, setPrintingOrder] = useState<OnlineOrderDTO | null>(
     null,
   );
+  const [uploadingProofOrderId, setUploadingProofOrderId] = useState<
+    string | null
+  >(null);
+
+  async function handleUploadDeliveryProof(orderId: string, file: File) {
+    setUploadingProofOrderId(orderId);
+    setFeedback(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`/api/orders/${orderId}/delivery-proof`, {
+        method: "POST",
+        body: formData,
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setFeedback({
+          type: "error",
+          text: json?.message ?? "Gagal mengunggah foto bukti antar.",
+        });
+        return;
+      }
+      setFeedback({
+        type: "success",
+        text: json.message ?? "Foto bukti serah terima berhasil disimpan.",
+      });
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? { ...o, deliveryProofUrl: json.data?.deliveryProofUrl ?? o.deliveryProofUrl }
+            : o,
+        ),
+      );
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Gagal terhubung ke server saat mengunggah foto.",
+      });
+    } finally {
+      setUploadingProofOrderId(null);
+    }
+  }
 
   const loadAuth = useCallback(async () => {
     setLoadingAuth(true);
@@ -676,6 +721,29 @@ export default function OrdersPage() {
                             Stok Ditahan
                           </span>
                         )}
+                        {order.deliverySlotLabel && (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-pine-tint px-2 py-0.5 text-[11px] font-bold text-pine">
+                            <Clock className="h-3 w-3" aria-hidden="true" />
+                            {order.deliverySlotLabel}
+                          </span>
+                        )}
+                        {order.deliveryProofUrl && (
+                          <a
+                            href={order.deliveryProofUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-900 underline"
+                          >
+                            <Camera className="h-3 w-3" aria-hidden="true" />
+                            Bukti Antar
+                          </a>
+                        )}
+                        {order.review && (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-0.5 text-[11px] font-extrabold text-amber-900">
+                            <Star className="h-3 w-3 fill-amber-400 text-amber-500" aria-hidden="true" />
+                            {order.review.rating}/5
+                          </span>
+                        )}
                       </div>
                       <div className="mt-1 text-xs text-ink-muted">
                         {order.createdAtJakarta} · Pembayaran:{" "}
@@ -784,6 +852,32 @@ export default function OrdersPage() {
                         <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Cetak Slip 80mm</span>
                       </button>
+                      {order.status !== "CANCELLED" && (
+                        <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-canvas-border bg-white px-3 text-xs font-bold text-ink transition hover:border-pine hover:bg-surface-muted">
+                          <Camera className="h-3.5 w-3.5 text-pine" aria-hidden="true" />
+                          <span>
+                            {uploadingProofOrderId === order.id
+                              ? "Mengunggah..."
+                              : order.deliveryProofUrl
+                                ? "Ganti Bukti Antar"
+                                : "Foto Bukti Antar"}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            capture="environment"
+                            disabled={uploadingProofOrderId === order.id}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = "";
+                              if (f) {
+                                void handleUploadDeliveryProof(order.id, f);
+                              }
+                            }}
+                            className="sr-only"
+                          />
+                        </label>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">

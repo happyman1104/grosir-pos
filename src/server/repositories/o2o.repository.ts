@@ -88,6 +88,7 @@ export const ONLINE_ORDER_INCLUDE = {
       receiptNumber: true,
     },
   },
+  review: true,
   items: {
     orderBy: { createdAt: "asc" as const },
   },
@@ -200,6 +201,24 @@ export function serializeOnlineOrder(
       ? maskDeliveryAddress(order.deliveryAddress)
       : order.deliveryAddress,
     deliveryNotes: options?.maskSensitive ? null : order.deliveryNotes,
+    deliverySlotLabel: order.deliverySlotLabel,
+    deliveryProofUrl: options?.maskSensitive ? null : order.deliveryProofUrl,
+    deliveryProofAtJakarta:
+      !options?.maskSensitive && order.deliveryProofAt
+        ? formatJakartaDateTime(order.deliveryProofAt)
+        : null,
+    review: order.review
+      ? {
+          id: order.review.id,
+          rating: order.review.rating,
+          comment: order.review.comment,
+          reviewerName: options?.maskSensitive
+            ? maskCustomerName(order.review.reviewerName)
+            : order.review.reviewerName,
+          createdAt: order.review.createdAt.toISOString(),
+          createdAtJakarta: formatJakartaDateTime(order.review.createdAt),
+        }
+      : null,
     subtotal: order.subtotal.toFixed(2),
     wholesaleSavings: order.wholesaleSavings.toFixed(2),
     voucherCode: order.voucherCode,
@@ -486,9 +505,20 @@ export const o2oRepository = {
       });
     }
 
-    const publicVouchers = await loyaltyRepository.listPublicActiveVouchers(
-      tenant.id,
-    );
+    const [publicVouchers, ratingAgg] = await Promise.all([
+      loyaltyRepository.listPublicActiveVouchers(tenant.id),
+      prisma.orderReview.aggregate({
+        where: { tenantId: tenant.id },
+        _avg: { rating: true },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const reviewCount = ratingAgg._count._all;
+    const averageRating =
+      reviewCount > 0 && ratingAgg._avg.rating
+        ? Math.round(ratingAgg._avg.rating * 10) / 10
+        : 0;
 
     return {
       tenant: {
@@ -512,6 +542,10 @@ export const o2oRepository = {
         loyaltyEarnRateAmount: tenant.loyaltyEarnRateAmount.toFixed(2),
         loyaltyPointValue: tenant.loyaltyPointValue.toFixed(2),
       },
+      ratingSummary: {
+        averageRating,
+        reviewCount,
+      },
     };
   },
 
@@ -525,6 +559,7 @@ export const o2oRepository = {
     customerPhone: string;
     deliveryAddress: string | null;
     deliveryNotes: string | null;
+    deliverySlotLabel?: string | null;
     voucherCode?: string | null;
     redeemPoints?: number;
     items: Array<{
@@ -925,6 +960,7 @@ export const o2oRepository = {
                 ? input.deliveryAddress?.trim() || null
                 : null,
             deliveryNotes: input.deliveryNotes?.trim() || null,
+            deliverySlotLabel: input.deliverySlotLabel?.trim() || null,
             subtotal: subtotalDec.toFixed(2),
             wholesaleSavings: savingsDec.toFixed(2),
             promoVoucherId: appliedVoucherId,
