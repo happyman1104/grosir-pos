@@ -363,7 +363,7 @@ async function main() {
         { unitName: "Dus", factorToBase: "40.000", sellPrice: "118000.00", isBaseUnit: false, isDefaultSaleUnit: false, barcode: "8998866200013" },
       ],
       tiers: [
-        { unitName: "Dus", minQty: "5.000", price: "115000.00", tierLabel: "Grosir 5+ Dus" },
+        { unitName: "Dus", minQty: "5.000", maxQty: "9.000", price: "115000.00", tierLabel: "Grosir 5-9 Dus" },
         { unitName: "Dus", minQty: "10.000", price: "113000.00", tierLabel: "Partai 10+ Dus" },
       ],
     },
@@ -564,6 +564,7 @@ async function main() {
           productId: prod.id,
           productUnitId: unitMap.get(t.unitName) ?? null,
           minQty: t.minQty,
+          maxQty: "maxQty" in t ? (t.maxQty ?? null) : null,
           price: t.price,
           tierLabel: t.tierLabel,
           isActive: true,
@@ -1121,6 +1122,7 @@ async function main() {
       tiers: Array<{
         unitName: string;
         minQty: string;
+        maxQty?: string;
         price: string;
         tierLabel: string;
       }>;
@@ -1266,6 +1268,7 @@ async function main() {
             productId: p.id,
             productUnitId: unitByName.get(t.unitName) ?? null,
             minQty: t.minQty,
+            maxQty: t.maxQty ?? null,
             price: t.price,
             tierLabel: t.tierLabel,
             isActive: true,
@@ -1330,7 +1333,7 @@ async function main() {
           { unitName: "Dus (48 Cup)", factorToBase: "48.000", sellPrice: "36000.00", isBaseUnit: false, isDefaultSaleUnit: true },
         ],
         tiers: [
-          { unitName: "Dus (48 Cup)", minQty: "5.000", price: "34000.00", tierLabel: "Grosir 5+ Dus" },
+          { unitName: "Dus (48 Cup)", minQty: "5.000", maxQty: "14.000", price: "34000.00", tierLabel: "Grosir 5-14 Dus" },
           { unitName: "Dus (48 Cup)", minQty: "15.000", price: "32500.00", tierLabel: "Partai 15+ Dus" },
         ],
       },
