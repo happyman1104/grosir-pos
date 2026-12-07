@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  optionalLatitudeSchema,
+  optionalLongitudeSchema,
+  optionalMaxRadiusKmSchema,
+} from "@/features/o2o/schemas";
 import { BUSINESS_TYPES, STOCK_POLICIES, TENANT_ROLES } from "@/types/enums";
 
 const percentageSchema = z
@@ -120,6 +125,8 @@ export const createStoreSchema = z.object({
     .max(500, "Alamat maksimal 500 karakter.")
     .nullable()
     .optional(),
+  latitude: optionalLatitudeSchema,
+  longitude: optionalLongitudeSchema,
 });
 
 const nonNegativeDecimalMoneySchema = z
@@ -137,6 +144,8 @@ export const updateStoreSchema = createStoreSchema
     onlineDeliveryEnabled: z.boolean().optional(),
     onlinePickupEnabled: z.boolean().optional(),
     deliveryFee: nonNegativeDecimalMoneySchema.optional(),
+    deliveryFeePerKm: nonNegativeDecimalMoneySchema.optional(),
+    maxDeliveryRadiusKm: optionalMaxRadiusKmSchema,
     minOrderAmount: nonNegativeDecimalMoneySchema.optional(),
     freeDeliveryMinAmount: z
       .union([nonNegativeDecimalMoneySchema, z.literal(""), z.null()])
@@ -165,6 +174,15 @@ export const updateStoreSchema = createStoreSchema
         path: ["onlineDeliveryEnabled"],
         message:
           "Aktifkan minimal satu layanan (Antar Kurir atau Ambil di Toko) saat etalase online aktif.",
+      });
+    }
+    const hasLat = data.latitude !== undefined && data.latitude !== null;
+    const hasLng = data.longitude !== undefined && data.longitude !== null;
+    if (hasLat !== hasLng) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["latitude"],
+        message: "Koordinat latitude dan longitude cabang harus diisi berpasangan.",
       });
     }
   });

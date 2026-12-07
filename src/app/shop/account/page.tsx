@@ -21,6 +21,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { LocationPinPicker } from "@/components/o2o/LocationPinPicker";
 import { ConsumerLoyaltyAndFavoritesSection } from "@/components/shop/ConsumerLoyaltyAndFavoritesSection";
 import { CustomerAppShell } from "@/components/shop/CustomerAppShell";
 import type {
@@ -64,6 +65,8 @@ export default function ConsumerAccountPage() {
   const [addrRecipientName, setAddrRecipientName] = useState("");
   const [addrRecipientPhone, setAddrRecipientPhone] = useState("");
   const [addrFullAddress, setAddrFullAddress] = useState("");
+  const [addrLatitude, setAddrLatitude] = useState("");
+  const [addrLongitude, setAddrLongitude] = useState("");
   const [addrNotes, setAddrNotes] = useState("");
   const [addrIsDefault, setAddrIsDefault] = useState(true);
   const [savingAddr, setSavingAddr] = useState(false);
@@ -207,6 +210,8 @@ export default function ConsumerAccountPage() {
     setAddrRecipientName(consumer?.fullName ?? "");
     setAddrRecipientPhone(consumer?.phone ?? "");
     setAddrFullAddress("");
+    setAddrLatitude("");
+    setAddrLongitude("");
     setAddrNotes("");
     setAddrIsDefault((consumer?.addresses.length ?? 0) === 0);
     setAddrError(null);
@@ -219,6 +224,8 @@ export default function ConsumerAccountPage() {
     setAddrRecipientName(addr.recipientName);
     setAddrRecipientPhone(addr.recipientPhone);
     setAddrFullAddress(addr.fullAddress);
+    setAddrLatitude(addr.latitude ? String(Number(addr.latitude)) : "");
+    setAddrLongitude(addr.longitude ? String(Number(addr.longitude)) : "");
     setAddrNotes(addr.notes ?? "");
     setAddrIsDefault(addr.isDefault);
     setAddrError(null);
@@ -243,6 +250,8 @@ export default function ConsumerAccountPage() {
           recipientName: addrRecipientName,
           recipientPhone: addrRecipientPhone,
           fullAddress: addrFullAddress,
+          latitude: addrLatitude.trim() || null,
+          longitude: addrLongitude.trim() || null,
           notes: addrNotes.trim() || null,
           isDefault: addrIsDefault,
         }),
@@ -279,6 +288,8 @@ export default function ConsumerAccountPage() {
           recipientName: addr.recipientName,
           recipientPhone: addr.recipientPhone,
           fullAddress: addr.fullAddress,
+          latitude: addr.latitude,
+          longitude: addr.longitude,
           notes: addr.notes,
           isDefault: true,
         }),
@@ -723,6 +734,12 @@ export default function ConsumerAccountPage() {
                     <p className="mt-1 text-xs leading-relaxed text-ink-muted">
                       {addr.fullAddress}
                     </p>
+                    {addr.latitude && addr.longitude && (
+                      <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                        <MapPin className="h-3 w-3" aria-hidden="true" />
+                        Pin GPS Tersimpan
+                      </span>
+                    )}
                     {addr.notes && (
                       <p className="mt-1 text-[11px] font-semibold text-pine">
                         Patokan: {addr.notes}
@@ -920,6 +937,18 @@ export default function ConsumerAccountPage() {
                   className="w-full rounded-xl border border-canvas-border bg-white px-3.5 py-2 text-sm text-ink focus:border-pine"
                 />
               </div>
+
+              <LocationPinPicker
+                latitude={addrLatitude}
+                longitude={addrLongitude}
+                onChange={({ latitude, longitude }) => {
+                  setAddrLatitude(latitude);
+                  setAddrLongitude(longitude);
+                }}
+                label="Pin Lokasi GPS Pengiriman (Opsional)"
+                helperText="Membantu kurir toko menemukan lokasi Anda lebih akurat dan menghitung ongkir berbasis jarak secara otomatis."
+                compact
+              />
 
               <div>
                 <label

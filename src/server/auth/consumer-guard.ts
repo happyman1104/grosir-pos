@@ -42,6 +42,8 @@ export async function getVerifiedConsumerContext(): Promise<VerifiedConsumerCont
     recipientName: addr.recipientName,
     recipientPhone: addr.recipientPhone,
     fullAddress: addr.fullAddress,
+    latitude: addr.latitude ? addr.latitude.toFixed(7) : null,
+    longitude: addr.longitude ? addr.longitude.toFixed(7) : null,
     notes: addr.notes,
     isDefault: addr.isDefault,
     createdAt: addr.createdAt.toISOString(),

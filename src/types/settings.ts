@@ -30,12 +30,16 @@ export interface StoreManagementDTO {
   name: string;
   phone: string | null;
   address: string | null;
+  latitude: string | null;
+  longitude: string | null;
   isMain: boolean;
   isActive: boolean;
   isOnlineEnabled: boolean;
   onlineDeliveryEnabled: boolean;
   onlinePickupEnabled: boolean;
   deliveryFee: string;
+  deliveryFeePerKm: string;
+  maxDeliveryRadiusKm: string | null;
   minOrderAmount: string;
   freeDeliveryMinAmount: string | null;
   onlineWhatsapp: string | null;

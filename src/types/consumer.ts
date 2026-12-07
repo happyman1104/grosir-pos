@@ -9,6 +9,8 @@ export interface ConsumerAddressDTO {
   recipientName: string;
   recipientPhone: string;
   fullAddress: string;
+  latitude: string | null;
+  longitude: string | null;
   notes: string | null;
   isDefault: boolean;
   createdAt: string;

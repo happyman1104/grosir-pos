@@ -85,12 +85,16 @@ model Store {
   name                  String   @db.VarChar(150)
   phone                 String?  @db.VarChar(30)
   address               String?  @db.Text
+  latitude              Decimal? @db.Decimal(10, 7)
+  longitude             Decimal? @db.Decimal(10, 7)
   isMain                Boolean  @default(false)
   isActive              Boolean  @default(true)
   isOnlineEnabled       Boolean  @default(false)
   onlineDeliveryEnabled Boolean  @default(true)
   onlinePickupEnabled   Boolean  @default(true)
   deliveryFee           Decimal  @default(0) @db.Decimal(15, 2)
+  deliveryFeePerKm      Decimal  @default(0) @db.Decimal(15, 2)
+  maxDeliveryRadiusKm   Decimal? @db.Decimal(8, 2)
   minOrderAmount        Decimal  @default(0) @db.Decimal(15, 2)
   freeDeliveryMinAmount Decimal? @db.Decimal(15, 2)
   onlineWhatsapp        String?  @db.VarChar(30)
@@ -807,6 +811,9 @@ model OnlineOrder {
   customerName     String    @db.VarChar(150)
   customerPhone    String    @db.VarChar(30)
   deliveryAddress       String?   @db.Text
+  deliveryLatitude      Decimal?  @db.Decimal(10, 7)
+  deliveryLongitude     Decimal?  @db.Decimal(10, 7)
+  deliveryDistanceKm    Decimal?  @db.Decimal(8, 2)
   deliveryNotes         String?   @db.Text
   deliverySlotLabel     String?   @db.VarChar(80)
   deliveryProofUrl      String?   @db.VarChar(500)
@@ -916,6 +923,8 @@ model ConsumerAddress {
   recipientName  String   @db.VarChar(150)
   recipientPhone String   @db.VarChar(30)
   fullAddress    String   @db.Text
+  latitude       Decimal? @db.Decimal(10, 7)
+  longitude      Decimal? @db.Decimal(10, 7)
   notes          String?  @db.VarChar(300)
   isDefault      Boolean  @default(false)
   createdAt      DateTime @default(now())

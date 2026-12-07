@@ -8,7 +8,9 @@ import {
   Check,
   ClipboardList,
   Clock,
+  Crosshair,
   Heart,
+  Loader2,
   MapPin,
   MessageCircle,
   Minus,
@@ -38,15 +40,21 @@ import {
 } from "react";
 import { AmbientMotionToggle } from "@/components/layout/AmbientMotionToggle";
 import { InstallShopAppButton } from "@/components/o2o/InstallShopAppButton";
+import { LocationPinPicker } from "@/components/o2o/LocationPinPicker";
 import { StoreChatDrawer } from "@/components/shop/StoreChatDrawer";
 import { StorefrontPromoStrip } from "@/components/shop/StorefrontPromoStrip";
 import { resolveEffectiveUnitPrice } from "@/features/inventory/pricing";
 import { calculateLoyaltyRedemption } from "@/features/loyalty/calculations";
 import { DELIVERY_SLOT_OPTIONS } from "@/features/o2o/delivery-slots";
+import { resolveStoreWhatsapp } from "@/features/o2o/calculations";
 import {
-  computeOnlineDeliveryFee,
-  resolveStoreWhatsapp,
-} from "@/features/o2o/calculations";
+  calculateHaversineDistanceKm,
+  computeDistanceDeliveryFee,
+  formatDistanceKm,
+  isValidGeoPoint,
+  parseCoordinateValue,
+  rankStoresByDistance,
+} from "@/features/o2o/geo";
 import type {
   ConsumerAddressDTO,
   ReorderPayloadDTO,
@@ -263,7 +271,15 @@ function PublicStorefrontContent() {
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [deliveryLatitude, setDeliveryLatitude] = useState("");
+  const [deliveryLongitude, setDeliveryLongitude] = useState("");
   const [deliveryNotes, setDeliveryNotes] = useState("");
+  const [userGeoPoint, setUserGeoPoint] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
+  const [detectingNearestStore, setDetectingNearestStore] = useState(false);
+  const [nearestNotice, setNearestNotice] = useState<string | null>(null);
   const [deliverySlotLabel, setDeliverySlotLabel] = useState(
     DELIVERY_SLOT_OPTIONS[0].label,
   );
@@ -287,6 +303,8 @@ function PublicStorefrontContent() {
     setCustomerName(addr.recipientName);
     setCustomerPhone(addr.recipientPhone);
     setDeliveryAddress(addr.fullAddress);
+    setDeliveryLatitude(addr.latitude ? String(Number(addr.latitude)) : "");
+    setDeliveryLongitude(addr.longitude ? String(Number(addr.longitude)) : "");
     setDeliveryNotes(addr.notes ?? "");
     setSaveAddressToBook(false);
   }, []);
@@ -681,26 +699,156 @@ function PublicStorefrontContent() {
       });
     }
 
-    const deliveryCalc = computeOnlineDeliveryFee({
+    const storeLat = parseCoordinateValue(storefront.activeStore.latitude);
+    const storeLng = parseCoordinateValue(storefront.activeStore.longitude);
+    const buyerLat = parseCoordinateValue(deliveryLatitude);
+    const buyerLng = parseCoordinateValue(deliveryLongitude);
+
+    const distanceKm =
+      fulfillmentType === "DELIVERY" &&
+      isValidGeoPoint(storeLat, storeLng) &&
+      isValidGeoPoint(buyerLat, buyerLng)
+        ? calculateHaversineDistanceKm(
+            storeLat as number,
+            storeLng as number,
+            buyerLat as number,
+            buyerLng as number,
+          )
+        : null;
+
+    const deliveryResult = computeDistanceDeliveryFee({
       fulfillmentType,
       subtotal: subtotal.toFixed(2),
       baseDeliveryFee: storefront.activeStore.deliveryFee,
+      deliveryFeePerKm: storefront.activeStore.deliveryFeePerKm,
+      maxDeliveryRadiusKm: storefront.activeStore.maxDeliveryRadiusKm,
       freeDeliveryMinAmount: storefront.activeStore.freeDeliveryMinAmount,
+      distanceKm,
     });
 
-    const grandTotal = subtotal.plus(deliveryCalc.deliveryFee).toDecimalPlaces(2);
+    const freeThresholdDec = storefront.activeStore.freeDeliveryMinAmount
+      ? new Decimal(storefront.activeStore.freeDeliveryMinAmount)
+      : null;
+    const amountToFreeDelivery =
+      fulfillmentType === "DELIVERY" &&
+      freeThresholdDec &&
+      freeThresholdDec.gt(0) &&
+      !deliveryResult.isFreeDelivery &&
+      subtotal.lt(freeThresholdDec)
+        ? freeThresholdDec.minus(subtotal).toDecimalPlaces(2)
+        : null;
+
+    const grandTotal = subtotal.plus(deliveryResult.fee).toDecimalPlaces(2);
 
     return {
       lines,
       totalItemsCount: lines.length,
       subtotal,
       wholesaleSavings,
-      deliveryFee: deliveryCalc.deliveryFee,
-      isFreeDeliveryApplied: deliveryCalc.isFreeDeliveryApplied,
-      amountToFreeDelivery: deliveryCalc.amountToFreeDelivery,
+      deliveryFee: deliveryResult.fee,
+      isFreeDeliveryApplied: deliveryResult.isFreeDelivery,
+      amountToFreeDelivery,
+      distanceKm: deliveryResult.distanceKm,
+      isDistanceBased: deliveryResult.isDistanceBased,
+      outOfRange: deliveryResult.outOfRange,
+      maxDeliveryRadiusKm: deliveryResult.maxDeliveryRadiusKm,
       grandTotal,
     };
-  }, [cart, storefront, productMap, fulfillmentType]);
+  }, [cart, storefront, productMap, fulfillmentType, deliveryLatitude, deliveryLongitude]);
+
+  const storeDistanceMap = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!storefront || !userGeoPoint) return map;
+    const { ranked } = rankStoresByDistance(
+      userGeoPoint.lat,
+      userGeoPoint.lng,
+      storefront.stores,
+    );
+    for (const item of ranked) {
+      if (item.distanceKm !== null) {
+        map.set(item.store.id, item.distanceKm);
+      }
+    }
+    return map;
+  }, [storefront, userGeoPoint]);
+
+  const hasAnyStoreCoordinates = useMemo(
+    () =>
+      Boolean(
+        storefront?.stores.some((s) =>
+          isValidGeoPoint(
+            parseCoordinateValue(s.latitude),
+            parseCoordinateValue(s.longitude),
+          ),
+        ),
+      ),
+    [storefront],
+  );
+
+  function handleDetectNearestBranch() {
+    if (!storefront) return;
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setNearestNotice("Browser tidak mendukung deteksi lokasi GPS.");
+      return;
+    }
+
+    setDetectingNearestStore(true);
+    setNearestNotice(null);
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = Number(position.coords.latitude.toFixed(6));
+        const lng = Number(position.coords.longitude.toFixed(6));
+        setUserGeoPoint({ lat, lng });
+
+        if (!deliveryLatitude && !deliveryLongitude) {
+          setDeliveryLatitude(String(lat));
+          setDeliveryLongitude(String(lng));
+        }
+
+        const { nearest } = rankStoresByDistance(lat, lng, storefront.stores);
+        setDetectingNearestStore(false);
+
+        if (!nearest || nearest.distanceKm === null) {
+          setNearestNotice("Belum ada cabang yang mengatur titik koordinat GPS.");
+          return;
+        }
+
+        const distLabel = formatDistanceKm(nearest.distanceKm);
+        if (nearest.store.id !== storefront.activeStore.id) {
+          loadStorefront(nearest.store.id, false);
+          router.replace(
+            `/shop/${encodeURIComponent(storefront.tenant.slug)}?storeId=${encodeURIComponent(nearest.store.id)}`,
+            { scroll: false },
+          );
+          setNearestNotice(
+            `Dialihkan ke cabang terdekat: ${nearest.store.name} (${distLabel} dari lokasi Anda).`,
+          );
+        } else {
+          setNearestNotice(
+            `Anda sudah berada di cabang terdekat: ${nearest.store.name} (${distLabel}).`,
+          );
+        }
+      },
+      (err) => {
+        setDetectingNearestStore(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setNearestNotice(
+            "Izin akses lokasi ditolak browser. Aktifkan izin lokasi untuk mendeteksi cabang terdekat.",
+          );
+        } else {
+          setNearestNotice(
+            "Gagal mendeteksi lokasi GPS saat ini. Silakan pilih cabang secara manual.",
+          );
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 12000,
+        maximumAge: 30000,
+      },
+    );
+  }
 
   const usedBaseByProduct = useMemo(() => {
     const map = new Map<string, Decimal>();
@@ -899,6 +1047,14 @@ function PublicStorefrontContent() {
             customerPhone,
             deliveryAddress:
               fulfillmentType === "DELIVERY" ? deliveryAddress : "",
+            deliveryLatitude:
+              fulfillmentType === "DELIVERY" && deliveryLatitude.trim()
+                ? deliveryLatitude.trim()
+                : null,
+            deliveryLongitude:
+              fulfillmentType === "DELIVERY" && deliveryLongitude.trim()
+                ? deliveryLongitude.trim()
+                : null,
             deliveryNotes,
             deliverySlotLabel,
             voucherCode: appliedVoucher?.valid ? appliedVoucher.voucher?.code ?? "" : "",
@@ -939,6 +1095,8 @@ function PublicStorefrontContent() {
               recipientName: customerName,
               recipientPhone: customerPhone,
               fullAddress: deliveryAddress,
+              latitude: deliveryLatitude.trim() || null,
+              longitude: deliveryLongitude.trim() || null,
               notes: deliveryNotes.trim() || null,
               isDefault: consumer.addresses.length === 0,
             }),
@@ -1073,11 +1231,15 @@ function PublicStorefrontContent() {
                 }}
                 className="min-h-11 max-w-32 rounded-xl border border-white/20 bg-pine-deep px-2 text-xs font-bold text-white focus-visible:outline-white sm:max-w-none sm:px-2.5"
               >
-                {storefront.stores.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    [{st.code}] {st.name}
-                  </option>
-                ))}
+                {storefront.stores.map((st) => {
+                  const dist = storeDistanceMap.get(st.id);
+                  return (
+                    <option key={st.id} value={st.id}>
+                      [{st.code}] {st.name}
+                      {dist !== undefined ? ` (${formatDistanceKm(dist)})` : ""}
+                    </option>
+                  );
+                })}
               </select>
             )}
 
@@ -1197,19 +1359,52 @@ function PublicStorefrontContent() {
                     aria-hidden="true"
                   />
                   <span>
-                    {Number(activeStore.deliveryFee) === 0
+                    {Number(activeStore.deliveryFee) === 0 &&
+                    Number(activeStore.deliveryFeePerKm) === 0
                       ? "Gratis Ongkir Kurir Toko"
-                      : `Ongkir ${formatRupiah(activeStore.deliveryFee)}`}
+                      : Number(activeStore.deliveryFeePerKm) > 0
+                        ? `Ongkir ${formatRupiah(activeStore.deliveryFee)} + ${formatRupiah(activeStore.deliveryFeePerKm)}/km`
+                        : `Ongkir ${formatRupiah(activeStore.deliveryFee)}`}
                   </span>
                 </div>
+                {activeStore.maxDeliveryRadiusKm && (
+                  <div className="mt-0.5 text-[11px] text-[#f3b699]">
+                    Jangkauan antar maks. {Number(activeStore.maxDeliveryRadiusKm)} km
+                  </div>
+                )}
                 {activeStore.freeDeliveryMinAmount &&
-                  Number(activeStore.deliveryFee) > 0 && (
+                  (Number(activeStore.deliveryFee) > 0 ||
+                    Number(activeStore.deliveryFeePerKm) > 0) && (
                     <div className="mt-0.5 text-[11px] text-[#d8ede4]">
                       Gratis ongkir belanja &ge;{" "}
                       {formatRupiah(activeStore.freeDeliveryMinAmount)}
                     </div>
                   )}
               </div>
+            )}
+
+            {hasAnyStoreCoordinates && (
+              <button
+                type="button"
+                onClick={handleDetectNearestBranch}
+                disabled={detectingNearestStore}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/25 bg-pine-deep/90 px-3.5 text-xs font-extrabold text-white transition hover:bg-white/15 focus-visible:outline-white disabled:opacity-60"
+              >
+                {detectingNearestStore ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-[#f3b699]" aria-hidden="true" />
+                ) : (
+                  <Crosshair className="h-4 w-4 text-[#f3b699]" aria-hidden="true" />
+                )}
+                <span>
+                  {detectingNearestStore
+                    ? "Mendeteksi GPS..."
+                    : storeDistanceMap.has(activeStore.id)
+                      ? `${formatDistanceKm(storeDistanceMap.get(activeStore.id))} dari Anda`
+                      : storefront.stores.length > 1
+                        ? "Cabang Terdekat"
+                        : "Cek Jarak Saya"}
+                </span>
+              </button>
             )}
 
             {activeStore.onlinePickupEnabled && (
@@ -1246,6 +1441,23 @@ function PublicStorefrontContent() {
             )}
           </div>
         </div>
+        {nearestNotice && (
+          <div className="relative z-10 border-t border-white/15 bg-pine-deep/90 px-4 py-2 text-xs font-semibold text-[#f3e5d0] sm:px-6">
+            <div className="mx-auto flex max-w-6xl items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-[#f3b699]" aria-hidden="true" />
+                {nearestNotice}
+              </span>
+              <button
+                type="button"
+                onClick={() => setNearestNotice(null)}
+                className="text-[11px] font-bold text-white/80 hover:text-white"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Filter Pencarian & Kategori */}
@@ -2228,6 +2440,8 @@ function PublicStorefrontContent() {
                           onClick={() => {
                             setSelectedAddressId("MANUAL");
                             setDeliveryAddress("");
+                            setDeliveryLatitude("");
+                            setDeliveryLongitude("");
                             setDeliveryNotes("");
                           }}
                           className={`rounded-xl border p-2.5 text-left text-xs transition ${
@@ -2292,29 +2506,72 @@ function PublicStorefrontContent() {
                 </div>
 
                 {fulfillmentType === "DELIVERY" && (
-                  <div>
-                    <label
-                      htmlFor="o2o-cust-addr"
-                      className="mb-1 block text-xs font-bold text-ink-muted"
-                    >
-                      Alamat Lengkap Pengiriman *
-                    </label>
-                    <textarea
-                      id="o2o-cust-addr"
-                      rows={2}
-                      required
-                      minLength={6}
-                      value={deliveryAddress}
-                      onChange={(e) => {
+                  <div className="space-y-3">
+                    <div>
+                      <label
+                        htmlFor="o2o-cust-addr"
+                        className="mb-1 block text-xs font-bold text-ink-muted"
+                      >
+                        Alamat Lengkap Pengiriman *
+                      </label>
+                      <textarea
+                        id="o2o-cust-addr"
+                        rows={2}
+                        required
+                        minLength={6}
+                        value={deliveryAddress}
+                        onChange={(e) => {
+                          hasEditedCustomerRef.current = true;
+                          setDeliveryAddress(e.target.value);
+                          if (selectedAddressId !== "MANUAL") {
+                            setSelectedAddressId("MANUAL");
+                          }
+                        }}
+                        placeholder="Jalan, nomor rumah/warung, RT/RW, dan patokan terdekat"
+                        className="w-full rounded-xl border border-canvas-border bg-white px-3.5 py-2.5 text-sm text-ink focus:border-pine"
+                      />
+                    </div>
+
+                    <LocationPinPicker
+                      latitude={deliveryLatitude}
+                      longitude={deliveryLongitude}
+                      onChange={({ latitude, longitude }) => {
                         hasEditedCustomerRef.current = true;
-                        setDeliveryAddress(e.target.value);
-                        if (selectedAddressId !== "MANUAL") {
-                          setSelectedAddressId("MANUAL");
-                        }
+                        setDeliveryLatitude(latitude);
+                        setDeliveryLongitude(longitude);
                       }}
-                      placeholder="Jalan, nomor rumah/warung, RT/RW, dan patokan terdekat"
-                      className="w-full rounded-xl border border-canvas-border bg-white px-3.5 py-2.5 text-sm text-ink focus:border-pine"
+                      label="Pin Lokasi GPS Antar (Opsional)"
+                      helperText={
+                        Number(activeStore.deliveryFeePerKm) > 0
+                          ? `Tarif cabang ini: Ongkir dasar ${formatRupiah(activeStore.deliveryFee)} + ${formatRupiah(activeStore.deliveryFeePerKm)}/km${activeStore.maxDeliveryRadiusKm ? ` (maks. ${Number(activeStore.maxDeliveryRadiusKm)} km)` : ""}.`
+                          : "Sertakan titik GPS agar kurir menemukan lokasi Anda dengan cepat."
+                      }
+                      compact
                     />
+
+                    {computedCart.distanceKm !== null && (
+                      <div
+                        className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+                          computedCart.outOfRange
+                            ? "border-red-200 bg-red-50 text-red-700"
+                            : "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        }`}
+                      >
+                        {computedCart.outOfRange ? (
+                          <span>
+                            Lokasi Anda ({formatDistanceKm(computedCart.distanceKm)}) di luar jangkauan antar cabang ini (maks. {computedCart.maxDeliveryRadiusKm} km). Pilih cabang lain atau gunakan Ambil di Toko.
+                          </span>
+                        ) : (
+                          <span>
+                            Jarak dari cabang {activeStore.name}:{" "}
+                            {formatDistanceKm(computedCart.distanceKm)}
+                            {computedCart.isDistanceBased && !computedCart.isFreeDeliveryApplied
+                              ? ` (Ongkir terhitung: ${formatRupiah(computedCart.deliveryFee.toFixed(0))})`
+                              : ""}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -2540,7 +2797,12 @@ function PublicStorefrontContent() {
                     </div>
                   )}
                   <div className="flex justify-between">
-                    <span>Ongkos Kirim</span>
+                    <span>
+                      Ongkos Kirim
+                      {computedCart.distanceKm !== null
+                        ? ` (${formatDistanceKm(computedCart.distanceKm)})`
+                        : ""}
+                    </span>
                     <strong className="tabular-nums text-white">
                       {computedCart.deliveryFee.eq(0)
                         ? "Gratis"
@@ -2583,7 +2845,8 @@ function PublicStorefrontContent() {
                 disabled={
                   submittingOrder ||
                   computedCart.lines.length === 0 ||
-                  deliveryBelowMin
+                  deliveryBelowMin ||
+                  computedCart.outOfRange
                 }
                 className="min-h-12 w-full rounded-xl bg-copper px-5 text-sm font-extrabold text-white shadow-xs transition hover:bg-copper-hover active:scale-[0.99] disabled:bg-surface-muted disabled:text-ink-muted"
               >

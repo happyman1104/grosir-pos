@@ -31,6 +31,60 @@ const nonNegativeMoneySchema = z
     message: "Nominal harus angka >= 0 (maks. 2 angka desimal).",
   });
 
+export const optionalLatitudeSchema = z
+  .union([z.string(), z.number(), z.null()])
+  .optional()
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    if (val === null) return null;
+    const str = String(val).trim();
+    if (str === "") return null;
+    return Number(str);
+  })
+  .refine(
+    (val) =>
+      val === undefined ||
+      val === null ||
+      (Number.isFinite(val) && val >= -90 && val <= 90),
+    { message: "Latitude harus bernilai antara -90 sampai 90." },
+  );
+
+export const optionalLongitudeSchema = z
+  .union([z.string(), z.number(), z.null()])
+  .optional()
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    if (val === null) return null;
+    const str = String(val).trim();
+    if (str === "") return null;
+    return Number(str);
+  })
+  .refine(
+    (val) =>
+      val === undefined ||
+      val === null ||
+      (Number.isFinite(val) && val >= -180 && val <= 180),
+    { message: "Longitude harus bernilai antara -180 sampai 180." },
+  );
+
+export const optionalMaxRadiusKmSchema = z
+  .union([z.string(), z.number(), z.null()])
+  .optional()
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    if (val === null) return null;
+    const str = String(val).trim();
+    if (str === "") return null;
+    return str;
+  })
+  .refine(
+    (val) =>
+      val === undefined ||
+      val === null ||
+      (/^\d+(\.\d{1,2})?$/.test(val) && Number(val) > 0 && Number(val) <= 500),
+    { message: "Radius maksimal antar harus angka > 0 hingga 500 km." },
+  );
+
 export const publicCheckoutItemSchema = z.object({
   productId: z.string().uuid("ID produk tidak valid."),
   productUnitId: z.string().uuid("ID satuan produk tidak valid."),
@@ -62,6 +116,8 @@ export const publicCheckoutSchema = z
       .max(600, "Alamat pengiriman maksimal 600 karakter.")
       .optional()
       .or(z.literal("")),
+    deliveryLatitude: optionalLatitudeSchema,
+    deliveryLongitude: optionalLongitudeSchema,
     deliveryNotes: z
       .string()
       .trim()
@@ -96,6 +152,15 @@ export const publicCheckoutSchema = z
         path: ["deliveryAddress"],
         message:
           "Alamat lengkap wajib diisi (minimal 6 karakter) untuk layanan Antar Kurir.",
+      });
+    }
+    const hasLat = data.deliveryLatitude !== undefined && data.deliveryLatitude !== null;
+    const hasLng = data.deliveryLongitude !== undefined && data.deliveryLongitude !== null;
+    if (hasLat !== hasLng) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["deliveryLatitude"],
+        message: "Koordinat latitude dan longitude harus diisi berpasangan.",
       });
     }
   });
@@ -152,6 +217,10 @@ export const storeOnlineConfigSchema = z
     onlineDeliveryEnabled: z.boolean().optional(),
     onlinePickupEnabled: z.boolean().optional(),
     deliveryFee: nonNegativeMoneySchema.optional(),
+    deliveryFeePerKm: nonNegativeMoneySchema.optional(),
+    maxDeliveryRadiusKm: optionalMaxRadiusKmSchema,
+    latitude: optionalLatitudeSchema,
+    longitude: optionalLongitudeSchema,
     minOrderAmount: nonNegativeMoneySchema.optional(),
     freeDeliveryMinAmount: z
       .union([nonNegativeMoneySchema, z.literal(""), z.null()])

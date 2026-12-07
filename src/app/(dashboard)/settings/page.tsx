@@ -42,6 +42,7 @@ import {
 import { ChangePasswordModal } from "@/components/layout/ChangePasswordModal";
 import { PageSkeleton } from "@/components/layout/PageSkeleton";
 import { WorkspaceShell } from "@/components/layout/WorkspaceShell";
+import { LocationPinPicker } from "@/components/o2o/LocationPinPicker";
 import { StorefrontQrModal } from "@/components/o2o/StorefrontQrModal";
 import {
   normalizeWhatsappNumber,
@@ -245,12 +246,16 @@ export default function SettingsPage() {
   const [storeName, setStoreName] = useState("");
   const [storePhone, setStorePhone] = useState("");
   const [storeAddress, setStoreAddress] = useState("");
+  const [storeLatitude, setStoreLatitude] = useState("");
+  const [storeLongitude, setStoreLongitude] = useState("");
   const [storeIsMain, setStoreIsMain] = useState(false);
   const [storeIsActive, setStoreIsActive] = useState(true);
   const [storeOnlineEnabled, setStoreOnlineEnabled] = useState(false);
   const [storeDeliveryEnabled, setStoreDeliveryEnabled] = useState(true);
   const [storePickupEnabled, setStorePickupEnabled] = useState(true);
   const [storeDeliveryFee, setStoreDeliveryFee] = useState("0");
+  const [storeDeliveryFeePerKm, setStoreDeliveryFeePerKm] = useState("0");
+  const [storeMaxDeliveryRadiusKm, setStoreMaxDeliveryRadiusKm] = useState("");
   const [storeMinOrderAmount, setStoreMinOrderAmount] = useState("0");
   const [storeFreeDeliveryMin, setStoreFreeDeliveryMin] = useState("");
   const [storeOnlineWhatsapp, setStoreOnlineWhatsapp] = useState("");
@@ -459,6 +464,10 @@ export default function SettingsPage() {
     setStoreName("");
     setStorePhone("");
     setStoreAddress("");
+    setStoreLatitude("");
+    setStoreLongitude("");
+    setStoreDeliveryFeePerKm("0");
+    setStoreMaxDeliveryRadiusKm("");
     setStoreIsMain(false);
     setStoreIsActive(true);
     setStoreFormError(null);
@@ -471,12 +480,20 @@ export default function SettingsPage() {
     setStoreName(store.name);
     setStorePhone(store.phone ?? "");
     setStoreAddress(store.address ?? "");
+    setStoreLatitude(store.latitude ? String(Number(store.latitude)) : "");
+    setStoreLongitude(store.longitude ? String(Number(store.longitude)) : "");
     setStoreIsMain(store.isMain);
     setStoreIsActive(store.isActive);
     setStoreOnlineEnabled(store.isOnlineEnabled);
     setStoreDeliveryEnabled(store.onlineDeliveryEnabled);
     setStorePickupEnabled(store.onlinePickupEnabled);
     setStoreDeliveryFee(String(Number(store.deliveryFee)));
+    setStoreDeliveryFeePerKm(String(Number(store.deliveryFeePerKm ?? "0")));
+    setStoreMaxDeliveryRadiusKm(
+      store.maxDeliveryRadiusKm
+        ? String(Number(store.maxDeliveryRadiusKm))
+        : "",
+    );
     setStoreMinOrderAmount(String(Number(store.minOrderAmount)));
     setStoreFreeDeliveryMin(
       store.freeDeliveryMinAmount
@@ -523,6 +540,8 @@ export default function SettingsPage() {
           name: storeName.trim(),
           phone: storePhone.trim() || null,
           address: storeAddress.trim() || null,
+          latitude: storeLatitude.trim() || null,
+          longitude: storeLongitude.trim() || null,
           ...(isEdit
             ? {
                 isMain: storeIsMain,
@@ -531,6 +550,8 @@ export default function SettingsPage() {
                 onlineDeliveryEnabled: storeDeliveryEnabled,
                 onlinePickupEnabled: storePickupEnabled,
                 deliveryFee: storeDeliveryFee.trim() || "0",
+                deliveryFeePerKm: storeDeliveryFeePerKm.trim() || "0",
+                maxDeliveryRadiusKm: storeMaxDeliveryRadiusKm.trim() || null,
                 minOrderAmount: storeMinOrderAmount.trim() || "0",
                 freeDeliveryMinAmount: storeFreeDeliveryMin.trim() || null,
                 onlineWhatsapp: storeOnlineWhatsapp.trim() || null,
@@ -2180,9 +2201,18 @@ export default function SettingsPage() {
                         >
                           <Globe className="h-3.5 w-3.5" aria-hidden="true" />
                           {store.isOnlineEnabled
-                            ? `Etalase Online Aktif (Ongkir Rp ${Number(store.deliveryFee).toLocaleString("id-ID")})`
+                            ? `Etalase Online Aktif (Ongkir Rp ${Number(store.deliveryFee).toLocaleString("id-ID")}${Number(store.deliveryFeePerKm) > 0 ? ` + Rp ${Number(store.deliveryFeePerKm).toLocaleString("id-ID")}/km` : ""})`
                             : "Etalase Online Nonaktif"}
                         </span>
+                        {store.latitude && store.longitude && (
+                          <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800">
+                            <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                            Pin GPS Aktif
+                            {store.maxDeliveryRadiusKm
+                              ? ` (Maks. ${Number(store.maxDeliveryRadiusKm)} km)`
+                              : ""}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -3003,6 +3033,18 @@ export default function SettingsPage() {
                 />
               </div>
 
+              <LocationPinPicker
+                latitude={storeLatitude}
+                longitude={storeLongitude}
+                onChange={({ latitude, longitude }) => {
+                  setStoreLatitude(latitude);
+                  setStoreLongitude(longitude);
+                }}
+                label="Titik Koordinat GPS Cabang (Opsional)"
+                helperText="Digunakan untuk deteksi cabang terdekat otomatis dan perhitungan ongkos kirim berbasis jarak per km di etalase online."
+                compact
+              />
+
               {editingStore && (
                 <div className="space-y-2.5 rounded-xl border border-slate-200 bg-surface-muted p-3.5">
                   <label className="flex items-center gap-2.5 text-xs font-bold text-slate-800">
@@ -3096,7 +3138,7 @@ export default function SettingsPage() {
                         htmlFor="store-delivery-fee"
                         className="mb-1 block text-[11px] font-bold text-ink-muted"
                       >
-                        Ongkir Flat (Rp)
+                        Ongkir Dasar / Flat (Rp)
                       </label>
                       <input
                         id="store-delivery-fee"
@@ -3144,6 +3186,56 @@ export default function SettingsPage() {
                         placeholder="Opsional"
                         className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3 text-sm font-bold text-ink placeholder:font-normal focus:border-pine"
                       />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="store-delivery-fee-per-km"
+                        className="mb-1 block text-[11px] font-bold text-ink-muted"
+                      >
+                        Tarif Tambahan per Km (Rp)
+                      </label>
+                      <input
+                        id="store-delivery-fee-per-km"
+                        type="number"
+                        min="0"
+                        step="500"
+                        value={storeDeliveryFeePerKm}
+                        onChange={(e) =>
+                          setStoreDeliveryFeePerKm(e.target.value)
+                        }
+                        placeholder="0 = ongkir flat"
+                        className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3 text-sm font-bold text-ink placeholder:font-normal focus:border-pine"
+                      />
+                      <p className="mt-1 text-[10px] text-ink-muted">
+                        Isi 0 jika hanya menggunakan ongkir flat. Jika &gt; 0, total ongkir = Ongkir Dasar + (Jarak Km x Tarif/Km).
+                      </p>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="store-max-delivery-radius"
+                        className="mb-1 block text-[11px] font-bold text-ink-muted"
+                      >
+                        Batas Radius Antar Maks. (Km)
+                      </label>
+                      <input
+                        id="store-max-delivery-radius"
+                        type="number"
+                        min="0.5"
+                        max="500"
+                        step="0.5"
+                        value={storeMaxDeliveryRadiusKm}
+                        onChange={(e) =>
+                          setStoreMaxDeliveryRadiusKm(e.target.value)
+                        }
+                        placeholder="Kosong = tanpa batas"
+                        className="min-h-11 w-full rounded-xl border border-canvas-border bg-white px-3 text-sm font-bold text-ink placeholder:font-normal focus:border-pine"
+                      />
+                      <p className="mt-1 text-[10px] text-ink-muted">
+                        Pesanan antar di luar radius ini akan ditolak otomatis saat koordinat GPS diisi.
+                      </p>
                     </div>
                   </div>
 

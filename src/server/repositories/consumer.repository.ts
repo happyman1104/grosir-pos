@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import Decimal from "decimal.js";
 import { prisma } from "@/infrastructure/database/prisma";
 import { nowUtc } from "@/lib/date";
 import { AppError, NotFoundError } from "@/lib/errors";
@@ -19,6 +20,8 @@ function serializeAddress(addr: {
   recipientName: string;
   recipientPhone: string;
   fullAddress: string;
+  latitude: Prisma.Decimal | null;
+  longitude: Prisma.Decimal | null;
   notes: string | null;
   isDefault: boolean;
   createdAt: Date;
@@ -30,6 +33,8 @@ function serializeAddress(addr: {
     recipientName: addr.recipientName,
     recipientPhone: addr.recipientPhone,
     fullAddress: addr.fullAddress,
+    latitude: addr.latitude ? addr.latitude.toFixed(7) : null,
+    longitude: addr.longitude ? addr.longitude.toFixed(7) : null,
     notes: addr.notes,
     isDefault: addr.isDefault,
     createdAt: addr.createdAt.toISOString(),
@@ -202,6 +207,8 @@ export const consumerRepository = {
     recipientName: string;
     recipientPhone: string;
     fullAddress: string;
+    latitude?: number | null;
+    longitude?: number | null;
     notes: string | null;
     isDefault?: boolean;
   }): Promise<ConsumerAddressDTO> {
@@ -232,6 +239,14 @@ export const consumerRepository = {
             recipientName: input.recipientName,
             recipientPhone: input.recipientPhone,
             fullAddress: input.fullAddress,
+            latitude:
+              input.latitude !== undefined && input.latitude !== null
+                ? new Decimal(input.latitude).toFixed(7)
+                : null,
+            longitude:
+              input.longitude !== undefined && input.longitude !== null
+                ? new Decimal(input.longitude).toFixed(7)
+                : null,
             notes: input.notes,
             isDefault: shouldBeDefault,
           },
@@ -249,6 +264,8 @@ export const consumerRepository = {
     recipientName: string;
     recipientPhone: string;
     fullAddress: string;
+    latitude?: number | null;
+    longitude?: number | null;
     notes: string | null;
     isDefault?: boolean;
   }): Promise<ConsumerAddressDTO> {
@@ -298,6 +315,22 @@ export const consumerRepository = {
             recipientName: input.recipientName,
             recipientPhone: input.recipientPhone,
             fullAddress: input.fullAddress,
+            ...(input.latitude !== undefined
+              ? {
+                  latitude:
+                    input.latitude !== null
+                      ? new Decimal(input.latitude).toFixed(7)
+                      : null,
+                }
+              : {}),
+            ...(input.longitude !== undefined
+              ? {
+                  longitude:
+                    input.longitude !== null
+                      ? new Decimal(input.longitude).toFixed(7)
+                      : null,
+                }
+              : {}),
             notes: input.notes,
             isDefault: nextDefault,
           },

@@ -63,12 +63,16 @@ function serializeStore(store: {
   name: string;
   phone: string | null;
   address: string | null;
+  latitude: Prisma.Decimal | null;
+  longitude: Prisma.Decimal | null;
   isMain: boolean;
   isActive: boolean;
   isOnlineEnabled: boolean;
   onlineDeliveryEnabled: boolean;
   onlinePickupEnabled: boolean;
   deliveryFee: Prisma.Decimal;
+  deliveryFeePerKm: Prisma.Decimal;
+  maxDeliveryRadiusKm: Prisma.Decimal | null;
   minOrderAmount: Prisma.Decimal;
   freeDeliveryMinAmount: Prisma.Decimal | null;
   onlineWhatsapp: string | null;
@@ -86,12 +90,18 @@ function serializeStore(store: {
     name: store.name,
     phone: store.phone,
     address: store.address,
+    latitude: store.latitude ? store.latitude.toFixed(7) : null,
+    longitude: store.longitude ? store.longitude.toFixed(7) : null,
     isMain: store.isMain,
     isActive: store.isActive,
     isOnlineEnabled: store.isOnlineEnabled,
     onlineDeliveryEnabled: store.onlineDeliveryEnabled,
     onlinePickupEnabled: store.onlinePickupEnabled,
     deliveryFee: store.deliveryFee.toFixed(2),
+    deliveryFeePerKm: store.deliveryFeePerKm.toFixed(2),
+    maxDeliveryRadiusKm: store.maxDeliveryRadiusKm
+      ? store.maxDeliveryRadiusKm.toFixed(2)
+      : null,
     minOrderAmount: store.minOrderAmount.toFixed(2),
     freeDeliveryMinAmount: store.freeDeliveryMinAmount
       ? store.freeDeliveryMinAmount.toFixed(2)
@@ -291,6 +301,8 @@ export const settingsRepository = {
     name: string;
     phone: string | null;
     address: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
     ipAddress?: string | null;
   }): Promise<StoreManagementDTO> {
     return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -301,6 +313,14 @@ export const settingsRepository = {
           name: input.name,
           phone: input.phone,
           address: input.address,
+          latitude:
+            input.latitude !== undefined && input.latitude !== null
+              ? new Decimal(input.latitude).toFixed(7)
+              : null,
+          longitude:
+            input.longitude !== undefined && input.longitude !== null
+              ? new Decimal(input.longitude).toFixed(7)
+              : null,
           isMain: false,
           isActive: true,
         },
@@ -345,12 +365,16 @@ export const settingsRepository = {
     name: string;
     phone: string | null;
     address: string | null;
+    latitude: number | null;
+    longitude: number | null;
     isMain: boolean;
     isActive: boolean;
     isOnlineEnabled: boolean;
     onlineDeliveryEnabled: boolean;
     onlinePickupEnabled: boolean;
     deliveryFee: string;
+    deliveryFeePerKm: string;
+    maxDeliveryRadiusKm: string | null;
     minOrderAmount: string;
     freeDeliveryMinAmount: string | null;
     onlineWhatsapp: string | null;
@@ -395,12 +419,24 @@ export const settingsRepository = {
           name: input.name,
           phone: input.phone,
           address: input.address,
+          latitude:
+            input.latitude !== null
+              ? new Decimal(input.latitude).toFixed(7)
+              : null,
+          longitude:
+            input.longitude !== null
+              ? new Decimal(input.longitude).toFixed(7)
+              : null,
           isMain: input.isMain,
           isActive: input.isActive,
           isOnlineEnabled: input.isOnlineEnabled,
           onlineDeliveryEnabled: input.onlineDeliveryEnabled,
           onlinePickupEnabled: input.onlinePickupEnabled,
           deliveryFee: new Decimal(input.deliveryFee).toFixed(2),
+          deliveryFeePerKm: new Decimal(input.deliveryFeePerKm).toFixed(2),
+          maxDeliveryRadiusKm: input.maxDeliveryRadiusKm
+            ? new Decimal(input.maxDeliveryRadiusKm).toFixed(2)
+            : null,
           minOrderAmount: new Decimal(input.minOrderAmount).toFixed(2),
           freeDeliveryMinAmount: input.freeDeliveryMinAmount
             ? new Decimal(input.freeDeliveryMinAmount).toFixed(2)

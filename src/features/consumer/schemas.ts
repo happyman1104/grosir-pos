@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { normalizeWhatsappNumber } from "@/features/o2o/calculations";
+import {
+  optionalLatitudeSchema,
+  optionalLongitudeSchema,
+} from "@/features/o2o/schemas";
 
 const phoneInputSchema = z
   .string()
@@ -79,31 +83,45 @@ export const updateConsumerProfileSchema = z.object({
     .optional(),
 });
 
-export const saveConsumerAddressSchema = z.object({
-  label: z
-    .string()
-    .trim()
-    .min(2, "Label alamat minimal 2 karakter.")
-    .max(50, "Label alamat maksimal 50 karakter."),
-  recipientName: z
-    .string()
-    .trim()
-    .min(2, "Nama penerima minimal 2 karakter.")
-    .max(150, "Nama penerima maksimal 150 karakter."),
-  recipientPhone: phoneInputSchema,
-  fullAddress: z
-    .string()
-    .trim()
-    .min(6, "Alamat lengkap minimal 6 karakter.")
-    .max(600, "Alamat lengkap maksimal 600 karakter."),
-  notes: z
-    .string()
-    .trim()
-    .max(300, "Catatan/patokan maksimal 300 karakter.")
-    .nullable()
-    .optional(),
-  isDefault: z.boolean().optional(),
-});
+export const saveConsumerAddressSchema = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .min(2, "Label alamat minimal 2 karakter.")
+      .max(50, "Label alamat maksimal 50 karakter."),
+    recipientName: z
+      .string()
+      .trim()
+      .min(2, "Nama penerima minimal 2 karakter.")
+      .max(150, "Nama penerima maksimal 150 karakter."),
+    recipientPhone: phoneInputSchema,
+    fullAddress: z
+      .string()
+      .trim()
+      .min(6, "Alamat lengkap minimal 6 karakter.")
+      .max(600, "Alamat lengkap maksimal 600 karakter."),
+    latitude: optionalLatitudeSchema,
+    longitude: optionalLongitudeSchema,
+    notes: z
+      .string()
+      .trim()
+      .max(300, "Catatan/patokan maksimal 300 karakter.")
+      .nullable()
+      .optional(),
+    isDefault: z.boolean().optional(),
+  })
+  .superRefine((data, ctx) => {
+    const hasLat = data.latitude !== undefined && data.latitude !== null;
+    const hasLng = data.longitude !== undefined && data.longitude !== null;
+    if (hasLat !== hasLng) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["latitude"],
+        message: "Koordinat latitude dan longitude alamat harus diisi berpasangan.",
+      });
+    }
+  });
 
 export const consumerChangePasswordSchema = z
   .object({

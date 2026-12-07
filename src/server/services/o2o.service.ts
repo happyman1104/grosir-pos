@@ -37,6 +37,8 @@ export const o2oService = {
       customerName: input.customerName,
       customerPhone: input.customerPhone,
       deliveryAddress: input.deliveryAddress?.trim() || null,
+      deliveryLatitude: input.deliveryLatitude ?? null,
+      deliveryLongitude: input.deliveryLongitude ?? null,
       deliveryNotes: input.deliveryNotes?.trim() || null,
       deliverySlotLabel: input.deliverySlotLabel?.trim() || null,
       voucherCode: input.voucherCode?.trim() || null,

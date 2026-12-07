@@ -152,6 +152,8 @@ export const consumerService = {
       recipientName: input.recipientName.trim(),
       recipientPhone: normalizedRecipientPhone,
       fullAddress: input.fullAddress.trim(),
+      latitude: input.latitude ?? null,
+      longitude: input.longitude ?? null,
       notes: input.notes?.trim() || null,
       isDefault: input.isDefault,
     });
@@ -173,6 +175,8 @@ export const consumerService = {
       recipientName: input.recipientName.trim(),
       recipientPhone: normalizedRecipientPhone,
       fullAddress: input.fullAddress.trim(),
+      latitude: input.latitude,
+      longitude: input.longitude,
       notes: input.notes?.trim() || null,
       isDefault: input.isDefault,
     });

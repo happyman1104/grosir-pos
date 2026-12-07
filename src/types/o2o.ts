@@ -16,11 +16,15 @@ export interface PublicStoreOptionDTO {
   name: string;
   phone: string | null;
   address: string | null;
+  latitude: string | null;
+  longitude: string | null;
   isMain: boolean;
   isOnlineEnabled: boolean;
   onlineDeliveryEnabled: boolean;
   onlinePickupEnabled: boolean;
   deliveryFee: string;
+  deliveryFeePerKm: string;
+  maxDeliveryRadiusKm: string | null;
   minOrderAmount: string;
   freeDeliveryMinAmount: string | null;
   onlineWhatsapp: string | null;
@@ -156,6 +160,9 @@ export interface OnlineOrderDTO {
   customerName: string;
   customerPhone: string;
   deliveryAddress: string | null;
+  deliveryLatitude?: string | null;
+  deliveryLongitude?: string | null;
+  deliveryDistanceKm?: string | null;
   deliveryNotes: string | null;
   deliverySlotLabel?: string | null;
   deliveryProofUrl?: string | null;
@@ -199,9 +206,13 @@ export interface PublicShopDirectoryStoreDTO {
   code: string;
   name: string;
   address: string | null;
+  latitude: string | null;
+  longitude: string | null;
   onlineDeliveryEnabled: boolean;
   onlinePickupEnabled: boolean;
   deliveryFee: string;
+  deliveryFeePerKm: string;
+  maxDeliveryRadiusKm: string | null;
   minOrderAmount: string;
   freeDeliveryMinAmount: string | null;
 }

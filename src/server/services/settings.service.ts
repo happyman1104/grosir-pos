@@ -106,6 +106,8 @@ export const settingsService = {
       name: input.name.trim(),
       phone: input.phone?.trim() || null,
       address: input.address?.trim() || null,
+      latitude: input.latitude ?? null,
+      longitude: input.longitude ?? null,
       ipAddress,
     });
   },
@@ -196,6 +198,24 @@ export const settingsService = {
           ? null
           : input.freeDeliveryMinAmount;
 
+    const nextLatitude =
+      input.latitude === undefined
+        ? existing.latitude
+          ? Number(existing.latitude.toString())
+          : null
+        : input.latitude;
+    const nextLongitude =
+      input.longitude === undefined
+        ? existing.longitude
+          ? Number(existing.longitude.toString())
+          : null
+        : input.longitude;
+
+    const nextMaxDeliveryRadius =
+      input.maxDeliveryRadiusKm === undefined
+        ? existing.maxDeliveryRadiusKm?.toFixed(2) ?? null
+        : input.maxDeliveryRadiusKm;
+
     return settingsRepository.updateStore({
       tenantId: auth.tenant.id,
       activeStoreId: auth.store.id,
@@ -206,12 +226,17 @@ export const settingsService = {
       name: input.name.trim(),
       phone: input.phone?.trim() || null,
       address: input.address?.trim() || null,
+      latitude: nextLatitude,
+      longitude: nextLongitude,
       isMain: nextIsMain,
       isActive: nextIsActive,
       isOnlineEnabled: nextIsOnlineEnabled,
       onlineDeliveryEnabled: nextDeliveryEnabled,
       onlinePickupEnabled: nextPickupEnabled,
       deliveryFee: input.deliveryFee ?? existing.deliveryFee.toFixed(2),
+      deliveryFeePerKm:
+        input.deliveryFeePerKm ?? existing.deliveryFeePerKm.toFixed(2),
+      maxDeliveryRadiusKm: nextMaxDeliveryRadius,
       minOrderAmount:
         input.minOrderAmount ?? existing.minOrderAmount.toFixed(2),
       freeDeliveryMinAmount: nextFreeDelivery,

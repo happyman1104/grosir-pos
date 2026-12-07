@@ -10,7 +10,9 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  ExternalLink,
   Info,
+  MapPin,
   MessageCircle,
   Package,
   RefreshCw,
@@ -32,6 +34,12 @@ import {
   getPaymentMethodLabel,
   normalizeWhatsappNumber,
 } from "@/features/o2o/calculations";
+import {
+  buildGoogleMapsUrl,
+  formatDistanceKm,
+  isValidGeoPoint,
+  parseCoordinateValue,
+} from "@/features/o2o/geo";
 import {
   getBrowserNotificationPermission,
   requestOrderNotificationPermission,
@@ -610,6 +618,34 @@ function TrackOrderContent() {
                   <span>Slot: {order.deliverySlotLabel}</span>
                 </div>
               )}
+              {(() => {
+                const lat = parseCoordinateValue(order.deliveryLatitude);
+                const lng = parseCoordinateValue(order.deliveryLongitude);
+                const hasPin = isValidGeoPoint(lat, lng);
+                const hasDist = Boolean(order.deliveryDistanceKm);
+                if (!hasPin && !hasDist) return null;
+                return (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    {hasDist && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                        <MapPin className="h-3 w-3" aria-hidden="true" />
+                        Jarak {formatDistanceKm(order.deliveryDistanceKm)}
+                      </span>
+                    )}
+                    {hasPin && lat !== null && lng !== null && (
+                      <a
+                        href={buildGoogleMapsUrl(lat, lng)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md border border-pine/30 bg-white px-2 py-0.5 text-[11px] font-extrabold text-pine transition hover:bg-pine-tint"
+                      >
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                        <span>Lihat Titik di Peta</span>
+                      </a>
+                    )}
+                  </div>
+                );
+              })()}
               {order.deliveryNotes && (
                 <div className="mt-1 text-[11px] text-ink-muted">
                   Catatan: {order.deliveryNotes}

@@ -7,6 +7,7 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  MapPin,
   MessageCircle,
   Package,
   Printer,
@@ -33,6 +34,12 @@ import {
   getOnlineOrderStatusLabel,
   normalizeWhatsappNumber,
 } from "@/features/o2o/calculations";
+import {
+  buildGoogleMapsUrl,
+  formatDistanceKm,
+  isValidGeoPoint,
+  parseCoordinateValue,
+} from "@/features/o2o/geo";
 import type { VerifiedAuthContext } from "@/types/auth";
 import type { OnlineOrderStatus, PaymentMethod } from "@/types/enums";
 import type { OnlineOrderDTO, OnlineOrderListStatsDTO } from "@/types/o2o";
@@ -789,6 +796,34 @@ export default function OrdersPage() {
                           <strong>Alamat:</strong> {order.deliveryAddress}
                         </p>
                       )}
+                      {(() => {
+                        const lat = parseCoordinateValue(order.deliveryLatitude);
+                        const lng = parseCoordinateValue(order.deliveryLongitude);
+                        const hasPin = isValidGeoPoint(lat, lng);
+                        const hasDist = Boolean(order.deliveryDistanceKm);
+                        if (!hasPin && !hasDist) return null;
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {hasDist && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                                <MapPin className="h-3 w-3" aria-hidden="true" />
+                                Jarak {formatDistanceKm(order.deliveryDistanceKm)}
+                              </span>
+                            )}
+                            {hasPin && lat !== null && lng !== null && (
+                              <a
+                                href={buildGoogleMapsUrl(lat, lng)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-md border border-pine/30 bg-pine-tint px-2 py-0.5 text-[11px] font-extrabold text-pine transition hover:bg-pine hover:text-white"
+                              >
+                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                <span>Buka Peta / Rute Kurir</span>
+                              </a>
+                            )}
+                          </div>
+                        );
+                      })()}
                       {order.deliveryNotes && (
                         <p className="rounded-lg bg-surface-muted px-2.5 py-1.5 text-[11px] text-ink">
                           <strong>Catatan:</strong> {order.deliveryNotes}

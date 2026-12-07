@@ -13,7 +13,6 @@ import {
 } from "@/features/loyalty/calculations";
 import {
   computeAvailableOnlineQty,
-  computeOnlineDeliveryFee,
   formatStockQtyDisplay,
   isValidOrderStatusTransition,
   maskCustomerName,
@@ -22,6 +21,12 @@ import {
   normalizeWhatsappNumber,
   resolveStoreWhatsapp,
 } from "@/features/o2o/calculations";
+import {
+  calculateHaversineDistanceKm,
+  computeDistanceDeliveryFee,
+  isValidGeoPoint,
+  parseCoordinateValue,
+} from "@/features/o2o/geo";
 import { prisma } from "@/infrastructure/database/prisma";
 import {
   formatJakartaDateTime,
@@ -142,11 +147,15 @@ function serializeStoreOption(store: {
   name: string;
   phone: string | null;
   address: string | null;
+  latitude: Prisma.Decimal | null;
+  longitude: Prisma.Decimal | null;
   isMain: boolean;
   isOnlineEnabled: boolean;
   onlineDeliveryEnabled: boolean;
   onlinePickupEnabled: boolean;
   deliveryFee: Prisma.Decimal;
+  deliveryFeePerKm: Prisma.Decimal;
+  maxDeliveryRadiusKm: Prisma.Decimal | null;
   minOrderAmount: Prisma.Decimal;
   freeDeliveryMinAmount: Prisma.Decimal | null;
   onlineWhatsapp: string | null;
@@ -158,11 +167,17 @@ function serializeStoreOption(store: {
     name: store.name,
     phone: store.phone,
     address: store.address,
+    latitude: store.latitude ? store.latitude.toFixed(7) : null,
+    longitude: store.longitude ? store.longitude.toFixed(7) : null,
     isMain: store.isMain,
     isOnlineEnabled: store.isOnlineEnabled,
     onlineDeliveryEnabled: store.onlineDeliveryEnabled,
     onlinePickupEnabled: store.onlinePickupEnabled,
     deliveryFee: store.deliveryFee.toFixed(2),
+    deliveryFeePerKm: store.deliveryFeePerKm.toFixed(2),
+    maxDeliveryRadiusKm: store.maxDeliveryRadiusKm
+      ? store.maxDeliveryRadiusKm.toFixed(2)
+      : null,
     minOrderAmount: store.minOrderAmount.toFixed(2),
     freeDeliveryMinAmount: store.freeDeliveryMinAmount
       ? store.freeDeliveryMinAmount.toFixed(2)
@@ -225,6 +240,17 @@ export function serializeOnlineOrder(
     deliveryAddress: options?.maskSensitive
       ? maskDeliveryAddress(order.deliveryAddress)
       : order.deliveryAddress,
+    deliveryLatitude:
+      !options?.maskSensitive && order.deliveryLatitude
+        ? order.deliveryLatitude.toFixed(7)
+        : null,
+    deliveryLongitude:
+      !options?.maskSensitive && order.deliveryLongitude
+        ? order.deliveryLongitude.toFixed(7)
+        : null,
+    deliveryDistanceKm: order.deliveryDistanceKm
+      ? order.deliveryDistanceKm.toFixed(2)
+      : null,
     deliveryNotes: options?.maskSensitive ? null : order.deliveryNotes,
     deliverySlotLabel: order.deliverySlotLabel,
     deliveryProofUrl: options?.maskSensitive ? null : order.deliveryProofUrl,
@@ -404,9 +430,15 @@ export const o2oRepository = {
           code: s.code,
           name: s.name,
           address: s.address,
+          latitude: s.latitude ? s.latitude.toFixed(7) : null,
+          longitude: s.longitude ? s.longitude.toFixed(7) : null,
           onlineDeliveryEnabled: s.onlineDeliveryEnabled,
           onlinePickupEnabled: s.onlinePickupEnabled,
           deliveryFee: s.deliveryFee.toFixed(2),
+          deliveryFeePerKm: s.deliveryFeePerKm.toFixed(2),
+          maxDeliveryRadiusKm: s.maxDeliveryRadiusKm
+            ? s.maxDeliveryRadiusKm.toFixed(2)
+            : null,
           minOrderAmount: s.minOrderAmount.toFixed(2),
           freeDeliveryMinAmount: s.freeDeliveryMinAmount
             ? s.freeDeliveryMinAmount.toFixed(2)
@@ -584,6 +616,8 @@ export const o2oRepository = {
     customerName: string;
     customerPhone: string;
     deliveryAddress: string | null;
+    deliveryLatitude?: number | null;
+    deliveryLongitude?: number | null;
     deliveryNotes: string | null;
     deliverySlotLabel?: string | null;
     voucherCode?: string | null;
@@ -821,13 +855,51 @@ export const o2oRepository = {
           );
         }
 
-        const deliveryCalc = computeOnlineDeliveryFee({
+        const storeLat = parseCoordinateValue(store.latitude?.toString());
+        const storeLng = parseCoordinateValue(store.longitude?.toString());
+        const buyerLat =
+          input.fulfillmentType === "DELIVERY"
+            ? parseCoordinateValue(input.deliveryLatitude)
+            : null;
+        const buyerLng =
+          input.fulfillmentType === "DELIVERY"
+            ? parseCoordinateValue(input.deliveryLongitude)
+            : null;
+
+        const computedDistanceKm =
+          input.fulfillmentType === "DELIVERY" &&
+          isValidGeoPoint(storeLat, storeLng) &&
+          isValidGeoPoint(buyerLat, buyerLng)
+            ? calculateHaversineDistanceKm(
+                storeLat as number,
+                storeLng as number,
+                buyerLat as number,
+                buyerLng as number,
+              )
+            : null;
+
+        const deliveryResult = computeDistanceDeliveryFee({
           fulfillmentType: input.fulfillmentType,
           subtotal: subtotalDec.toFixed(2),
           baseDeliveryFee: store.deliveryFee.toFixed(2),
+          deliveryFeePerKm: store.deliveryFeePerKm.toFixed(2),
+          maxDeliveryRadiusKm: store.maxDeliveryRadiusKm?.toFixed(2) ?? null,
           freeDeliveryMinAmount:
             store.freeDeliveryMinAmount?.toFixed(2) ?? null,
+          distanceKm: computedDistanceKm,
         });
+
+        if (deliveryResult.outOfRange) {
+          throw new AppError(
+            `Lokasi pengiriman (${deliveryResult.distanceKm} km) berada di luar jangkauan antar cabang ini (maks. ${deliveryResult.maxDeliveryRadiusKm} km).`,
+            400,
+          );
+        }
+
+        const deliveryCalc = {
+          deliveryFee: deliveryResult.fee,
+          isFreeDelivery: deliveryResult.isFreeDelivery,
+        };
 
         const now = nowUtc();
         let appliedVoucherId: string | null = null;
@@ -990,6 +1062,19 @@ export const o2oRepository = {
             deliveryAddress:
               input.fulfillmentType === "DELIVERY"
                 ? input.deliveryAddress?.trim() || null
+                : null,
+            deliveryLatitude:
+              input.fulfillmentType === "DELIVERY" && buyerLat !== null
+                ? new Decimal(buyerLat).toFixed(7)
+                : null,
+            deliveryLongitude:
+              input.fulfillmentType === "DELIVERY" && buyerLng !== null
+                ? new Decimal(buyerLng).toFixed(7)
+                : null,
+            deliveryDistanceKm:
+              input.fulfillmentType === "DELIVERY" &&
+              computedDistanceKm !== null
+                ? new Decimal(computedDistanceKm).toFixed(2)
                 : null,
             deliveryNotes: input.deliveryNotes?.trim() || null,
             deliverySlotLabel: input.deliverySlotLabel?.trim() || null,
