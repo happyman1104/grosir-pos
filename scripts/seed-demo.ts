@@ -66,6 +66,17 @@ async function cleanupExistingDemoTenant() {
     if (existing) {
       const tid = existing.id;
       await prisma.$transaction(async (tx) => {
+        // 1. Pembayaran digital, ulasan, chat, & push terkait pesanan/tenant
+        await tx.paymentTransaction.deleteMany({ where: { tenantId: tid } });
+        await tx.orderReview.deleteMany({ where: { tenantId: tid } });
+        await tx.chatMessage.deleteMany({ where: { tenantId: tid } });
+        await tx.chatThread.deleteMany({ where: { tenantId: tid } });
+
+        // 2. Loyalitas, favorit, & promo
+        await tx.loyaltyPointLedger.deleteMany({ where: { tenantId: tid } });
+        await tx.consumerFavorite.deleteMany({ where: { tenantId: tid } });
+
+        // 3. Penjualan, retur, & pesanan online
         await tx.saleReturnItem.deleteMany({ where: { tenantId: tid } });
         await tx.saleReturn.deleteMany({ where: { tenantId: tid } });
         await tx.salePayment.deleteMany({ where: { tenantId: tid } });
@@ -73,19 +84,38 @@ async function cleanupExistingDemoTenant() {
         await tx.sale.deleteMany({ where: { tenantId: tid } });
         await tx.onlineOrderItem.deleteMany({ where: { tenantId: tid } });
         await tx.onlineOrder.deleteMany({ where: { tenantId: tid } });
+        await tx.promoVoucher.deleteMany({ where: { tenantId: tid } });
+
+        // 4. Rantai pasok: PO, supplier, transfer antar cabang, & stock opname
+        await tx.purchaseOrderItem.deleteMany({ where: { tenantId: tid } });
+        await tx.purchaseOrder.deleteMany({ where: { tenantId: tid } });
+        await tx.supplier.deleteMany({ where: { tenantId: tid } });
+        await tx.stockTransferItem.deleteMany({ where: { tenantId: tid } });
+        await tx.stockTransfer.deleteMany({ where: { tenantId: tid } });
+        await tx.stockOpnameItem.deleteMany({ where: { tenantId: tid } });
+        await tx.stockOpname.deleteMany({ where: { tenantId: tid } });
+
+        // 5. Shift kasir & stok
         await tx.shiftCashMovement.deleteMany({ where: { tenantId: tid } });
         await tx.cashierShift.deleteMany({ where: { tenantId: tid } });
         await tx.stockMovement.deleteMany({ where: { tenantId: tid } });
         await tx.stockBalance.deleteMany({ where: { tenantId: tid } });
+
+        // 6. Katalog produk & pelanggan
         await tx.productPriceTier.deleteMany({ where: { tenantId: tid } });
         await tx.productUnit.deleteMany({ where: { tenantId: tid } });
         await tx.product.deleteMany({ where: { tenantId: tid } });
         await tx.customer.deleteMany({ where: { tenantId: tid } });
+
+        // 7. Sync, audit, supervisor token, & wallet
         await tx.syncReceipt.deleteMany({ where: { tenantId: tid } });
         await tx.syncChange.deleteMany({ where: { tenantId: tid } });
         await tx.auditLog.deleteMany({ where: { tenantId: tid } });
+        await tx.usedSupervisorToken.deleteMany({ where: { tenantId: tid } });
         await tx.walletTransaction.deleteMany({ where: { tenantId: tid } });
         await tx.tenantWallet.deleteMany({ where: { tenantId: tid } });
+
+        // 8. Perangkat, member, cabang, & tenant
         await tx.device.deleteMany({ where: { tenantId: tid } });
         await tx.tenantMember.deleteMany({ where: { tenantId: tid } });
         await tx.store.deleteMany({ where: { tenantId: tid } });
@@ -104,6 +134,20 @@ async function cleanupExistingDemoTenant() {
     await prisma.onlineOrder.updateMany({
       where: { consumerAccountId: { in: consumerIds } },
       data: { consumerAccountId: null },
+    });
+    await prisma.chatThread.updateMany({
+      where: { consumerAccountId: { in: consumerIds } },
+      data: { consumerAccountId: null },
+    });
+    await prisma.orderReview.updateMany({
+      where: { consumerAccountId: { in: consumerIds } },
+      data: { consumerAccountId: null },
+    });
+    await prisma.pushSubscription.deleteMany({
+      where: { consumerAccountId: { in: consumerIds } },
+    });
+    await prisma.consumerFavorite.deleteMany({
+      where: { consumerAccountId: { in: consumerIds } },
     });
     await prisma.consumerAddress.deleteMany({
       where: { consumerId: { in: consumerIds } },
