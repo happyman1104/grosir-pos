@@ -2,6 +2,7 @@ import Decimal from "decimal.js";
 import { z } from "zod";
 import { normalizeWhatsappNumber } from "@/features/o2o/calculations";
 import {
+  DIGITAL_PAYMENT_CHANNELS,
   FULFILLMENT_TYPES,
   ONLINE_ORDER_STATUSES,
   ONLINE_PAYMENT_STATUSES,
@@ -41,6 +42,7 @@ export const publicCheckoutSchema = z
     storeId: z.string().uuid("Cabang tujuan wajib dipilih."),
     fulfillmentType: z.enum(FULFILLMENT_TYPES),
     paymentMethod: z.enum(PAYMENT_METHODS),
+    paymentChannel: z.enum(DIGITAL_PAYMENT_CHANNELS).optional().nullable(),
     customerName: z
       .string()
       .trim()
@@ -201,6 +203,21 @@ export const savePushSubscriptionSchema = z.object({
   p256dh: z.string().trim().min(10, "Kunci p256dh tidak valid.").max(255),
   authKey: z.string().trim().min(10, "Kunci auth tidak valid.").max(255),
   orderNumber: z.string().trim().max(64).optional().nullable(),
+});
+
+export const midtransWebhookSchema = z.object({
+  order_id: z.string().trim().min(1).max(80),
+  status_code: z.union([z.string(), z.number()]).transform((v) => String(v)),
+  gross_amount: z.union([z.string(), z.number()]).transform((v) => String(v)),
+  signature_key: z.string().trim().min(16).max(200),
+  transaction_status: z.string().trim().min(1).max(40),
+  fraud_status: z.string().trim().max(40).optional(),
+  transaction_id: z.string().trim().max(120).optional(),
+  payment_type: z.string().trim().max(60).optional(),
+});
+
+export const simulatePaymentSchema = z.object({
+  action: z.enum(["PAID", "EXPIRE"]),
 });
 
 export type PublicCheckoutInput = z.infer<typeof publicCheckoutSchema>;

@@ -24,6 +24,17 @@ export const MUTATION_HTTP_METHODS = new Set([
   "DELETE",
 ]);
 
+/**
+ * Endpoint server-to-server (webhook pembayaran / cron terjadwal) tidak memakai cookie sesi browser
+ * melainkan verifikasi tanda tangan kriptografi (SHA-512) atau header CRON_SECRET,
+ * sehingga dikecualikan dari pengecekan Origin browser.
+ */
+export function isCsrfWebhookBypassPath(pathname: string): boolean {
+  return (
+    pathname.startsWith("/api/webhooks/") || pathname.startsWith("/api/cron/")
+  );
+}
+
 export interface CsrfOriginCheckInput {
   method: string;
   requestHost: string;

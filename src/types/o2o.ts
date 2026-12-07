@@ -1,9 +1,12 @@
 import type {
   BusinessType,
+  DigitalPaymentChannel,
   FulfillmentType,
   OnlineOrderStatus,
   OnlinePaymentStatus,
   PaymentMethod,
+  PaymentProvider,
+  PaymentTxStatus,
 } from "@/types/enums";
 import type { LoyaltyConfigDTO, PublicPromoVoucherDTO } from "@/types/loyalty";
 
@@ -73,6 +76,24 @@ export interface StoreRatingSummaryDTO {
   reviewCount: number;
 }
 
+export interface PaymentTransactionDTO {
+  id: string;
+  provider: PaymentProvider;
+  channel: DigitalPaymentChannel;
+  externalOrderId: string;
+  providerTransactionId: string | null;
+  grossAmount: string;
+  status: PaymentTxStatus;
+  qrString: string | null;
+  vaNumber: string | null;
+  bankCode: string | null;
+  paymentUrl: string | null;
+  expiresAt: string;
+  expiresAtJakarta: string;
+  paidAtJakarta: string | null;
+  canSimulateDev?: boolean;
+}
+
 export interface PublicStorefrontResponseDTO {
   tenant: {
     id: string;
@@ -117,8 +138,12 @@ export interface OnlineOrderDTO {
   status: OnlineOrderStatus;
   fulfillmentType: FulfillmentType;
   paymentMethod: PaymentMethod;
+  paymentChannel?: DigitalPaymentChannel | null;
   paymentStatus: OnlinePaymentStatus;
   paymentReference: string | null;
+  paymentExpiresAt?: string | null;
+  paymentExpiresAtJakarta?: string | null;
+  activePayment?: PaymentTransactionDTO | null;
   storeId: string;
   storeCode: string;
   storeName: string;

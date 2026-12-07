@@ -68,6 +68,27 @@ export const LOYALTY_ENTRY_TYPES = [
 ] as const;
 export type LoyaltyEntryType = (typeof LOYALTY_ENTRY_TYPES)[number];
 
+export const PAYMENT_PROVIDERS = ["MOCK", "MIDTRANS"] as const;
+export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number];
+
+export const DIGITAL_PAYMENT_CHANNELS = [
+  "QRIS",
+  "VA_BCA",
+  "VA_BRI",
+  "VA_BNI",
+  "VA_MANDIRI",
+] as const;
+export type DigitalPaymentChannel = (typeof DIGITAL_PAYMENT_CHANNELS)[number];
+
+export const PAYMENT_TX_STATUSES = [
+  "PENDING",
+  "PAID",
+  "EXPIRED",
+  "FAILED",
+  "CANCELLED",
+] as const;
+export type PaymentTxStatus = (typeof PAYMENT_TX_STATUSES)[number];
+
 export const SALE_STATUSES = ["COMPLETED", "VOIDED", "PARTIAL_RETURN"] as const;
 export type SaleStatus = (typeof SALE_STATUSES)[number];
 

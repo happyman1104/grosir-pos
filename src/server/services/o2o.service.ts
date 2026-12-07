@@ -33,6 +33,7 @@ export const o2oService = {
       consumerAccountId: options?.consumerAccountId ?? null,
       fulfillmentType: input.fulfillmentType,
       paymentMethod: input.paymentMethod,
+      paymentChannel: input.paymentChannel ?? null,
       customerName: input.customerName,
       customerPhone: input.customerPhone,
       deliveryAddress: input.deliveryAddress?.trim() || null,

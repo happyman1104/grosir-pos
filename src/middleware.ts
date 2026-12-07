@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE_NAME } from "@/server/auth/cookies";
 import {
+  isCsrfWebhookBypassPath,
   PROTECTED_DASHBOARD_PREFIXES,
   validateMutationOrigin,
 } from "@/server/auth/csrf";
@@ -12,7 +13,8 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Pertahanan berlapis anti-CSRF: validasi Origin / Referer / Sec-Fetch-Site pada mutasi API
-  if (pathname.startsWith("/api/")) {
+  // (Webhook server-to-server & cron menggunakan tanda tangan SHA-512 / CRON_SECRET, bukan cookie sesi)
+  if (pathname.startsWith("/api/") && !isCsrfWebhookBypassPath(pathname)) {
     const csrfCheck = validateMutationOrigin({
       method: request.method,
       requestHost: request.headers.get("host") ?? request.nextUrl.host,

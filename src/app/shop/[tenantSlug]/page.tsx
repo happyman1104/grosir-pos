@@ -52,7 +52,11 @@ import type {
   ReorderPayloadDTO,
   VerifiedConsumerContext,
 } from "@/types/consumer";
-import type { FulfillmentType, PaymentMethod } from "@/types/enums";
+import type {
+  DigitalPaymentChannel,
+  FulfillmentType,
+  PaymentMethod,
+} from "@/types/enums";
 import type {
   ConsumerTenantLoyaltyDTO,
   VoucherValidationResultDTO,
@@ -254,6 +258,8 @@ function PublicStorefrontContent() {
   const [fulfillmentType, setFulfillmentType] =
     useState<FulfillmentType>("DELIVERY");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
+  const [vaBankChannel, setVaBankChannel] =
+    useState<Exclude<DigitalPaymentChannel, "QRIS">>("VA_BCA");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
@@ -883,6 +889,12 @@ function PublicStorefrontContent() {
             storeId: storefront.activeStore.id,
             fulfillmentType,
             paymentMethod,
+            paymentChannel:
+              paymentMethod === "QRIS"
+                ? "QRIS"
+                : paymentMethod === "TRANSFER"
+                  ? vaBankChannel
+                  : null,
             customerName,
             customerPhone,
             deliveryAddress:
@@ -2391,6 +2403,38 @@ function PublicStorefrontContent() {
                     </button>
                   ))}
                 </div>
+
+                {paymentMethod === "TRANSFER" && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold text-ink-muted">
+                      Pilih Bank Virtual Account (Verifikasi Otomatis)
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          { id: "VA_BCA", label: "BCA" },
+                          { id: "VA_BRI", label: "BRI" },
+                          { id: "VA_BNI", label: "BNI" },
+                          { id: "VA_MANDIRI", label: "Mandiri" },
+                        ] as const
+                      ).map((bank) => (
+                        <button
+                          key={bank.id}
+                          type="button"
+                          aria-pressed={vaBankChannel === bank.id}
+                          onClick={() => setVaBankChannel(bank.id)}
+                          className={`min-h-10 rounded-xl border text-xs font-extrabold transition ${
+                            vaBankChannel === bank.id
+                              ? "border-pine bg-pine-tint text-pine"
+                              : "border-canvas-border bg-white text-ink hover:border-pine/50"
+                          }`}
+                        >
+                          {bank.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {paymentMethod !== "CASH" && (
                   <div className="rounded-xl border border-canvas-border bg-[#faf7f2] p-3 text-xs text-ink">

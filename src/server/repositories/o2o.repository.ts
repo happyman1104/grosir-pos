@@ -30,10 +30,19 @@ import {
 } from "@/lib/date";
 import { AppError, ConflictError, NotFoundError } from "@/lib/errors";
 import { OptimisticLockError, runWithTransactionRetry } from "@/lib/retry";
+import {
+  createDigitalPaymentCharge,
+  resolveDigitalPaymentChannel,
+} from "@/server/payments/gateway";
 import { loyaltyRepository } from "@/server/repositories/loyalty.repository";
+import {
+  paymentRepository,
+  serializePaymentTransaction,
+} from "@/server/repositories/payment.repository";
 import { shiftRepository } from "@/server/repositories/shift.repository";
 import type {
   BusinessType,
+  DigitalPaymentChannel,
   FulfillmentType,
   OnlineOrderStatus,
   OnlinePaymentStatus,
@@ -89,6 +98,10 @@ export const ONLINE_ORDER_INCLUDE = {
     },
   },
   review: true,
+  paymentTransactions: {
+    orderBy: { createdAt: "desc" as const },
+    take: 1,
+  },
   items: {
     orderBy: { createdAt: "asc" as const },
   },
@@ -180,8 +193,20 @@ export function serializeOnlineOrder(
     status: order.status as OnlineOrderStatus,
     fulfillmentType: order.fulfillmentType as FulfillmentType,
     paymentMethod: order.paymentMethod as PaymentMethod,
+    paymentChannel: (order.paymentChannel as DigitalPaymentChannel | null) ?? null,
     paymentStatus: order.paymentStatus as OnlinePaymentStatus,
     paymentReference: options?.maskSensitive ? null : order.paymentReference,
+    paymentExpiresAt: order.paymentExpiresAt
+      ? order.paymentExpiresAt.toISOString()
+      : null,
+    paymentExpiresAtJakarta: order.paymentExpiresAt
+      ? formatJakartaDateTime(order.paymentExpiresAt)
+      : null,
+    activePayment: order.paymentTransactions?.[0]
+      ? serializePaymentTransaction(order.paymentTransactions[0], {
+          maskSensitive: options?.maskSensitive,
+        })
+      : null,
     storeId: order.storeId,
     storeCode: order.store.code,
     storeName: order.store.name,
@@ -555,6 +580,7 @@ export const o2oRepository = {
     consumerAccountId?: string | null;
     fulfillmentType: FulfillmentType;
     paymentMethod: PaymentMethod;
+    paymentChannel?: DigitalPaymentChannel | null;
     customerName: string;
     customerPhone: string;
     deliveryAddress: string | null;
@@ -941,6 +967,11 @@ export const o2oRepository = {
         const orderNumber = `ORD-${store.code}-${dateSegment}-${generateRandomOrderTag(4)}`;
         const publicToken = generatePublicToken();
 
+        const resolvedChannel = resolveDigitalPaymentChannel(
+          input.paymentMethod,
+          input.paymentChannel,
+        );
+
         const order = await tx.onlineOrder.create({
           data: {
             tenantId: tenant.id,
@@ -952,6 +983,7 @@ export const o2oRepository = {
             status: "NEW",
             fulfillmentType: input.fulfillmentType,
             paymentMethod: input.paymentMethod,
+            paymentChannel: resolvedChannel,
             paymentStatus: "UNPAID",
             customerName: input.customerName.trim(),
             customerPhone: normalizedPhone,
@@ -1028,6 +1060,52 @@ export const o2oRepository = {
       });
     });
 
+    // Terbitkan tagihan digital (QRIS Dinamis / Virtual Account) untuk metode non-tunai
+    const chargeChannel = created.paymentChannel as DigitalPaymentChannel | null;
+    if (
+      chargeChannel &&
+      new Decimal(created.grandTotal.toString()).gt(0)
+    ) {
+      const charge = await createDigitalPaymentCharge({
+        externalOrderId: created.orderNumber,
+        grossAmount: created.grandTotal.toFixed(2),
+        channel: chargeChannel,
+        customerName: created.customerName,
+        customerPhone: created.customerPhone,
+        storeName: created.tenant.name,
+      });
+
+      const refreshed = await prisma.$transaction(async (tx) => {
+        await tx.paymentTransaction.create({
+          data: {
+            tenantId: created.tenantId,
+            storeId: created.storeId,
+            onlineOrderId: created.id,
+            provider: charge.provider,
+            channel: charge.channel,
+            externalOrderId: charge.externalOrderId,
+            providerTransactionId: charge.providerTransactionId,
+            grossAmount: charge.grossAmount,
+            status: "PENDING",
+            qrString: charge.qrString,
+            vaNumber: charge.vaNumber,
+            bankCode: charge.bankCode,
+            paymentUrl: charge.paymentUrl,
+            expiresAt: charge.expiresAt,
+            rawResponse: charge.rawResponse,
+          },
+        });
+
+        return tx.onlineOrder.update({
+          where: { id: created.id },
+          data: { paymentExpiresAt: charge.expiresAt },
+          include: ORDER_INCLUDE,
+        });
+      });
+
+      return serializeOnlineOrder(refreshed, { includePublicToken: true });
+    }
+
     return serializeOnlineOrder(created, { includePublicToken: true });
   },
 
@@ -1036,6 +1114,8 @@ export const o2oRepository = {
     token?: string | null,
     options?: { viewerConsumerId?: string | null },
   ): Promise<OnlineOrderDTO | null> {
+    paymentRepository.triggerLazyExpirySweep();
+
     const order = await prisma.onlineOrder.findUnique({
       where: { orderNumber: orderNumber.trim().toUpperCase() },
       include: ORDER_INCLUDE,
@@ -1061,6 +1141,7 @@ export const o2oRepository = {
     search?: string;
     limit?: number;
   }): Promise<{ orders: OnlineOrderDTO[]; stats: OnlineOrderListStatsDTO }> {
+    paymentRepository.triggerLazyExpirySweep();
     const keyword = params.search?.trim();
 
     const [ordersRaw, grouped] = await Promise.all([

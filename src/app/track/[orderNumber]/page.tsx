@@ -24,6 +24,7 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AmbientMotionToggle } from "@/components/layout/AmbientMotionToggle";
+import { DigitalPaymentPanel } from "@/components/shop/DigitalPaymentPanel";
 import { OrderChatBox } from "@/components/shop/OrderChatBox";
 import { OrderReviewCard } from "@/components/shop/OrderReviewCard";
 import {
@@ -572,6 +573,15 @@ function TrackOrderContent() {
           )}
 
         {/* Detail Pengiriman & Rincian Nota */}
+        {order.activePayment && (
+          <DigitalPaymentPanel
+            orderNumber={order.orderNumber}
+            token={token}
+            payment={order.activePayment}
+            onPaymentUpdated={() => void loadOrder(true)}
+          />
+        )}
+
         <section className="overflow-hidden rounded-2xl border border-canvas-border bg-white shadow-2xs">
           <div className="ledger-divider grid gap-3 bg-[#faf7f2] p-5 text-xs sm:grid-cols-2">
             <div>
